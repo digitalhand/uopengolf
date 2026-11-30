@@ -15,6 +15,7 @@
 #include "Profile/AvatarCatalog.h"
 #include "EngineUtils.h"
 #include "OpenFairwayBall.h"
+#include "Play/OpenGolfFastForward.h"
 
 namespace GolfSettings
 {
@@ -29,12 +30,24 @@ namespace GolfSettings
             FIELD(FixedCamera), FIELD(CupZoom), FIELD(Tracer), FIELD(ShotData), FIELD(HudPercent), FIELD(TextPercent),
             FIELD(HighContrast), FIELD(ReducedMotion), FIELD(CalculatedSpin), FIELD(Reconnect), FIELD(Stimp), FIELD(GimmieFeet), FIELD(WindMph),
             FIELD(DiagnosticLevel), FIELD(RecordingDetail), FIELD(Provider), FIELD(OpenConnectPort), FIELD(OpenConnectLan), FIELD(AutoClub),
-            FIELD(FairwayStimpTenths)
+            FIELD(FairwayStimpTenths), FIELD(AutoFastForwardTenths)
 #undef FIELD
         };
     }
 
     float FairwayStimpFeet(const FPreferences& P) { return P.FairwayStimpTenths / 10.0f; }
+    double AutoFastForwardSeconds(const FPreferences& P) { return P.AutoFastForwardTenths / 10.0; }
+    namespace
+    {
+        constexpr int32 SecondsToTenths(double Seconds) { return int32(Seconds * 10.0 + 0.5); }
+        /** Off, or a delay the Settings page offers: OpenGolfPlay's bounds in its steps. */
+        bool IsAutoFastForwardChoice(int32 Value)
+        {
+            using namespace OpenGolfPlay;
+            return Value == 0 || (Value >= SecondsToTenths(AutoSkipMinSeconds) && Value <= SecondsToTenths(AutoSkipMaxSeconds) &&
+                (Value - SecondsToTenths(AutoSkipMinSeconds)) % SecondsToTenths(AutoSkipStepSeconds) == 0);
+        }
+    }
     FString DiagnosticPath(const FPreferences& P) { return FPaths::ConvertRelativePathToFull(P.DiagnosticDirectory.IsEmpty() ? FPaths::ProjectLogDir() : P.DiagnosticDirectory); }
     FString RecordingPath(const FPreferences& P) { return FPaths::ConvertRelativePathToFull(P.RecordingDirectory.IsEmpty() ? ShotRecording::DefaultRootDir() : P.RecordingDirectory); }
     FString ValidateDataDirectories(const FPreferences& P)
@@ -69,6 +82,7 @@ namespace GolfSettings
         if (FairwayStimpTenths != 60 && FairwayStimpTenths != 74 && FairwayStimpTenths != 80 && FairwayStimpTenths != 90 && FairwayStimpTenths != 100)
             FairwayStimpTenths = 74;
         if (WindMph != -1 && WindMph != 0 && WindMph != 5 && WindMph != 10 && WindMph != 20) WindMph = -1;
+        if (!IsAutoFastForwardChoice(AutoFastForwardTenths)) AutoFastForwardTenths = FPreferences().AutoFastForwardTenths;
         if (OpenConnectPort < 1 || OpenConnectPort > 65535) OpenConnectPort = LaunchMonitorDefaultOpenConnectPort;
         // An avatar removed from the catalogue falls back to the account picture.
         if (!AvatarCatalog::Find(AvatarId)) AvatarId.Empty();

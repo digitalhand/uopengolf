@@ -4,7 +4,8 @@ import re
 import unittest
 
 from turf_palette import (BRIGHT_HLSL, FAMILY_COLOR_HLSL, GRASS_COLOR_HLSL, HUE_AMOUNT, HUE_CELLS_CM, HUE_HLSL, MACRO_STRENGTH,
-                          PALETTE, ROUGH_BLADE, ROUGH_GRASS, ROUGH_UNDERLAY, hls, linear, rough_blade_tints)
+                          FAIRWAY_LIGHTNESS, PALETTE, ROUGH_BLADE, ROUGH_GRASS, ROUGH_STYLE, ROUGH_UNDERLAY, blade_tints,
+                          hls, linear)
 
 MAINTAINED = ('Fairway', 'FirstCut', 'Collar', 'Green', 'Tee')
 
@@ -42,14 +43,16 @@ class PaletteTest(unittest.TestCase):
     def test_maintained_palettes_match_the_reference_calibration(self):
         # Calibrated against Play captures and the owner's reference screenshots (2026-11-20). A change here moves
         # every cut-turf surface on the range; recalibrate against captures first.
+        # The fairway took the rough's tones, rendering 20% lighter, on 2026-11-26
+        # (test_fairway_is_the_rough_style_but_lighter).
         self.assertEqual({f: PALETTE[f] for f in MAINTAINED}, {
-            'Fairway': {'Mid': '627240', 'Dry': '727B40', 'Lush': '4D6336'},
+            'Fairway': {'Mid': '50612E', 'Dry': '646E35', 'Lush': '425429'},
             'FirstCut': {'Mid': '5F6F37', 'Dry': '717837', 'Lush': '4D612E'},
             'Collar': {'Mid': '5F6F37', 'Dry': '717837', 'Lush': '4D612E'},
             'Green': {'Mid': '607140', 'Dry': '69753F', 'Lush': '556A39'},
             'Tee': {'Mid': '667843', 'Dry': '707C42', 'Lush': '576E3A'}})
         self.assertEqual({f: HUE_AMOUNT[f] for f in MAINTAINED},
-                         {'Fairway': .22, 'FirstCut': .25, 'Collar': .25, 'Green': .12, 'Tee': .15})
+                         {'Fairway': .30, 'FirstCut': .25, 'Collar': .25, 'Green': .12, 'Tee': .15})
         self.assertEqual({f: MACRO_STRENGTH[f] for f in MAINTAINED},
                          {'Fairway': .20, 'FirstCut': .20, 'Collar': .20, 'Green': .035, 'Tee': .05})
 
@@ -59,6 +62,26 @@ class PaletteTest(unittest.TestCase):
         self.assertEqual(PALETTE['Collar'], PALETTE['FirstCut'])
         self.assertEqual(HUE_AMOUNT['Collar'], HUE_AMOUNT['FirstCut'])
         self.assertEqual(MACRO_STRENGTH['Collar'], MACRO_STRENGTH['FirstCut'])
+
+    def test_fairway_is_the_rough_style_but_lighter(self):
+        # The owner (2026-11-26) found the fairway too bright a green beside the 50 mm rough and asked for the rough's
+        # colours and style at the fairway's own height, then for the fairway 20% lighter than the rough. The fairway
+        # keeps its 15 mm blades, texture grain and mowing stripes; its tones have the rough's hue and saturation, its
+        # patches and root-to-tip blade gradient follow the rough. The green is unchanged. FAIRWAY_LIGHTNESS is the
+        # authored factor the owner approved on the training map (renders about 1.34x the rough's lightness).
+        self.assertEqual(FAIRWAY_LIGHTNESS, 1.2)
+        for tone in ('Mid', 'Dry', 'Lush'):
+            fairway, rough = hls(PALETTE['Fairway'][tone]), hls(PALETTE['Rough'][tone])
+            with self.subTest(tone=tone):
+                self.assertLess(abs(fairway[0] - rough[0]), 1)
+                self.assertLess(abs(fairway[2] - rough[2]), .01)
+                self.assertAlmostEqual(fairway[1] / rough[1], FAIRWAY_LIGHTNESS, delta=.01)
+        self.assertEqual(HUE_AMOUNT['Fairway'], HUE_AMOUNT['Rough'])
+        self.assertEqual(MACRO_STRENGTH['Fairway'], MACRO_STRENGTH['Rough'])
+        self.assertEqual(set(ROUGH_STYLE), {'Rough', 'Fairway'})
+        self.assertEqual(blade_tints('Fairway'), blade_tints('Rough'))
+        with self.assertRaises(ValueError):
+            blade_tints('Green')
 
     def test_every_family_has_patch_settings(self):
         self.assertEqual(set(HUE_AMOUNT), set(PALETTE))
@@ -82,7 +105,7 @@ class PaletteTest(unittest.TestCase):
 
     def test_rough_tips_change_hue_not_brightness(self):
         # From above a blade shows mostly its tip; a brighter tip would make the blades lighter than the ground under them.
-        thatch, tip = rough_blade_tints()
+        thatch, tip = blade_tints('Rough')
         mid = linear(PALETTE['Rough']['Mid'])
         self.assertAlmostEqual(luma([t * m for t, m in zip(tip, mid)]), luma(mid), places=6)
         self.assertGreater(tip[0], tip[2])
@@ -100,20 +123,23 @@ class PaletteTest(unittest.TestCase):
     def test_mowing_heights_order_lightness(self):
         def light(family):
             return hls(PALETTE[family]['Mid'])[1]
-        self.assertLess(light('FirstCut'), light('Fairway'))
-        self.assertLessEqual(light('Rough'), light('FirstCut') + .01)
+        # Since 2026-11-26 the fairway is 20% lighter than the rough; the fringe (first-cut tones), tee and green stay
+        # lighter still.
+        self.assertGreater(light('Fairway'), light('Rough'))
+        self.assertLess(light('Fairway'), light('FirstCut'))
+        self.assertLessEqual(light('Rough'), light('FirstCut') - .08)
         self.assertLessEqual(light('Collar'), light('Tee'))
 
     def test_tones_follow_the_reference_screenshots(self):
-        # In the owner's reference screenshots (2026-11-20) the first cut is about as light as the fairway and the
-        # green a little lighter; mottled brightness patches stay strong on the fairway and first cut.
+        # In the owner's reference screenshots (2026-11-20) the first cut renders about 0.36 light and the green a
+        # little lighter; mottled brightness patches stay strong on the fairway and first cut. The fairway's own
+        # reference was replaced by the rough's on 2026-11-26.
         def light(family):
             return hls(PALETTE[family]['Mid'])[1]
-        self.assertTrue(.34 <= light('Fairway') <= .40, f"fairway {light('Fairway'):.3f}")
-        self.assertTrue(light('Fairway') - .03 <= light('FirstCut') <= light('Fairway'))
-        # The green is a flat, bladeless surface and renders lighter than the fairway at the same authored tone, so
-        # its calibrated tone sits close to the fairway's.
-        self.assertLessEqual(abs(light('Green') - light('Fairway')), .05)
+        self.assertTrue(.31 <= light('FirstCut') <= .40, f"first cut {light('FirstCut'):.3f}")
+        # The green is a flat, bladeless surface and renders lighter than the cuts at the same authored tone, so its
+        # calibrated tone sits close to the first cut's.
+        self.assertLessEqual(abs(light('Green') - light('FirstCut')), .05)
         for family in ('Fairway', 'FirstCut'):
             self.assertGreaterEqual(MACRO_STRENGTH[family], .18, family)
         self.assertLess(MACRO_STRENGTH['Green'], MACRO_STRENGTH['Fairway'])

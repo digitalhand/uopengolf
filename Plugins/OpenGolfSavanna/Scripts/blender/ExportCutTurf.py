@@ -11,67 +11,91 @@ import bpy
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[2] / 'OpenGolfCourse/Scripts'))
-from turf_rules import FOOTPRINTS, SURFACES, mesh_data
+from turf_rules import CIRCLES, FOOTPRINTS, SURFACES, circle_mesh_name, mesh_data
 from art_root import art_root
 
 PROJECT = HERE.parents[3]
 OUT = PROJECT / 'Saved/AssetImport/OpenGolfSavanna/CutTurf'
 
 
-def build_source(path, families=None):
-    """Rebuild the generated tiles of the given families (default: all) and save the source. Other families'
-    objects, including their artist adjustments, are left as they are."""
-    families = tuple(FOOTPRINTS) if families is None else tuple(families)
-    unknown = [family for family in families if family not in FOOTPRINTS]
+SHAPES = ('square', 'circle')
+
+
+def _footprints(family, shapes):
+    """(object name, size, shape, seed) of every generated object of a family."""
+    if 'square' in shapes:
+        for size, label in FOOTPRINTS.get(family, ()):
+            for variant in range(4):
+                yield f'SM_Turf{family}_{label}_{"ABCD"[variant]}', size, 'square', 1731 + variant
+    if 'circle' in shapes:
+        for diameter, label in CIRCLES.get(family, ()):
+            for variant in range(4):
+                yield circle_mesh_name(family, label, variant + 1), (diameter, diameter), 'circle', 1731 + variant
+
+
+def _height_group():
+    """Height stays editable without moving the roots."""
+    group = bpy.data.node_groups.get('Cut Turf') or bpy.data.node_groups.new('Cut Turf', 'GeometryNodeTree')
+    if not group.nodes:
+        group.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+        group.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+        source = group.nodes.new('NodeGroupInput')
+        target = group.nodes.new('NodeGroupOutput')
+        height = group.interface.new_socket(name='Height scale', in_out='INPUT', socket_type='NodeSocketFloat')
+        height.default_value = 1.0
+        height.min_value = 0.1
+        height.max_value = 3.0
+        position = group.nodes.new('GeometryNodeInputPosition')
+        separate = group.nodes.new('ShaderNodeSeparateXYZ')
+        combine = group.nodes.new('ShaderNodeCombineXYZ')
+        multiply = group.nodes.new('ShaderNodeMath')
+        multiply.operation = 'MULTIPLY'
+        set_position = group.nodes.new('GeometryNodeSetPosition')
+        group.links.new(position.outputs['Position'], separate.inputs[0])
+        group.links.new(separate.outputs['X'], combine.inputs['X'])
+        group.links.new(separate.outputs['Y'], combine.inputs['Y'])
+        group.links.new(separate.outputs['Z'], multiply.inputs[0])
+        group.links.new(source.outputs['Height scale'], multiply.inputs[1])
+        group.links.new(multiply.outputs[0], combine.inputs['Z'])
+        group.links.new(source.outputs['Geometry'], set_position.inputs['Geometry'])
+        group.links.new(combine.outputs[0], set_position.inputs['Position'])
+        group.links.new(set_position.outputs[0], target.inputs['Geometry'])
+    return group
+
+
+def build_source(path, families=None, shapes=SHAPES):
+    """Rebuild the generated objects of the given families (default: all) and shapes (square tiles, round clumps)
+    and save the source. Other families' and shapes' objects, including their artist adjustments, are left as they
+    are."""
+    known = tuple(dict.fromkeys((*FOOTPRINTS, *CIRCLES)))
+    families = known if families is None else tuple(families)
+    shapes = tuple(shapes)
+    unknown = [family for family in families if family not in known]
     if unknown:
-        raise ValueError(f'No tiles are exported for {unknown}; choose from {tuple(FOOTPRINTS)}')
+        raise ValueError(f'No meshes are exported for {unknown}; choose from {known}')
+    if not shapes or any(shape not in SHAPES for shape in shapes):
+        raise ValueError(f'Choose shapes from {SHAPES}, not {shapes}')
     for obj in list(bpy.context.scene.objects):
-        if obj.type == 'MESH' and obj.name.startswith('SM_Turf') and obj.get('family') in families:
+        if (obj.type == 'MESH' and obj.name.startswith('SM_Turf') and obj.get('family') in families and
+                obj.get('shape', 'square') in shapes):
             bpy.data.objects.remove(obj, do_unlink=True)
     for family in families:
-        for size, label in FOOTPRINTS[family]:
-            for variant in range(4):
-                name = f'SM_Turf{family}_{label}_{"ABCD"[variant]}'
-                vertices, faces, uvs, colors = mesh_data(family,size,1731+variant)
-                mesh = bpy.data.meshes.new(name)
-                mesh.from_pydata(vertices, [], faces)
-                mesh.update()
-                uv = mesh.uv_layers.new(name='BladeUV')
-                data = mesh.color_attributes.new(name='BladeHeight', type='FLOAT_COLOR', domain='CORNER')
-                for loop in mesh.loops:
-                    uv.data[loop.index].uv = uvs[loop.vertex_index]
-                    data.data[loop.index].color = colors[loop.vertex_index]
-                obj = bpy.data.objects.new(name, mesh)
-                bpy.context.scene.collection.objects.link(obj)
-                obj['family'] = family
-                obj['footprint_m'] = list(size)
-                # Height stays editable without moving the tile's roots.
-                group = bpy.data.node_groups.get('Cut Turf') or bpy.data.node_groups.new('Cut Turf', 'GeometryNodeTree')
-                if not group.nodes:
-                    group.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
-                    group.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
-                    source = group.nodes.new('NodeGroupInput')
-                    target = group.nodes.new('NodeGroupOutput')
-                    height = group.interface.new_socket(name='Height scale', in_out='INPUT', socket_type='NodeSocketFloat')
-                    height.default_value = 1.0
-                    height.min_value = 0.1
-                    height.max_value = 3.0
-                    position = group.nodes.new('GeometryNodeInputPosition')
-                    separate = group.nodes.new('ShaderNodeSeparateXYZ')
-                    combine = group.nodes.new('ShaderNodeCombineXYZ')
-                    multiply = group.nodes.new('ShaderNodeMath')
-                    multiply.operation = 'MULTIPLY'
-                    set_position = group.nodes.new('GeometryNodeSetPosition')
-                    group.links.new(position.outputs['Position'], separate.inputs[0])
-                    group.links.new(separate.outputs['X'], combine.inputs['X'])
-                    group.links.new(separate.outputs['Y'], combine.inputs['Y'])
-                    group.links.new(separate.outputs['Z'], multiply.inputs[0])
-                    group.links.new(source.outputs['Height scale'], multiply.inputs[1])
-                    group.links.new(multiply.outputs[0], combine.inputs['Z'])
-                    group.links.new(source.outputs['Geometry'], set_position.inputs['Geometry'])
-                    group.links.new(combine.outputs[0], set_position.inputs['Position'])
-                    group.links.new(set_position.outputs[0], target.inputs['Geometry'])
-                obj.modifiers.new('Artist adjustments', 'NODES').node_group = group
+        for name, size, shape, seed in _footprints(family, shapes):
+            vertices, faces, uvs, colors = mesh_data(family, size, seed, shape=shape)
+            mesh = bpy.data.meshes.new(name)
+            mesh.from_pydata(vertices, [], faces)
+            mesh.update()
+            uv = mesh.uv_layers.new(name='BladeUV')
+            data = mesh.color_attributes.new(name='BladeHeight', type='FLOAT_COLOR', domain='CORNER')
+            for loop in mesh.loops:
+                uv.data[loop.index].uv = uvs[loop.vertex_index]
+                data.data[loop.index].color = colors[loop.vertex_index]
+            obj = bpy.data.objects.new(name, mesh)
+            bpy.context.scene.collection.objects.link(obj)
+            obj['family'] = family
+            obj['footprint_m'] = list(size)
+            obj['shape'] = shape
+            obj.modifiers.new('Artist adjustments', 'NODES').node_group = _height_group()
     path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(path))
 
@@ -111,7 +135,8 @@ def main():
             bpy.ops.export_scene.fbx(filepath=str(OUT / (obj.name + '.fbx')), use_selection=True,
                                      object_types={'MESH'}, global_scale=1, apply_unit_scale=True,
                                      bake_anim=False, add_leaf_bones=False, axis_forward='-Y', axis_up='Z')
-        entries.append({'name': obj.name, 'family': obj['family'], 'size_m': list(obj['footprint_m']), 'height_cm': float(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).dimensions.z*100)})
+        entries.append({'name': obj.name, 'family': obj['family'], 'shape': obj.get('shape', 'square'),
+                        'size_m': list(obj['footprint_m']), 'height_cm': float(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).dimensions.z*100)})
     (OUT / 'export.json').write_text(json.dumps({'meshes': entries, 'colors': {k:v.color for k,v in SURFACES.items()}}, indent=2)+'\n')
     print(f'OPEN_GOLF_CUT_TURF_EXPORTED {len(entries)}', flush=True)
 

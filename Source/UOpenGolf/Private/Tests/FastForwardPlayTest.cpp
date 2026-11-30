@@ -11,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
 #include "OpenFairwayBall.h"
+#include "OpenGolfSettings.h"
 #include "Play/OpenGolfFastForward.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Tests/PermissionTestAccess.h"
@@ -26,6 +27,12 @@ namespace FastForwardPlayTestDetail
     {
     public:
         explicit FCheckFastForward(FAutomationTestBase* InTest) : Test(InTest) {}
+
+        ~FCheckFastForward() override
+        {
+            if (SavedPreferences.IsSet())
+                GolfSettings::Commit(*SavedPreferences, nullptr);
+        }
 
         virtual bool Update() override
         {
@@ -51,6 +58,16 @@ namespace FastForwardPlayTestDetail
                 // A full shot with a long roll-out, hit on the range.
                 if (!Mode->IsBallAtAddress())
                     return false;
+                // Space alone sets the speed here: auto fast-forward (UOpenGolf.Range.AutoFastForward) is turned off, so
+                // the comparison shot plays at normal speed. Only the automation run (-NoMainMenu) changes preferences.
+                if (GolfSettings::BypassStartupMenu())
+                {
+                    SavedPreferences = GolfSettings::Get();
+                    GolfSettings::FPreferences Preferences = SavedPreferences.GetValue();
+                    Preferences.AutoFastForwardTenths = 0;
+                    if (!Test->TestTrue(TEXT("Turn off auto fast-forward"), GolfSettings::Commit(Preferences, World)))
+                        return true;
+                }
                 Hit(*Controller);
                 break;
             case 1:
@@ -136,6 +153,7 @@ namespace FastForwardPlayTestDetail
         }
 
         FAutomationTestBase* Test;
+        TOptional<GolfSettings::FPreferences> SavedPreferences;
         int32 Stage = 0;
         bool bPressedInFlight = false;
         bool bSawSkip = false;

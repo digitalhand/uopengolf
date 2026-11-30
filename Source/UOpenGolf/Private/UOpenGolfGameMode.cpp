@@ -343,9 +343,14 @@ bool AUOpenGolfGameMode::SetPlayMode(EOpenGolfPlayMode Mode, const UGolfCourseDe
 
 #endif
 
+bool AUOpenGolfGameMode::CanPlaceBallAt(const FVector& Location) const
+{
+    return CanPlaceTrainingBall() && Ball && !Ball->IsMoving() && OpenGolfPlay::CanPlaceBallAt(Location, GetCupLocation());
+}
+
 bool AUOpenGolfGameMode::PlaceBallAt(const FVector& Location)
 {
-    if (!CanPlaceTrainingBall() || !Ball || Ball->IsMoving() || !OpenGolfPlay::CanPlaceBallAt(Location, GetCupLocation()))
+    if (!CanPlaceBallAt(Location))
         return false;
     GetWorldTimerManager().ClearTimer(ResetTimer);
     GetWorldTimerManager().ClearTimer(AddressTimer);
@@ -373,7 +378,12 @@ FVector AUOpenGolfGameMode::GetCupLocation() const
 
 float AUOpenGolfGameMode::GetDistanceToCupM() const
 {
-    return Ball ? static_cast<float>(FVector::Dist2D(Ball->GetActorLocation(), GetCupLocation())) / 100.0f : 0.0f;
+    return Ball ? DistanceToCupFromM(Ball->GetActorLocation()) : 0.0f;
+}
+
+float AUOpenGolfGameMode::DistanceToCupFromM(const FVector& Location) const
+{
+    return static_cast<float>(FVector::Dist2D(Location, GetCupLocation())) / 100.0f;
 }
 
 bool AUOpenGolfGameMode::IsBallAtAddress() const
@@ -696,7 +706,7 @@ void AUOpenGolfGameMode::HandleClubData(const FLaunchMonitorClubData& ClubData)
 
 void AUOpenGolfGameMode::StartSessionDefaults()
 {
-    // A course round plays the conditions picked in its setup; Training plays Game Defaults.
+    // A course round plays the conditions picked in its setup; Training plays the Game settings.
     const GolfSettings::FPreferences& Preferences = GolfSettings::Get();
     SessionGimmieFeet = Course ? RoundSetup.AppliedGimmieFeet() : Preferences.GimmieFeet;
     if (Ball)

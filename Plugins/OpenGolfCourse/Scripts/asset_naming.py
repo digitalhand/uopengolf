@@ -15,6 +15,9 @@ CLASS_PREFIXES = {
     "BlueprintGeneratedClass": "BP_",
     "CurveTable": "CT_",
     "DataTable": "DT_",
+    # Foliage Mode foliage types (Epic's FT_).
+    "FoliageType_InstancedStaticMesh": "FT_",
+    "FoliageType_Actor": "FT_",
     "Material": "M_",
     "MaterialFunction": "MF_",
     "MaterialInstanceConstant": "MI_",

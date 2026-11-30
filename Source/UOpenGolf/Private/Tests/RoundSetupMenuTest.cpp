@@ -104,7 +104,7 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
     Preferences.Stimp = 11;
     Preferences.GimmieFeet = 3;
     FOpenGolfRoundSetup Defaults = RoundConditions::Defaults(*Hunter, Preferences);
-    TestTrue(TEXT("A new round starts from Game Defaults"), Defaults.GreenStimpFeet == 11 && Defaults.bGimmie && Defaults.GimmieFeet == 3);
+    TestTrue(TEXT("A new round starts from the Game settings"), Defaults.GreenStimpFeet == 11 && Defaults.bGimmie && Defaults.GimmieFeet == 3);
     TestEqual(TEXT("A new round plays every hole"), Defaults.Holes.Num(), 18);
     TestEqual(TEXT("The defaults pick no wind; the round rolls one"), Defaults.WindSpeedMph, 0);
     // The rolled wind the page shows: 9 mph from the right of hole 1's tee shot.
@@ -205,7 +205,7 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
         TestEqual(TEXT("One step faster"), Setup.GreenStimpFeet, 12);
     }
     Click(*this, Page, SRoundSetup::ResetTag);
-    TestTrue(TEXT("Reset to defaults restores Game Defaults and every hole, and keeps the wind"), Page->GetSetup() == Defaults);
+    TestTrue(TEXT("Reset to defaults restores the Game settings and every hole, and keeps the wind"), Page->GetSetup() == Defaults);
     for (int32 Step = 0; Step < 10; ++Step)
         Adjust(EUINavigation::Right, ENavigationGenesis::Controller);
     TestEqual(TEXT("The slider stops at the fastest green"), Page->GetSetup().GreenStimpFeet, MaxRoundStimpFeet);

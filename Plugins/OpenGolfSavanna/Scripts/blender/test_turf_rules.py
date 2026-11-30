@@ -2,10 +2,16 @@
 import hashlib
 import json
 import math
+from pathlib import Path
 import statistics
+import sys
 import unittest
 from PIL import Image, ImageDraw
-from turf_rules import FOOTPRINTS, SURFACES, blades, mesh_data
+from turf_rules import (CIRCLE_SINK, CIRCLES, FOOTPRINTS, PATCH_FEATHER, PATCH_LOBE, SURFACES, blades, circle_blades,
+                        circle_mesh_name, mesh_data)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'OpenGolfCourse/Scripts'))
+import asset_naming  # noqa: E402
 
 # Fingerprints of the maintained families, recorded from the generator before the Rough family was added
 # (2026-11-20). A change here means existing meshes, bakes and placements would drift on the next rebuild.
@@ -127,6 +133,182 @@ class TurfRulesTest(unittest.TestCase):
         self.assertNotIn('Edge',[label for _,label in FOOTPRINTS['Rough']])
         for family in ('Fairway','FirstCut','Collar'):
             self.assertEqual([label for _,label in FOOTPRINTS[family]],['50cm','25cm','125mm','625mm','Edge'])
+
+
+def root(ribbon):
+    return tuple((ribbon[0][i] + ribbon[1][i]) / 2 for i in range(2))
+
+
+def coverage(vertices, faces, extent, inside):
+    """Share of the pixels for which inside(x, y) holds that blades cover from straight above."""
+    image = Image.new('1', (512, 512))
+    draw = ImageDraw.Draw(image)
+    for face in faces:
+        draw.polygon([((vertices[i][0] / extent + .5) * 512, (vertices[i][1] / extent + .5) * 512) for i in face], fill=1)
+    pixels = image.load()
+    cells = [(x, y) for y in range(512) for x in range(512) if inside((x / 512 - .5) * extent, (y / 512 - .5) * extent)]
+    return sum(1 for x, y in cells if pixels[x, y]) / len(cells)
+
+
+def ring_density(family, diameter, low, high, seeds=(1731, 1732, 1733, 1734)):
+    """Blades per m² whose roots lie between low and high times the radius, over the given variants."""
+    radius = diameter / 2
+    count = sum(low <= math.hypot(*root(r)) / radius < high for seed in seeds for r in circle_blades(family, diameter, seed))
+    return count / (len(seeds) * math.pi * radius ** 2 * (high ** 2 - low ** 2))
+
+
+def tile_density(family, seeds=(1731, 1732, 1733, 1734)):
+    return statistics.mean(len(list(blades(family, (.25, .25), seed))) / .25 ** 2 for seed in seeds)
+
+
+def sector_edges(family, diameter, seed, sectors=16):
+    """The 90th-percentile root radius in each angular sector, as a share of the radius."""
+    radius = diameter / 2
+    by_sector = [[] for _ in range(sectors)]
+    for ribbon in circle_blades(family, diameter, seed):
+        x, y = root(ribbon)
+        by_sector[int((math.atan2(y, x) + math.pi) / math.tau * sectors) % sectors].append(math.hypot(x, y) / radius)
+    return [sorted(values)[int(len(values) * .9)] for values in by_sector]
+
+
+class RoundClumpTest(unittest.TestCase):
+    """Feathered round patches for Foliage Mode painting (2026-11-26): an irregular, lobed outline whose edge breaks
+    up into clusters, over a middle as dense and even as a tile."""
+
+    def test_round_clumps_are_listed_apart_from_the_tiles(self):
+        # Kept out of FOOTPRINTS: tiled placement needs halving squares, and a circle there would break it.
+        self.assertEqual({family: [d for d, _ in sizes] for family, sizes in CIRCLES.items()},
+                         {'Fairway': [.40, .20, .10], 'Rough': [.60, .30, .15]})
+        for family, sizes in CIRCLES.items():
+            tile_labels = {label for _, label in FOOTPRINTS[family]}
+            for diameter, label in sizes:
+                self.assertEqual(label, f'Circle{round(diameter * 100)}cm')
+                self.assertNotIn(label, tile_labels)
+        self.assertEqual(set(CIRCLE_SINK), set(CIRCLES))
+
+    def test_names_follow_the_content_rules(self):
+        for family, sizes in CIRCLES.items():
+            for _, label in sizes:
+                for number in range(1, 5):
+                    name = circle_mesh_name(family, label, number)
+                    self.assertEqual(asset_naming.problems(name), [], name)
+        self.assertEqual(circle_mesh_name('Fairway', 'Circle40cm', 1), 'SM_TurfFairway_Circle40cm_01')
+
+    def test_roots_stay_inside_the_circle_and_tips_may_lean_past_it(self):
+        for family, sizes in CIRCLES.items():
+            spec = SURFACES[family]
+            for diameter, _ in sizes:
+                with self.subTest(family=family, diameter=diameter):
+                    radius = diameter / 2
+                    leaning = 0
+                    for ribbon in circle_blades(family, diameter, 1731):
+                        self.assertLessEqual(math.hypot(*root(ribbon)), radius + 1e-9)
+                        for x, y, z in ribbon:
+                            self.assertTrue(all(math.isfinite(v) for v in (x, y, z)))
+                            self.assertLessEqual(math.hypot(x, y), radius + spec.height * 1.3 + spec.width)
+                        leaning += any(math.hypot(v[0], v[1]) > radius for v in ribbon[2:])
+                    self.assertGreater(leaning, 0)
+
+    def test_the_middle_is_even_with_no_raised_tuft(self):
+        # A radial falloff made the dense middle read as a taller tuft (owner, 2026-11-26). The middle is now as dense
+        # as a tile right out to where the feathered edge begins.
+        core = (1 - PATCH_LOBE) * (1 - PATCH_FEATHER)
+        self.assertGreater(core, .5)
+        for family, sizes in CIRCLES.items():
+            tile = tile_density(family)
+            diameter = sizes[0][0]
+            for low, high in ((0, .3), (.3, .5)):
+                with self.subTest(family=family, ring=(low, high)):
+                    density = ring_density(family, diameter, low, high)
+                    self.assertTrue(.88 * tile <= density <= 1.12 * tile, f'{density:.0f} against {tile:.0f} blades per m²')
+
+    def test_heights_stay_even_across_the_patch(self):
+        for family, sizes in CIRCLES.items():
+            diameter = sizes[0][0]
+            radius = diameter / 2
+            middle, edge = [], []
+            for ribbon in circle_blades(family, diameter, 1731):
+                (middle if math.hypot(*root(ribbon)) < .5 * radius else edge).append(max(v[2] for v in ribbon))
+            with self.subTest(family=family):
+                self.assertLess(abs(statistics.mean(edge) / statistics.mean(middle) - 1), .03)
+
+    def test_outline_is_irregular_and_differs_between_variants(self):
+        # Lobed outlines at random yaw leave no recognisable edge where painted patches overlap.
+        for family, sizes in CIRCLES.items():
+            for diameter, _ in sizes:
+                outlines = [sector_edges(family, diameter, seed) for seed in (1731, 1732, 1733, 1734)]
+                with self.subTest(family=family, diameter=diameter):
+                    for outline in outlines:
+                        self.assertGreaterEqual(max(outline) - min(outline), .12)
+                        self.assertLessEqual(max(outline), 1)
+                    for first, second in zip(outlines, outlines[1:]):
+                        self.assertGreaterEqual(max(abs(a - b) for a, b in zip(first, second)), .06)
+
+    def test_the_edge_feathers_out(self):
+        # Fewer blades towards the outside, but some reach it: the edge thins out in clusters, not at a hard line.
+        for family, sizes in CIRCLES.items():
+            diameter = sizes[0][0]
+            with self.subTest(family=family):
+                outer = ring_density(family, diameter, .9, 1.0)
+                middle = ring_density(family, diameter, 0, .5)
+                self.assertLess(outer, .5 * middle)
+                self.assertGreater(outer, 0)
+
+    def test_the_middle_is_as_full_as_the_tiles(self):
+        # The middle of the smallest patches is only a few centimetres across, where a handful of clumps decides one
+        # variant's figure, so the four variants' mean meets the tiles' minimum and each stays within 3 points of it.
+        for family, minimum in (('Fairway', .65), ('Rough', .58)):
+            for diameter, _ in CIRCLES[family]:
+                radius = diameter / 2
+                values = []
+                for seed in (1731, 1732, 1733, 1734):
+                    vertices, faces, _, colors = mesh_data(family, (diameter, diameter), seed, shape='circle')
+                    values.append(coverage(vertices, faces, diameter * 1.3, lambda x, y: math.hypot(x, y) <= .5 * radius))
+                    self.assertGreater(max(c[1] for c in colors) - min(c[1] for c in colors), .7)
+                with self.subTest(family=family, diameter=diameter):
+                    self.assertGreaterEqual(statistics.mean(values), minimum)
+                    self.assertGreaterEqual(min(values), minimum - .03)
+
+    def test_blade_and_triangle_density_match_the_tiles(self):
+        for family in CIRCLES:
+            spec_tile = list(blades(family, (.25, .25), 1731))
+            tile_density = len(spec_tile) / .25 ** 2
+            diameter = CIRCLES[family][0][0]
+            radius = diameter / 2
+            ribbons = list(circle_blades(family, diameter, 1731))
+            middle = sum(math.hypot(*root(r)) <= .5 * radius for r in ribbons) / (math.pi * (.5 * radius) ** 2)
+            with self.subTest(family=family):
+                self.assertTrue(.75 * tile_density <= middle <= 1.25 * tile_density,
+                                f'{middle:.0f} against {tile_density:.0f} blades per m²')
+                _, faces, _, _ = mesh_data(family, (diameter, diameter), 1731, shape='circle')
+                self.assertLessEqual(2 * len(faces) / (math.pi * radius ** 2), 140000)
+
+    def test_clumps_sink_like_the_tiles_and_keep_their_vertex_colours(self):
+        for family, sizes in CIRCLES.items():
+            diameter = sizes[-1][0]
+            with self.subTest(family=family):
+                vertices, faces, uvs, colors = mesh_data(family, (diameter, diameter), 1731, shape='circle')
+                self.assertAlmostEqual(min(v[2] for v in vertices), -CIRCLE_SINK[family])
+                self.assertAlmostEqual(min(c[0] for c in colors), 0)
+                self.assertAlmostEqual(max(c[0] for c in colors), 1)
+                self.assertAlmostEqual(min(uv[1] for uv in uvs), 0)
+                self.assertAlmostEqual(max(uv[1] for uv in uvs), 1)
+                self.assertEqual(len(vertices), len(uvs))
+                self.assertEqual(len(vertices), len(colors))
+
+    def test_round_variants_are_repeatable_and_distinct(self):
+        first = list(circle_blades('Rough', .15, 1731))
+        self.assertEqual(first, list(circle_blades('Rough', .15, 1731)))
+        self.assertNotEqual(first, list(circle_blades('Rough', .15, 1732)))
+
+    def test_only_fairway_and_rough_have_round_clumps(self):
+        with self.assertRaises(ValueError):
+            mesh_data('Collar', (.2, .2), 1731, shape='circle')
+        with self.assertRaises(ValueError):
+            mesh_data('Fairway', (.2, .1), 1731, shape='circle')
+        with self.assertRaises(ValueError):
+            mesh_data('Fairway', (.2, .2), 1731, shape='hexagon')
+
 
 if __name__ == '__main__':
     unittest.main()

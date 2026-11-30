@@ -344,4 +344,7 @@ public:
      */
     UFUNCTION(BlueprintCallable, Category = "Terrain")
     bool GroundAt(FVector WorldPosition, FVector& GroundPosition, FVector& GroundNormal, TEnumAsByte<ECollisionChannel> Channel = ECC_Visibility) const;
+
+    /** The same ground query, with the component and physical material for surface lookup. */
+    bool GroundHitAt(FVector WorldPosition, FHitResult& Hit, TEnumAsByte<ECollisionChannel> Channel) const;
 };

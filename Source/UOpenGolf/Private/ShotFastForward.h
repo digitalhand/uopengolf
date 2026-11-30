@@ -11,9 +11,11 @@ struct FOpenFairwayShotResult;
 
 /**
  * Space on a rolling ball, for the player controller that owns it: held, the world plays four times faster; tapped, it
- * skips to where the ball stops. It speeds up the whole game clock (global time dilation), so the camera, cup, flag
- * and timers keep in step, and the ball's fixed physics step stops it in the same place. The world is back at normal
- * speed the moment the ball rests or drops into the cup, a new shot starts, the ball is moved, or a menu opens.
+ * skips to where the ball stops. A roll that lasts the player's Auto fast-forward delay skips the same way on its own,
+ * in every mode and on every course, except on the green. It speeds up the whole game clock (global time dilation), so
+ * the camera, cup, flag and timers keep in step, and the ball's fixed physics step stops it in the same place. The world
+ * is back at normal speed the moment the ball rests or drops into the cup, a new shot starts, the ball is moved, or a
+ * menu opens.
  */
 UCLASS()
 class UShotFastForward : public UActorComponent
@@ -28,6 +30,8 @@ public:
 
     /** The world's speed this component set: 1, OpenGolfPlay::FastForwardHoldRate or FastForwardSkipRate. */
     float GetAppliedRate() const { return AppliedRate; }
+    /** The current roll skips on its own: it has lasted the Auto fast-forward delay off the green. */
+    bool IsAutoSkipping() const { return Input.IsAutoSkipping(); }
     /** The ball rolls on the ground, so Space can speed it up. */
     bool CanFastForward() const;
 
@@ -52,6 +56,8 @@ private:
     OpenGolfPlay::FOpenGolfFastForward Input;
     TWeakObjectPtr<AOpenFairwayBall> BoundBall;
     float AppliedRate = 1.0f;
+    /** The Auto fast-forward delay, read from the preferences when each shot starts; 0 when off. */
+    double AutoSkipAfterS = 0.0;
     int32 LastShotNumber = INDEX_NONE;
     bool bWasRolling = false;
 };

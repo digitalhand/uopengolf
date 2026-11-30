@@ -18,6 +18,7 @@ import BuildSurfaceTextures as surfaces
 import savanna_assets as s
 import turf_shading as shading
 import turf_field as field
+from turf_foliage import CULL_DISTANCE_M
 from turf_rules import FOOTPRINTS
 
 SOURCE = PROJECT / 'Saved/AssetImport/OpenGolfSavanna/CutTurf'
@@ -25,10 +26,8 @@ OWNER = 'OpenGolfSavanna.CutTurf.v1'
 CONTENT = PROJECT / 'Plugins/OpenGolfSavanna/Content'
 
 
-# Short blades read as texture beyond a few metres: they are drawn near the camera only, over ground of the
-# same colour. Instances cull from three quarters of this distance. The 50 mm rough reads farther.
+# Cull distances (CULL_DISTANCE_M) are shared with the painted clumps in turf_foliage.py.
 # The fairway's first cut (DA_TurfFirstCutGrass) is no longer placed (2026-11-23); its preset stays as a rollback.
-CULL_DISTANCE_M = {'Fairway': 10, 'Collar': 10, 'Rough': 24}
 SURFACE = {'Fairway': 'FAIRWAY', 'Collar': 'FRINGE', 'Rough': 'ROUGH'}
 # The rough band replaces the Poly Haven tall rough (DA_TurfTallRough) out to the savanna rough's 12 m
 # (savanna_layout.ROUGH_SOLID_M). It meets the fairway directly, with no first cut or edge strip, and comes as close
@@ -36,6 +35,11 @@ SURFACE = {'Fairway': 'FAIRWAY', 'Collar': 'FRINGE', 'Rough': 'ROUGH'}
 # the band well under the placement budget.
 ROUGH_BAND = {'boundary_clearance_m': .08, 'fairway_clearance_m': 0, 'tile_sink_m': .003, 'maximum_tile_tilt_deg': 2,
               'maximum_distance_from_play_m': 12.0, 'wind_motion': False}
+# The fairway's seamless square tiles stop this far inside every play edge (2026-11-26). The band is finished by hand
+# in Foliage Mode with the feathered patches (turf_foliage.py), which follow a curved edge where squares step. A round
+# carpet over the whole fairway was tried first: at the 100,000-point placement cap it left gaps whose flat ground
+# texture showed every clump's outline.
+FAIRWAY_EDGE_BAND_M = .15
 
 
 def blade_material():
@@ -100,12 +104,14 @@ def family_meshes(family):
 def vegetation(family, meshes):
     preset = terrain.create_data('DA_Turf'+family+'Grass', ue.OpenGolfVegetationPreset, 'CutTurf/Presets')
     settings = {'kind': ue.OpenGolfVegetationKind.GROUND_COVER, 'placement_pattern': ue.OpenGolfPlacementPattern.TILED,
-                'surface': getattr(ue.OpenFairwaySurface, SURFACE[family]),
+                'surface': getattr(ue.OpenFairwaySurface, SURFACE[family]), 'meshes': [],
                 'boundary_clearance_m':0, 'tile_sink_m':.0005, 'cull_distance_m':CULL_DISTANCE_M[family],
                 'maximum_slope_deg':35, 'maximum_tile_tilt_deg':3, 'scale_range':ue.Vector2D(1,1), 'seed':1731,
                 'use_distance_surface':False, 'maximum_distance_from_play_m':0}
     if family == 'Rough':
         settings.update(ROUGH_BAND)
+    if family == 'Fairway':
+        settings['boundary_clearance_m'] = FAIRWAY_EDGE_BAND_M
     for key, value in settings.items():
         preset.set_editor_property(key, value)
     tiles = []
@@ -121,9 +127,37 @@ def vegetation(family, meshes):
     return a.save(preset)
 
 
-def build(textures_only=False, refresh=False):
+def import_meshes(entries, instances=None):
+    """Import exported turf meshes (tiles and round clumps) with their family's blade instance, as Nanite meshes.
+    Without instances, M_CutTurfBlades and every family's MI_Turf<Family>Blades are rebuilt first."""
+    blade = None if instances is not None else blade_material()
+    instances = {} if instances is None else dict(instances)
+    meshes = {}
+    for entry in entries:
+        family = entry['family']
+        if family not in instances:
+            if blade is None:
+                raise RuntimeError(f'No blade instance was given for {family}')
+            instance = a.material_instance('CutTurf/Materials', 'MI_Turf'+family+'Blades', blade)
+            instances[family] = a.save(instance)
+        mesh = a.import_asset(entry['name']+'.fbx','CutTurf/Meshes/'+family,entry['name'],mesh=True,vertex_colors=True)
+        mesh.set_material(0,instances[family])
+        nanite = mesh.get_editor_property('nanite_settings')
+        nanite.set_editor_property('enabled',True)
+        nanite.set_editor_property('shape_preservation',ue.NaniteShapePreservation.PRESERVE_AREA)
+        ue.get_editor_subsystem(ue.StaticMeshEditorSubsystem).set_nanite_settings(mesh,nanite,True)
+        meshes[entry['name']] = a.save(mesh)
+    return meshes
+
+
+def build(textures_only=False, refresh=False, families=None):
+    """families limits a --textures-only import to those families' maps, so unchanged textures are not resaved."""
     manifest = json.loads((SOURCE/'export.json').read_text())
-    required = [SOURCE/f'T_Turf{f}_{r}.png' for f in manifest['colors'] for r in ('Color','NormalDX','Roughness')]
+    families = list(manifest['colors']) if families is None else list(families)
+    unknown = [f for f in families if f not in manifest['colors']]
+    if unknown or (families != list(manifest['colors']) and not textures_only):
+        raise RuntimeError(f'--family needs --textures-only and families from {list(manifest["colors"])}; got {families}')
+    required = [SOURCE/f'T_Turf{f}_{r}.png' for f in families for r in ('Color','NormalDX','Roughness')]
     missing = [str(p) for p in required if not p.exists()]
     if missing:
         raise RuntimeError('BakeCutTurf.py must finish first: '+', '.join(missing))
@@ -133,7 +167,7 @@ def build(textures_only=False, refresh=False):
     try:
         with s.course_helpers('/OpenGolfSavanna', CONTENT, OWNER):
             a.SOURCE = SOURCE
-            textures = {f: import_maps(f) for f in manifest['colors']}
+            textures = {f: import_maps(f) for f in families}
             if textures_only:
                 ue.log('OPEN_GOLF_CUT_TURF_TEXTURES_COMPLETE')
                 return
@@ -148,21 +182,7 @@ def build(textures_only=False, refresh=False):
             parent.set_editor_property('tangent_space_normal', False)
             a.output(parent, field.surface_normal(parent, 'Fairway', 'TurfNormal'), ue.MaterialProperty.MP_NORMAL)
             a.finish_material(parent)
-            blade = blade_material()
-            instances = {}
-            meshes = {}
-            for entry in manifest['meshes']:
-                family = entry['family']
-                if family not in instances:
-                    instance = a.material_instance('CutTurf/Materials', 'MI_Turf'+family+'Blades', blade)
-                    instances[family] = a.save(instance)
-                mesh = a.import_asset(entry['name']+'.fbx','CutTurf/Meshes/'+family,entry['name'],mesh=True,vertex_colors=True)
-                mesh.set_material(0,instances[family])
-                nanite = mesh.get_editor_property('nanite_settings')
-                nanite.set_editor_property('enabled',True)
-                nanite.set_editor_property('shape_preservation',ue.NaniteShapePreservation.PRESERVE_AREA)
-                ue.get_editor_subsystem(ue.StaticMeshEditorSubsystem).set_nanite_settings(mesh,nanite,True)
-                meshes[entry['name']] = a.save(mesh)
+            meshes = import_meshes(manifest['meshes'])
             if not refresh:
                 for family in shading.BLADE_FAMILIES:
                     vegetation(family,meshes)
@@ -178,5 +198,11 @@ def build(textures_only=False, refresh=False):
         a.SOURCE, surfaces.PARENT, terrain.FOLDER = previous_source, previous_parent, previous_folder
 
 
+def _families(argv):
+    """The values of every --family FAMILY in argv, or None."""
+    chosen = [argv[i + 1] for i, arg in enumerate(argv[:-1]) if arg == '--family']
+    return chosen or None
+
+
 if __name__ == '__main__':
-    build(textures_only='--textures-only' in sys.argv, refresh='--refresh' in sys.argv)
+    build(textures_only='--textures-only' in sys.argv, refresh='--refresh' in sys.argv, families=_families(sys.argv))

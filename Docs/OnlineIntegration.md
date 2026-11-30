@@ -136,8 +136,8 @@ by Unreal. Basic recordings contain ball data and metadata; Full (default) also
 includes club readings and simulation results. These settings do not change online
 shot uploads or move existing files.
 
-In Settings > Player, the pencil unlocks the display-name field. Apply saves the
-name to the online profile; Discard restores the saved name. Drafts survive category
-navigation and are cleared when the account changes. A failed save keeps the draft
-available for retry. The profile shows `admin` only while the current access token
+In Settings > Player, the pencil unlocks the display-name field. Enter, or moving
+focus off the field, saves the name to the online profile; Escape puts the saved name
+back. A name being typed survives page rebuilds and is cleared when the account
+changes. A failed save keeps the typed name, and Enter tries again. The profile shows `admin` only while the current access token
 has the exact `ogolf:admin` permission.

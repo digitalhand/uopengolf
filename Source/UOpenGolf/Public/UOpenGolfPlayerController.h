@@ -8,6 +8,7 @@
 
 class ACameraActor;
 class AOpenFairwayBall;
+class AUOpenGolfGameMode;
 class SWidget;
 class SMainMenu;
 class UGolfCourseDefinition;
@@ -126,6 +127,9 @@ public:
     /** Places the ball on the ground under a viewport position, in Training; false when no ground is there. */
     bool PlaceBallAtScreen(const FVector2D& ScreenPosition);
 
+    /** Finds where the ball would land at the current pointer, without placing it. */
+    bool GetBallPlacementPreview(FHitResult& Ground) const;
+
     /** Lower, closer address view along the putt, for a short-game shot (OpenGolfPlay::IsShortGame) in Hole mode. */
     bool IsShortGameView() const;
 
@@ -216,6 +220,7 @@ private:
     void UpdateShotCamera(float DeltaTime, bool bSnap);
     void UpdateCupZoom(const AOpenFairwayBall& Ball, float DeltaTime, bool bSnap);
     void HandleLeftClick();
+    bool FindBallPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& ScreenPosition, FHitResult& Ground) const;
     /** A or D going down: one exact step, its sign the turn direction. */
     void StartTurn(const FInputActionValue& Value);
     /** While A or D is held, every frame: the direction PlayerTick turns the aim in. */

@@ -50,9 +50,17 @@ actor; Hunter Ranch's is ready (step 3).
 
 A course pack contains only its own plugin (and engine content). It can use shared art only if the base game already
 has it: the startup map uses the three jacaranda meshes and all 18 Nature Essentials meshes, so those are safe.
-Other shared assets are safe only if a base map uses them. Anything else goes in the course plugin:
-- tree actors and foliage types
+Other shared assets are safe only if a base map uses them, or if the base game always cooks them. Anything else goes
+in the course plugin:
+- tree actors and course-only foliage types
 - any species no base map uses, such as Hunter Ranch's Island Tree 02
+
+Shared paintable turf is the exception that every course uses. The round cut-turf clumps
+(`/OpenGolfSavanna/CutTurf/Meshes/<Family>/SM_Turf<Family>_Circle<NN>cm_<01-04>`) and their foliage types
+(`/OpenGolfSavanna/CutTurf/FoliageTypes/<Family>/FT_Turf<Family>_Circle<NN>cm_<01-04>`) ship in the base game:
+`Config/DefaultGame.ini` always cooks `FoliageTypes/`, with the meshes and materials those types use. Paint with
+them directly; a course pack refers to them without copying them. Make a course's own foliage type only when it
+needs different settings.
 
 Record its licence in `Plugins/HunterRanch/NOTICE.md` and in the [Asset licence roadmap](../AssetLicenseRoadmap.md).
 Content under `Plugins/HunterRanch/Content/Vegetation/` appears in the editor as `/HunterRanch/Vegetation/`.
@@ -387,8 +395,10 @@ Grass shading follows the project's stability rules (the shimmer checks in `AGEN
 - a palette close to the turf below
 - wind motion only from the materials that already have it
 
-The savanna's cut-turf carpet (mown 1 m tiles over fairway and rough) needs the scripted course-grass tool, which
-does not run on this course yet.
+For mown fairway and rough turf, paint the shared round clumps instead; see
+[Paint round turf clumps](../TurfWorkflow.md#paint-round-turf-clumps). Their blades take the training range's turf
+field colour. A course whose ground uses the kit surfaces, such as Hunter Ranch, does not have that field yet, so
+compare blades with the ground under them before painting large areas.
 
 ## 7. Change the surface look
 

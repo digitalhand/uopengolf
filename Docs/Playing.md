@@ -72,7 +72,7 @@ release page instead.
 | **R** | In free Training, reset the ball to its tee or practice lie |
 | **B** | In free Training, place the ball, then click the ground where it should go (right-click or Escape cancels) |
 | **W** | In Training, open or close the wind controls under the wind indicator (the same as clicking the indicator) |
-| **Space** | While the ball rolls on the ground (not in the air): hold to play the roll four times faster, or tap to skip to where it stops. The ball stops in the same place either way, and the game is back at normal speed the moment it rests or drops into the cup. Nothing on screen marks it. In F6 mode Space presses the focused HUD button instead |
+| **Space** | While the ball rolls on the ground (not in the air): hold to play the roll four times faster, or tap to skip to where it stops. The ball stops in the same place either way, and the game is back at normal speed the moment it rests or drops into the cup. Nothing on screen marks it. A long roll off the green also skips on its own (see **Auto fast-forward** in [Settings](#settings)); Space works the same alongside it. In F6 mode Space presses the focused HUD button instead |
 | **A** / **D** | Turn the aim line left / right: a tap turns exactly 0.25° (0.1° with **Shift**), a hold starts slowly and speeds up to 20°/s (with **Shift**, stays at 2°/s), up to 45° either way (from the target line on the range, from the line to the cup on the hole), while the ball waits for the shot. The camera turns with it, the aim stays set across shots, and Offline is measured from it. Use it to hit into the rough |
 | **~** | Unreal console, for the [settings](#settings) below |
 | **Escape** | During a drill, open or dismiss the drill dialog. In free Training, close the current tool or open the pause menu |
@@ -193,9 +193,9 @@ round choices until you close it.
 | --- | --- | --- | --- |
 | Players | Player | Your avatar and display name, or **Guest** when signed out. The open seat is reserved for a future player. | |
 | Players | Tees | Each tee set and its full-course distance | The first set |
-| Match | Gimmie | On or off | **Settings › Game Defaults › Gimmie radius** |
-| Match | Gimmie radius | 3 ft or 6 ft | **Settings › Game Defaults › Gimmie radius** |
-| Course | Green speed | Move the slider in whole feet from 8 to 15. 8–9 Slow, 10–11 Medium, 12–13 Fast, 14–15 Tour | **Settings › Game Defaults › Stimp** |
+| Match | Gimmie | On or off | **Settings › Game › Gimmie radius** |
+| Match | Gimmie radius | 3 ft or 6 ft | **Settings › Game › Gimmie radius** |
+| Course | Green speed | Move the slider in whole feet from 8 to 15. 8–9 Slow, 10–11 Medium, 12–13 Fast, 14–15 Tour | **Settings › Game › Stimp** |
 | Course | Holes to play | **All**, **Front 9** or **Back 9** (on courses with more than nine holes), or tick the holes to play; **Custom** shows a hand-picked set. A line under the boxes adds up the holes, par and length | All |
 
 Course details sit beside the settings on wide windows and follow them in the same scrolling area on narrow windows.
@@ -213,7 +213,7 @@ The bottom bar stays visible while you scroll. It shows the selected holes, par 
   final scorecard adds up each nine you played (**Front 9**, **Back 9**) and the total against par for the holes played.
 - **Play again** on the final scorecard starts another round with the same choices and a new wind.
 - The wind indicator shows the round's wind for the hole you are on, and the HUD's wind controls stay closed in a round.
-- Fairway speed is not part of the setup: one value in **Settings › Game Defaults** applies to every course and to
+- Fairway speed is not part of the setup: one value in **Settings › Game** applies to every course and to
   Training.
 
 ### Downloaded courses and 18-hole rounds
@@ -261,7 +261,7 @@ when the shot arrives. The club resets to Driver at the start of every Play sess
 #### Auto club
 
 In a course round, the game picks a club for you on the tee and each time the ball turns to the pin for the next shot.
-Turn this off in **Settings › Player › Auto club**. Tab or the club list still changes the club, and your choice stays
+Turn this off in **Settings › Game › Auto club**. Tab or the club list still changes the club, and your choice stays
 until the next shot. A club you pick while the stopped shot is still shown is kept when the ball turns to the pin.
 
 The game picks a club in this order:
@@ -392,8 +392,8 @@ in with a phone without opening Settings (see below). It disappears once you are
   captioned **Sign-In**. Scan it with a phone, check that the phone shows the same code as the
   screen, and approve. It signs in the account your phone's browser is logged in to. The QR
   code disappears once you are signed in.
-- Signed in: the member-since date, the **Display name** (**Save display name** saves it at
-  once) and **Shot history**. Its **View** shows club averages for the last 90 days:
+- Signed in: the member-since date, the **Display name** (the pencil unlocks it; **Enter**, or leaving the field,
+  saves it and **Escape** puts the saved name back; after a failed save, **Enter** tries again) and **Shot history**. Its **View** shows club averages for the last 90 days:
   ball speed (mph), carry and total (carry plus roll, in yards) and the shot count, with the
   longest average carry at the top. Carry averages every shot from the server; ball speed and
   total average each club's newest 200 shots and fill in club by club after the list appears
@@ -404,29 +404,39 @@ in with a phone without opening Settings (see below). It disappears once you are
 - Signed in, the right half of **Profile** is the **Avatar** picker. The course shows, beside the club button, the
   avatar you pick here; without a pick, your account's own picture, or the Golfer when the account has none. Your
   account picture is the first tile once it has downloaded; the 24 built-in avatars follow. The one shown has a
-  ring, with its name above the tiles. A pick is saved with **Apply**, on this computer, for the account that made
+  ring, with its name above the tiles. A pick is saved at once, on this computer, for the account that made
   it. The account picture is downloaded from the address your login service gives, with no sign-in details sent,
   and is not stored on disk.
 
 ### Settings
 
 Wind controls on **RangeSettings** save with the map. Changes made during Play do not
-save back to the map. The settings menu saves supported preferences when you apply them. Console values can
-remain between Play sessions in the same editor process.
+save back to the map. Console values can remain between Play sessions in the same editor process.
+
+Settings save the moment you change them; there is no Apply, and leaving Settings never asks about unsaved changes.
+The footer says **All changes saved**, or why the last change could not be saved. Two changes ask first:
+
+- A new **Display mode** or **Resolution** applies at once and asks **Keep these display settings?** Choose **Keep**,
+  or **Revert**; with no answer it goes back by itself after 15 seconds.
+- **Reset All** asks **Reset all settings?** before it returns every setting to its default, except the launch monitor
+  connection.
 
 | Setting | Default | How to change |
 | --- | --- | --- |
 | Club | Driver | **Tab** |
 | Record shots | Off | **F9** or the record icon |
-| Recording folder | `Documents/UOpenGolf/Saved/ShotRecordings` | **Settings › Data & system**: type a folder, or **Browse** on Windows |
+| Recording folder | `Documents/UOpenGolf/Saved/ShotRecordings` | **Settings › Data & system**: **Browse** opens the system's folder chooser (on Linux, the desktop's, through its portal or zenity) and saves the folder you pick; **Default** goes back to this one. Folders are never typed. The diagnostic log folder works the same way |
 | Selected test shot | First preset (low wood) | **P**, then pick one |
 | 3D grass and ground cover | On | Console: `uopengolf.Grass3D 0` (off) or `1` (on); see [Range assets](RangeAssets.md) |
 | Wind speed | 0 mph (calm) | In Play: click the wind indicator (up to 30 mph). Saved with the map: select **RangeSettings → Details → UOpenGolf → Wind → Wind Speed (mph)** |
 | Wind direction | 0° (headwind) | In Play: the wind controls' **Direction**. Saved with the map: **Wind From (degrees)**: `90` from the right, `180` tailwind, `270` from the left |
 | Editor flag preview | On | **Preview Wind in Editor**; viewport Realtime must be enabled |
-| Green speed | Stimp 10 ft | **Settings › Game Defaults › Stimp** (Training, and the starting choice for a round); a round's own on its [Club House](#club-house). Console: `uopengolf.GreenStimp 8` to `15`; applies from the next shot |
-| Fairway speed | Standard (7.4 ft, the calibrated fairway) | **Settings › Game Defaults › Fairway speed**: 6, 7.4, 8, 9 or 10 ft on the stimpmeter, for every fairway in the game from the next shot |
-| Gimmie radius | Off | **Settings › Game Defaults › Gimmie radius**: Off, 3 ft or 6 ft (earlier 5, 8 and 10 ft choices became 6 ft); a round's own on its round setup |
+| Green speed | Stimp 10 ft | **Settings › Game › Stimp** (Training, and the starting choice for a round); a round's own on its [Club House](#club-house). Console: `uopengolf.GreenStimp 8` to `15`; applies from the next shot |
+| Fairway speed | Standard (7.4 ft, the calibrated fairway) | **Settings › Game › Fairway speed**: 6, 7.4, 8, 9 or 10 ft on the stimpmeter, for every fairway in the game from the next shot |
+| Gimmie radius | Off | **Settings › Game › Gimmie radius**: Off, 3 ft or 6 ft (earlier 5, 8 and 10 ft choices became 6 ft); a round's own on its round setup |
+| Auto club | On | **Settings › Game › Auto club**: course rounds pick the club from the lie and the distance to the pin (see [Auto club](#auto-club)) |
+| Auto tee delay | 3 seconds | **Settings › Game › Auto tee delay**: 3, 5 or 8 seconds after a shot stops, or **Manual** (**R** resets the ball) |
+| Auto fast-forward | 3.5 seconds | **Settings › Game › Auto fast-forward**: Off, or 3.5 to 6.5 seconds in half seconds. A ball still rolling that long after it lands skips to where it stops, as a tap of **Space** does, in course rounds, training games and free Training alike. It never skips on the green: putts, and balls that roll onto the green, play at normal speed. It stops in the same place as an unskipped roll |
 | Auto-reconnect after a dropped link | On, up to twelve attempts | `UOpenLaunchMonitorSubsystem::bAutoReconnect` |
 | Left-handed | Off | `UOpenLaunchMonitorSubsystem::SetLeftHanded` |
 

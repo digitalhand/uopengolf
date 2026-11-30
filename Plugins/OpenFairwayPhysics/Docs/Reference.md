@@ -335,7 +335,7 @@ The catalog (`SurfaceCatalog`, `Private/OpenFairway/Surfaces.cpp`):
 
 - **One setting for every fairway.** The ball's **Fairway Stimp Feet** (5–12, default 7.4;
   `FBallPhysicsProfile::FairwayStimpFeet` headless) sets the Fairway surface's rolling friction from the next launch. The
-  game's **Settings › Game Defaults › Fairway speed** offers 6, 7.4, 8, 9 and 10 ft. Soft fairway, rough, firm, fringe,
+  game's **Settings › Game › Fairway speed** offers 6, 7.4, 8, 9 and 10 ft. Soft fairway, rough, firm, fringe,
   green and sand are unchanged, as is the fairway's grass drag.
 - **The standard is the fit.** At 7.4 ft (`FairwaySpeed::StandardStimpFeet`, what the fitted fairway reads) the rolling
   friction is exactly the catalog's 0.0469. Any other reading scales it by the stimp solve's ratio,

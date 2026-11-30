@@ -90,7 +90,7 @@ course's map with `?Course=<definition name>` and the setup's options.
   Reset to defaults keeps it. The page and the in-round Settings row read it against a tee shot
   (`OpenGolfPlay::RoundWindRelativeFromDeg`).
 - **Starting the round.** The GameMode keeps the options from `InitGame` and reads them in `StartPlay`, once the
-  preferences are loaded, with `RoundConditions::Defaults` (Game Defaults' stimp and Gimmie, the first tees, all holes)
+  preferences are loaded, with `RoundConditions::Defaults` (the Game settings' stimp and Gimmie, the first tees, all holes)
   for anything missing. With a known course it runs a round (Hole mode), and the range holds the setup's wind
   (`AUOpenGolfGameMode::GetRoundWind`) whatever the console or HUD set. Rounds are played in daylight: the map's
   `AOpenGolfEnvironment` gets its Day preset after `Super::StartPlay`, once its own `BeginPlay` reset has run.
@@ -142,7 +142,7 @@ default, which is the standard. Courses can share one tuned asset.
   - It sets the club picked by `CourseClubs::Recommend`, which works from PGA Tour carries less the lie's ball-speed
     cut. Leaving a round opens the game's default map
 (`GameDefaultMap`) with `?Courses`, which reopens the browser, or `?MainMenu`. `UTrainingWindSubsystem` keeps
-Training's wind across this travel, until the Game Defaults starting wind changes.
+Training's wind across this travel, until the starting wind in Settings › Game changes.
 
 ### Hole map
 
@@ -327,15 +327,20 @@ by path from `Private` (`#include "UI/Club/ClubPicker.h"`):
 
 | Folder | Contents |
 | --- | --- |
-| `Common/` | Styles and shared widgets: `HudStyle`, `MenuStyle`, `HudScale`, `HudLayers`, `FHudPen` (outlined lines for self-drawn widgets), icon button, slider, switch, choice chips (`SChoiceChips`), status glyph, HUD tooltip, page header |
+| `Common/` | Styles and shared widgets: `HudStyle`, `MenuStyle`, `HudScale`, `HudLayers`, `FHudPen` (outlined lines for self-drawn widgets), icon button, slider, switch, choice chips (`SChoiceChips`), status glyph, HUD tooltip, page header, and `FolderPicker` (the system's folder chooser: the shell dialog on Windows, SDL's portal or zenity chooser on Linux) |
 | `Hud/` | The play HUD: `SRangeHud` (shot tiles and course header), club and play toolbar, recording, and hole tiles, the hole map (`SHoleMapPanel`, `SHoleMinimap`, `HoleMapOverlay`), shot formatting, ball-ready glow, test-shot list, keyboard/gamepad navigation (`FHudNavigation`) |
 | `Club/` | Club picker and club-face glyph |
 | `Wind/` | Wind indicator, its controls and readout, the `uopengolf.WindDebug` overlay, and the UMG wrapper `UOpenGolfWindIndicator` (its UCLASS header stays in `Public/`) |
-| `Menu/` | `SMainMenu` (home with its launch buttons, pause, Settings, Shot history, dialogs, the final scorecard), the Courses browser (`SCourseBrowser`), the Club House (`SRoundSetup`) and display-mode options |
+| `Menu/` | `SMainMenu` (home with its launch buttons, pause, Settings, Shot history, dialogs, the final scorecard; each Settings page has its builder, such as `MainMenuGame.cpp` for Settings › Game), the Courses browser (`SCourseBrowser`), the Club House (`SRoundSetup`) and display-mode options |
 
 A widget used by more than one area goes in `Common/`; a new screen or HUD feature gets its
 own folder. Raw-pointer Slate arguments always get a `nullptr` default, which
 `UOpenGolf.UI.ArgumentDefaults` checks.
+
+Settings has no Apply: every row's setter changes `SMainMenu::Prefs` or its video values and calls `SaveNow`, which
+saves through `GolfSettings::Commit`. Only a new window mode or screen size waits, for Keep or Revert, and goes back
+by itself after 15 s. Folders are picked with `FolderPicker`, never typed, and the display name saves when its field
+commits.
 
 Game and editor targets use UnrealBuildTool's standard C# configuration files.
 Gameplay remains native C++. Python is used only by developer utilities.

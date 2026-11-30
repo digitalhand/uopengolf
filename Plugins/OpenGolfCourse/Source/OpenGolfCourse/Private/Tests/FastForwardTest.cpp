@@ -58,4 +58,76 @@ bool FOpenGolfFastForwardTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOpenGolfAutoFastForwardTest, "UOpenGolf.Course.Play.AutoFastForward",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOpenGolfAutoFastForwardTest::RunTest(const FString& Parameters)
+{
+    using namespace OpenGolfPlay;
+    constexpr double After = AutoSkipMinSeconds;
+    constexpr double Frame = 0.5;
+    TestTrue(TEXT("The delay range is 3.5 to 6.5 s in half seconds"),
+        AutoSkipMinSeconds == 3.5 && AutoSkipMaxSeconds == 6.5 && AutoSkipStepSeconds == 0.5);
+
+    // The clock starts on the ground: flight time never counts.
+    FOpenGolfFastForward Roll;
+    Roll.WatchRoll(10.0, false, false, After);
+    TestEqual(TEXT("A long flight does not skip"), Roll.Rate(false), 1.0f);
+    TestFalse(TEXT("Nothing is skipped in the air"), Roll.IsAutoSkipping());
+    for (double T = 0.0; T + Frame < After; T += Frame)
+        Roll.WatchRoll(Frame, true, false, After);
+    TestEqual(TEXT("Normal speed before the delay"), Roll.Rate(true), 1.0f);
+    Roll.WatchRoll(Frame, true, false, After);
+    TestTrue(TEXT("Off the green the roll skips once the delay has passed"), Roll.IsAutoSkipping());
+    TestEqual(TEXT("It skips at the tap's rate"), Roll.Rate(true), FastForwardSkipRate);
+    TestFalse(TEXT("An automatic skip is not a player's tap"), Roll.IsSkipping());
+
+    // The green plays at normal speed: an automatic skip stops there and starts again if the ball runs off it.
+    Roll.WatchRoll(Frame, true, true, After);
+    TestEqual(TEXT("An automatic skip drops to normal speed on the green"), Roll.Rate(true), 1.0f);
+    TestFalse(TEXT("Nothing is skipped on the green"), Roll.IsAutoSkipping());
+    Roll.WatchRoll(Frame, true, false, After);
+    TestEqual(TEXT("It skips again when the ball leaves the green"), Roll.Rate(true), FastForwardSkipRate);
+    Roll.Reset();
+    TestEqual(TEXT("The shot's end returns to normal speed"), Roll.Rate(true), 1.0f);
+    Roll.WatchRoll(Frame, true, false, After);
+    TestFalse(TEXT("The shot's end clears the roll time"), Roll.IsAutoSkipping());
+
+    // A putt, or any roll on the green, never skips on its own.
+    FOpenGolfFastForward Putt;
+    for (int32 Step = 0; Step < 30; ++Step)
+        Putt.WatchRoll(Frame, true, true, After);
+    TestEqual(TEXT("A long putt plays at normal speed"), Putt.Rate(true), 1.0f);
+    // Space still skips anywhere.
+    Putt.Press(50.0, true);
+    Putt.Release(50.1);
+    TestEqual(TEXT("A tap on the green still skips"), Putt.Rate(true), FastForwardSkipRate);
+    Putt.WatchRoll(Frame, true, true, After);
+    TestEqual(TEXT("The green does not stop a player's skip"), Putt.Rate(true), FastForwardSkipRate);
+
+    // Off: no delay means no automatic skip.
+    FOpenGolfFastForward Off;
+    for (int32 Step = 0; Step < 30; ++Step)
+        Off.WatchRoll(Frame, true, false, 0.0);
+    TestEqual(TEXT("Turned off, a long roll plays out"), Off.Rate(true), 1.0f);
+
+    // Holding Space plays fast until the delay, then the roll skips; letting go keeps the skip.
+    FOpenGolfFastForward Held;
+    Held.Press(60.0, true);
+    Held.WatchRoll(After - Frame, true, false, After);
+    TestEqual(TEXT("A hold before the delay plays fast"), Held.Rate(true), FastForwardHoldRate);
+    Held.WatchRoll(Frame, true, false, After);
+    TestEqual(TEXT("At the delay a held roll skips"), Held.Rate(true), FastForwardSkipRate);
+    Held.Release(70.0);
+    TestEqual(TEXT("Letting go keeps the automatic skip"), Held.Rate(true), FastForwardSkipRate);
+
+    // A longer delay waits longer.
+    FOpenGolfFastForward Patient;
+    Patient.WatchRoll(AutoSkipMaxSeconds - Frame, true, false, AutoSkipMaxSeconds);
+    TestEqual(TEXT("Before the longest delay the roll plays"), Patient.Rate(true), 1.0f);
+    Patient.WatchRoll(Frame, true, false, AutoSkipMaxSeconds);
+    TestEqual(TEXT("At the longest delay the roll skips"), Patient.Rate(true), FastForwardSkipRate);
+    return true;
+}
+
 #endif

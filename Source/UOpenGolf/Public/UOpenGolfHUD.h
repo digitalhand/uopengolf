@@ -6,6 +6,8 @@
 
 class SWidget;
 class UUserWidget;
+class AUOpenGolfGameMode;
+class AUOpenGolfPlayerController;
 
 /** Range HUD: shot tiles, course header and settings, play toolbar, wind controls, and the optional wind debug overlay. */
 UCLASS()
@@ -14,7 +16,7 @@ class UOPENGOLF_API AUOpenGolfHUD : public AHUD
     GENERATED_BODY()
 
 public:
-    /** Draws the uopengolf.WindDebug overlay when it is on. */
+    /** Draws the flag distance and the optional wind debug overlay. */
     virtual void DrawHUD() override;
     void RefreshTheme();
 
@@ -26,6 +28,9 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    friend class FRangeHudControlsCapture;
+    FString GetFlagDistanceLabel(const AUOpenGolfGameMode& Mode, const AUOpenGolfPlayerController& Player) const;
+
     UPROPERTY()
     TObjectPtr<UUserWidget> WindWidget;
 

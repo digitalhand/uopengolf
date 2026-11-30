@@ -29,7 +29,7 @@ namespace ContentNamingTestDetail
             {TEXT("Texture2D"), TEXT("T_")}, {TEXT("TextureCube"), TEXT("HDR_")}, {TEXT("PhysicalMaterial"), TEXT("PM_")},
             {TEXT("World"), TEXT("L_")}, {TEXT("PCGGraph"), TEXT("PCG_")}, {TEXT("DataTable"), TEXT("DT_")},
             {TEXT("CurveTable"), TEXT("CT_")}, {TEXT("NiagaraSystem"), TEXT("FXS_")}, {TEXT("NiagaraEmitter"), TEXT("FXE_")},
-            {TEXT("DataAsset"), TEXT("DA_")}};
+            {TEXT("DataAsset"), TEXT("DA_")}, {TEXT("FoliageType"), TEXT("FT_")}};
         return Map;
     }
 

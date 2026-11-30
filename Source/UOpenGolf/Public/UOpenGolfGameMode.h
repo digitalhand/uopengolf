@@ -122,6 +122,7 @@ public:
      */
     UFUNCTION(BlueprintCallable, Category = "UOpenGolf|Play")
     bool PlaceBallAt(const FVector& Location);
+    bool CanPlaceBallAt(const FVector& Location) const;
 
     /** The cup at the flag, on the green's surface; the range origin when there is no flag. */
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Play")
@@ -130,6 +131,7 @@ public:
     /** Horizontal distance from the ball to the cup in metres. */
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Play")
     float GetDistanceToCupM() const;
+    float DistanceToCupFromM(const FVector& Location) const;
 
     /** At rest and waiting for the next shot: on the tee in Range mode, at its lie (not in the cup) in Hole mode. */
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Play")

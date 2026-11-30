@@ -375,8 +375,13 @@ void AUOpenGolfPlayerController::TravelToMenu(const TCHAR* Option)
 void AUOpenGolfPlayerController::SetPlacingBall(bool bPlacing)
 {
     const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    bPlacingBall = bPlacing && !bMainMenuOpen && Mode && Mode->CanPlaceTrainingBall();
+    const bool bCanPlace = bPlacing && !bMainMenuOpen && Mode && Mode->CanPlaceTrainingBall();
+    if (bPlacingBall == bCanPlace)
+        return;
+    bPlacingBall = bCanPlace;
     CurrentMouseCursor = bPlacingBall ? EMouseCursor::Crosshairs : EMouseCursor::Default;
+    if (IsLocalController() && FSlateApplication::IsInitialized())
+        FSlateApplication::Get().OnCursorSet();
 }
 
 void AUOpenGolfPlayerController::HandleLeftClick()
@@ -389,17 +394,32 @@ void AUOpenGolfPlayerController::HandleLeftClick()
 bool AUOpenGolfPlayerController::PlaceBallAtScreen(const FVector2D& ScreenPosition)
 {
     AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    const AUOpenGolfRange* Range = Mode ? Mode->GetRange() : nullptr;
+    FHitResult Ground;
+    return Mode && FindBallPlacementGround(*Mode, ScreenPosition, Ground) && Mode->PlaceBallAt(Ground.ImpactPoint);
+}
+
+bool AUOpenGolfPlayerController::GetBallPlacementPreview(FHitResult& Ground) const
+{
+    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
+    const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
+    FVector2D ScreenPosition;
+    return IsPlacingBall() && Ball && !Ball->IsMoving() && Mode->CanPlaceTrainingBall() &&
+        IsInViewportClient(GetWorld()->GetGameViewport()) && GetMousePosition(ScreenPosition.X, ScreenPosition.Y) &&
+        FindBallPlacementGround(*Mode, ScreenPosition, Ground) && Mode->CanPlaceBallAt(Ground.ImpactPoint);
+}
+
+bool AUOpenGolfPlayerController::FindBallPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& ScreenPosition, FHitResult& Ground) const
+{
+    const AUOpenGolfRange* Range = Mode.GetRange();
     FVector Origin, Direction;
     if (!Range || !IsValid(Range->Terrain) || !DeprojectScreenPositionToWorld(ScreenPosition.X, ScreenPosition.Y, Origin, Direction))
         return false;
-    FCollisionQueryParams Params(SCENE_QUERY_STAT(UOpenGolfPlaceBall), false, Mode->GetBall());
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(UOpenGolfPlaceBall), false, Mode.GetBall());
     FHitResult Hit;
     if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Direction * PlaceReachCm, ECC_Visibility, Params))
         return false;
-    // The click picks what is visible; the terrain's own query then finds the ground the ball rests on, through trees.
-    FVector Ground, Normal;
-    return Range->Terrain->GroundAt(Hit.ImpactPoint, Ground, Normal, AUOpenGolfBall::ContactChannel) && Normal.Z > 0.7 && Mode->PlaceBallAt(Ground);
+    // Find the ground under the visible point, through any trees.
+    return Range->Terrain->GroundHitAt(Hit.ImpactPoint, Ground, AUOpenGolfBall::ContactChannel) && Ground.ImpactNormal.Z > 0.7;
 }
 
 bool AUOpenGolfPlayerController::IsShortGameView() const

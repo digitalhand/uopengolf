@@ -5,6 +5,7 @@
 #include "InputActionValue.h"
 #include "Kismet/GameplayStatics.h"
 #include "OpenFairwayBall.h"
+#include "OpenGolfSettings.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
 
@@ -106,7 +107,13 @@ void UShotFastForward::TickComponent(float DeltaTime, ELevelTick TickType, FActo
     const int32 ShotNumber = Ball ? Ball->GetShotNumber() : INDEX_NONE;
     if ((bWasRolling && !bRolling) || ShotNumber != LastShotNumber || IsInterrupted())
         Input.Reset();
+    // Preferences are read when a shot starts, never mid-shot.
+    if (ShotNumber != LastShotNumber)
+        AutoSkipAfterS = GolfSettings::AutoFastForwardSeconds(GolfSettings::Get());
     bWasRolling = bRolling;
     LastShotNumber = ShotNumber;
+    // A long roll skips on its own, timed in what the player has watched; the green always plays at normal speed.
+    const bool bOnGreen = Ball && Ball->GetResult().Surface == EOpenFairwaySurface::Green;
+    Input.WatchRoll(GetWorld() ? GetWorld()->DeltaRealTimeSeconds : 0.0, bRolling, bOnGreen, AutoSkipAfterS);
     Apply(Input.Rate(bRolling));
 }

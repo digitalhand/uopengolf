@@ -37,6 +37,7 @@ Asset names use the pattern `Prefix_AssetName_Descriptor_Variant`:
 | Texture | `T_` | Physical material | `PM_` |
 | Level (map)* | `L_` | Data asset, including presets and course definitions* | `DA_` |
 | PCG graph* | `PCG_` | Data table | `DT_` |
+| Foliage type | `FT_` | | |
 | Niagara system / emitter | `FXS_` / `FXE_` | Enum / structure | `E_` / `F_` |
 
 \* Epic's table has no entry for these. The prefix is common practice, as in Epic's Lyra sample.
@@ -81,8 +82,8 @@ name as it is:
 ## Folders
 
 - **One folder per feature.** Organise content by feature, such as `Trees/Jacaranda`, `CutTurf` or `Grass/Medium`,
-  not by asset type. Inside a feature, put each type in its own subfolder: `Materials/`, `Meshes/`, `Textures/` and
-  `Presets/`. Shared parents go in `Shared/`.
+  not by asset type. Inside a feature, put each type in its own subfolder: `Materials/`, `Meshes/`, `Textures/`,
+  `Presets/` and `FoliageTypes/`. Shared parents go in `Shared/`.
 - **Folder names** are PascalCase, with no spaces.
 - **Game content** lives under `/Game/UOpenGolf`:
   - `Maps/` holds the maps.

@@ -36,6 +36,7 @@ namespace OpenGolfPlay
         int32 GreenStimpFeet = 10;
         /** Whole mph, 0 (no wind) to MaxRoundWindMph. */
         int32 WindSpeedMph = 0;
+        int32 GimmieDefaultFeet = 3;
         /**
          * Where the wind comes from in the world, in whole degrees clockwise from +X, as AOpenFairwayBall::WindFromDeg.
          * It stays fixed over the course, so it plays differently on each hole.
@@ -50,7 +51,7 @@ namespace OpenGolfPlay
         /** The wind speed the round plays. */
         float WindMph() const { return static_cast<float>(WindSpeedMph); }
         /** The Gimmie radius the round concedes within; 0 while it is off. */
-        int32 AppliedGimmieFeet() const { return bGimmie ? GimmieFeet : 0; }
+        int32 AppliedGimmieFeet() const { return bGimmie ? GimmieFeet : GimmieDefaultFeet; }
 
         /** A random wind for the round: a whole speed from 0 to MaxRoundWindMph and a whole direction from 0 to 359°. */
         void RollWind(FRandomStream& Stream);

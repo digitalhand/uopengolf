@@ -1,5 +1,199 @@
 # Phase status
 
+## Auto fast-forward, Settings › Game and saving as you change · 2026-11-30
+
+### Auto fast-forward
+
+On Hunter Ranch a ball could roll for a long time before it stopped. A roll still going after the player's delay now
+skips to where the ball stops, the same 60x skip as a Space tap. This applies in course rounds, training games and free
+Training. It never skips on the green: putts, and balls that roll onto the green, play at normal speed.
+
+- `OpenGolfPlay::FOpenGolfFastForward::WatchRoll` lives in the OpenGolfCourse plugin, which every course shares.
+  - It counts the real seconds since the first landing. Once the delay has passed, the roll skips while the ball is
+    off the green.
+  - A skip that runs onto the green drops back to 1x.
+  - Space's hold and tap are unchanged, and a tap still skips on the green.
+- `UShotFastForward` feeds it `UWorld::DeltaRealTimeSeconds` and whether the ball's surface is `Green`, and reads the
+  delay when each shot starts. A course needs nothing of its own.
+- **Settings › Game › Auto fast-forward**: Off, or 3.5 to 6.5 seconds in half seconds; the default is 3.5 s.
+  - It is stored as `AutoFastForwardTenths`. Unknown values return to 3.5 s.
+- `UOpenGolf.Range.FastForward` turns it off, so that test covers Space alone.
+
+### Settings › Game
+
+- The **Game Defaults** category is now **Game**.
+- **Auto club**, **Auto tee delay** and **Auto fast-forward** moved there from Player. Player keeps the account, Shot
+  history, handedness and units.
+- The rows are built by `SMainMenu::BuildGame` in `MainMenuGame.cpp`, not inline in the category switch or in
+  `BuildPlayer`.
+
+### Saving as you change
+
+- Settings has no Apply or Discard, and leaving it never asks about unsaved changes. Every row's setter calls
+  `SMainMenu::SaveNow`.
+  - The member that held unsaved edits is now `Prefs`. `Saved` and `Dirty()` are gone.
+- A new display mode or resolution applies at once and keeps the 15 s **Keep / Revert** prompt. Revert keeps the old
+  window and still saves anything changed with it.
+- **Reset All** asks "Reset all settings?" first.
+- `Commit` rebuilds the page and the HUD only when the change needs it:
+  - Text size, HUD scale, contrast, units and shot detail rebuild both.
+  - A new window mode or size rebuilds the page.
+  - Any other change keeps the page, so keyboard and gamepad focus stay on the row just changed.
+- An avatar pick saves at once.
+- The display name saves when its field commits: Enter, or focus leaving the field. Escape cancels; the menu's Escape
+  cancels a name being typed before it leaves Settings.
+  - In the OpenGolfOnline plugin, `FOpenGolfDisplayNameDraft` is renamed `FOpenGolfDisplayNameEdit`, with `Save` and
+    `Cancel`.
+- The two folder rows show the folder in use, with **Browse** and **Default**; there is no text box.
+  - `FolderPicker::Pick` is asynchronous.
+  - Windows keeps the shell dialog.
+  - Linux uses the engine's SDL 3.4 `SDL_ShowOpenFolderDialog`, which tries xdg-desktop-portal, then zenity.
+    `UOpenGolf.Build.cs` adds the SDL3 headers on Linux.
+  - `FolderPicker::SetForTests` stands in for the operating-system chooser in tests.
+
+### Verified
+
+On Linux with UE 5.8.4:
+
+- **Builds.** The final code passes the Development editor build, the full `-DisableAdaptiveUnity` editor build and
+  the Development game-target build, with no warnings.
+- **Headless suites** (`ue.sh test`, `-NoMainMenu`), all passing:
+  - before the settings work:
+    - `UOpenGolf.Course.Play` (9), `UOpenGolf.Menu.PreferenceValidation`
+    - `UOpenGolf.Range.AutoFastForward`, `.FastForward`, `.InputBindings`, `.FrameRates`, `.HolePlay`,
+      `.TrainingGames`, `.RolloutSurfaces`
+    - `UOpenGolf.Course.HunterRanch` (5), `UOpenGolf.Course.LiePenalty`
+  - after the settings work: `UOpenGolf.Menu` (11, including the new `GameSettings` and the rewritten
+    `PlayerProfile`), `OpenGolf.Online` (7), `UOpenGolf.Course.Play` (9), `UOpenGolf.Range.AutoFastForward`,
+    `.FastForward` and `.TrainingGames`.
+  - The last change, rebuilding only when needed, touched only `SMainMenu::Commit`. `UOpenGolf.Menu` and the rendered
+    test were run again after it.
+- **New test, RED then GREEN.** `UOpenGolf.Menu.GameSettings` failed before the change: the play assists were on
+  Player, "Game Defaults" existed and there was no Game button. It passes after.
+- **Auto fast-forward timing.** In `UOpenGolf.Range.AutoFastForward`, the replay shot skipped 3.48 s after landing and
+  stopped within 0.01 m of the same shot played with the setting off. A 6 mph putt rolled 4.87 s on the green at
+  normal speed.
+- **Rendered run.** `UOpenGolf.Visual.RangeHudControls` ran offscreen in Development at 1280 × 720, with no other
+  editor running.
+  - The first run rebuilt the whole page and HUD after each change. Keyboard focus ended up outside the menu, so
+    Escape reached the editor and stopped Play at stage 27 (`Saved/Automation/settings-save-on-change-hud-111050/`).
+  - After the rebuild-only-when-needed change, the handedness change saves at once and Escape returns straight to
+    Training (`Saved/Automation/settings-save-on-change-hud-111726/`).
+  - Its one failure is the existing "Large HUD keeps PlaceBall reachable" overlap, word for word as in the 2026-11-26
+    run.
+- **Test order.** The auto fast-forward tests were written before their code, but were not built and run in between.
+
+### Remaining
+
+- **The owner's DebugGame rebuild.** The DebugGame editor that was opened during this work predates these changes.
+  After the rebuild, check:
+  - Hunter Ranch's skip, a long putt at 1x, and Space hold and tap;
+  - the rows on Settings › Game;
+  - that **Browse** opens the desktop's folder chooser on Linux (the tests stand in for it);
+  - Keep / Revert after a display mode change;
+  - that Reset All asks first.
+- **Focus after a restyle.** After a Text size, HUD scale, contrast, units or shot-detail change, the page rebuilds
+  and focus goes to its first control. No test checks that focus stays inside the menu then; the first rendered run
+  showed that a rebuild can leave it outside.
+- **Tests that change preferences.** The Play and menu tests change them only in the `-NoMainMenu` automation run;
+  in an interactive editor they leave the player's preferences alone.
+- **Windows** is not built or tested. Its chooser code only gained the callback.
+
+## Training flag distance · 2026-11-26
+
+Place Ball previews the horizontal distance from the spot under the cursor to the flag. After placement the label
+follows the ball. It uses the same distance and putting unit preferences as Course.
+
+On Linux with UE 5.8.4 Development, `UOpenGolf.Range.HolePlay` and the new checks in
+`UOpenGolf.Visual.RangeHudControls` passed. The HUD test still reports the existing Place Ball button overlap at
+1024 × 640 and 150% HUD and text size. The rendered captures show 395 yd during Training placement and 400 yd in
+Course. The close green view puts the flag label behind the wind HUD, so the putting units were checked from the
+label text in the test. Reports are in `Saved/Automation/training-flag-distance-before/` and
+`Saved/Automation/training-flag-distance-final/`.
+
+## Training ball placement cursor · 2026-11-26
+
+Activating Place Ball shows the toolbar's ball icon under the pointer, even while the mouse is still over the
+button. The ball's centre marks the spot to click. Escape and a successful placement restore the usual cursor.
+
+On Linux with UE 5.8.4, `UOpenGolf.Visual.RangeHudControls` checked the drawn cursor in Development on a virtual
+desktop and in DebugGame with offscreen rendering. Both passed the toolbar and B shortcut checks. A sky click
+kept placement active, and a ground click placed the ball within 2 cm horizontally of the point under the cursor.
+The reports are in `Saved/Automation/ball-cursor-desktop-final/` and `Saved/Automation/ball-cursor-offscreen-final/`.
+The overall test also checks a 1024 × 640 window at 150% HUD and text size. In that layout the wind control
+intercepted clicks on Place Ball both before and after the cursor change.
+
+## Round turf patches and rough-style fairway · 2026-11-26
+
+### What changed
+
+- **Feathered patches.** Round cut-turf patches for hand painting: fairway 40, 20 and 10 cm, rough 60, 30 and 15 cm
+  (nominal), four variants each.
+  - Generator: `turf_rules.CIRCLES` and `circle_layout`. Lobed, feathered outlines whose edges break into clusters,
+    an even, tile-dense middle and a built-in sink.
+  - Assets: 24 Nanite meshes, `SM_Turf<Family>_Circle<NN>cm_<01-04>`.
+  - Foliage types: 24, `/OpenGolfSavanna/CutTurf/FoliageTypes/<Family>/FT_...` (`turf_foliage.py`; together the four
+    of a size place twice the painted area in patch area).
+  - Base cook: `Config/DefaultGame.ini` always cooks the foliage types, so every course pack can use them.
+- **Fairway colour.** The fairway takes the rough's colours and style at its own height: palette, patch amount, blade
+  gradient, `DetailStrength` 2.0 and a re-baked `T_TurfFairway_D`. Its tones are the rough's scaled by
+  `FAIRWAY_LIGHTNESS` ×1.2, the look the owner approved on the training map. The green, fringe and tee are unchanged.
+- **Repeat lines.** The fairway and rough ground textures and the relief normal map are hex tiled (`turf_tiling.py`),
+  so their 50 cm repeat no longer shows as straight lines down the fairway. The blades keep a single sample. See
+  [Tile repeat lines and hex tiling](TurfWorkflow.md#tile-repeat-lines-and-hex-tiling--2026-11-26).
+- **Training fairway.** The tiled interior stops 15 cm inside every play edge (`BuildCutTurf.FAIRWAY_EDGE_BAND_M`),
+  for hand-painted patches. The rough keeps its square tiles until the owner approves.
+- **Naming.** The `FT_` prefix is registered in `asset_naming.py`, `ContentNamingTest.cpp` and
+  [Content naming](ContentNaming.md).
+- **Scripts.**
+  - New: `ApplyTurfCircles.py`, `turf_tiling.py`.
+  - `BuildCutTurf.py --textures-only --family F` reimports one family's maps.
+  - `FixTurfTransitions.py --no-backup` skips the backup copies.
+- **First sample.** It used round clumps with a smooth rim and a round carpet over the whole fairway. The owner saw a
+  taller-looking middle in each clump and circular patterns. Both came from the rim falloff and the gaps the
+  100,000-point cap left in the carpet. See [Round clumps and rough-style fairway](TurfWorkflow.md#round-clumps-and-rough-style-fairway--2026-11-26).
+
+### Verified
+
+Linux, UE 5.8.4 Development editor, Vulkan SM6, one offscreen editor at a time.
+
+- **Script tests.** 168, 148, 106 and 66 tests pass (Assets, OpenGolfCourse, OpenGolfSavanna, blender), and
+  `check_content_names.py` reports no problems.
+- **Generator.** The maintained turf fingerprints and the 76 square Blender objects are unchanged.
+- **Build.** The Development editor builds with no warnings.
+- **Tests.** `UOpenGolf.Content.Naming`, `UOpenGolf.Range.Terrain` and `UOpenGolf.Visual.RangeTerrain` passed.
+- **Placement.** Course grass is 110,520 instances: fairway tiles 66,297, rough 38,585, collar 5,638.
+- **Capture.** `RangeTerrainReview/AfterFeathered-20261126-194300`.
+  - **Stationary shimmer** is low: close grass 0.080% of pixels changed with grass on, 0.016% off.
+  - **View 9 pan flicker** is 19.1% above 16/255 (8.5% before the fairway colour change). The fairway third is 18.6%,
+    as with the round carpet, so the flicker comes from the rough-style contrast. The lever is the fairway
+    `DetailStrength` (1.35 gave 13.0% in a test).
+- **Rendered lightness.** Authored ×1.2 renders 1.34–1.35× the rough, and the owner approved it. A ×1.07 calibration
+  rendered the fairway 13% darker and was reverted.
+- **Hex tiling** (`BeforeHexTiling-20261126-201955` → `AfterHexGroundOnly-20261126-211041`, 1455 × 586):
+  - **Tee view, 10–30 m.** The 25 cm and 16.7 cm repeat peaks fell from 25–27× their neighbouring spacings to 3.3×
+    and 1.7×, and the 50 cm peak from 3.6× to 1.5×.
+  - **Colour.** Turf brightness is within 0.5% in every view.
+  - **Shimmer.** Stationary shimmer is unchanged within noise. View 9 pan flicker went 19.2% → 19.6%.
+  - **Blades.** With the blades hex tiled too, pan flicker was 22.6%, so the blades keep a single sample.
+  - **Tests.** `UOpenGolf.Visual.RangeTerrain` passed on the final state. `UOpenGolf.Range.Terrain` passed on the same
+    build with hex-tiled blades.
+  - **Cost.** Pixel instructions: surface 972 → 1284, rough 1222 → 1534; the blades are unchanged.
+
+### Still unverified
+
+- **Generated folder.** The leftover `Terrain/Generated/Vegetation_01A219615156749AA8C3E368993EA5B4` (untracked) still
+  needs `generated_folders.py --root /Game/UOpenGolf/Terrain/Generated --apply`. Another session's automation run was
+  in progress, so no editor was launched for it.
+- **Owner review.** Hand-painted edges, then a shimmer run on them.
+- **Capture size.** It changed between runs (1959 × 1958 → 1959 × 1535) after the editor layout changed. Use the
+  same layout for later comparisons.
+- **Other checks.** Not yet run:
+  - frame timing, including the hex tiling's extra texture samples
+  - the course-pack cook check
+  - a DebugGame rebuild and `UOpenGolf.Content.Naming` in DebugGame
+  - Windows
+
 ## Content naming and layout · 2026-11-25
 
 ### What changed

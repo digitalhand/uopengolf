@@ -22,7 +22,7 @@ namespace RoundConditions
     /** Tee sets on the first hole; 0 without a layout. */
     int32 TeeCount(const UGolfCourseDefinition& Course);
 
-    /** The setup a new round of Course starts from: green speed and Gimmie from Game Defaults, the first tees, all holes, no wind. */
+    /** The setup a new round of Course starts from: green speed and Gimmie from the Game settings, the first tees, all holes, no wind. */
     OpenGolfPlay::FOpenGolfRoundSetup Defaults(const UGolfCourseDefinition& Course, const GolfSettings::FPreferences& Preferences);
 
     /** Gives the round a new random wind (OpenGolfPlay::FOpenGolfRoundSetup::RollWind); everything else is kept. */

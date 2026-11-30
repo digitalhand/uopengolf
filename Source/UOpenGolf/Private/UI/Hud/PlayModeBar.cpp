@@ -93,6 +93,10 @@ void SPlayModeBar::Construct(const FArguments& Args)
                         + SHorizontalBox::Slot().AutoWidth()
                         [
                             SNew(SHudIconButton).Icon(SHudIconButton::EIcon::Ball).Tag(TEXT("PlaceBall"))
+                            .Cursor_Lambda([this]() -> TOptional<EMouseCursor::Type>
+                            {
+                                return Controller.IsValid() && Controller->IsPlacingBall() ? Controller->GetMouseCursor() : EMouseCursor::Hand;
+                            })
                             .Visibility_Lambda([this] { return bRangeMode ? EVisibility::Visible : EVisibility::Collapsed; })
                             .IsEnabled_Lambda([this] { return bCanPlace; })
                             .IsActive_Lambda([this] { return bPlacing; })

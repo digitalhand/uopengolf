@@ -7,7 +7,8 @@ Layers, lowest first: rough, fairway, bunker lip, collar, green, tee. The rough 
 (2026-11-20); the savanna ground blends it out into the desert beyond the rough band. The fairway meets the rough at a
 mowing line: its first-cut band was removed on 2026-11-23, leaving a fringe (collar) only around the green. Signed
 distances come from T_CourseSurfaceField (turf_mask.py); the square tee box is analytic. Each family mixes its mid tone
-with drier and lusher patch tones (turf_palette.py) by world-space noise.
+with drier and lusher patch tones (turf_palette.py) by world-space noise. The fairway and rough textures and the relief
+normal map are hex tiled (turf_tiling.py), so their 50 cm repeat shows no straight lines down a fairway (2026-11-26).
 """
 import json
 from pathlib import Path
@@ -16,6 +17,7 @@ import unreal as ue
 import course_assets as a
 import BuildTerrainAssets as terrain
 import turf_palette as palette
+import turf_tiling as tiling
 
 FAMILIES = ('Fairway', 'Collar', 'Green', 'Tee', 'Rough')
 # The fairway's first cut, no longer drawn (2026-11-23); drop_retired_nodes removes its field nodes.
@@ -26,9 +28,10 @@ VECTORS = ('TargetColor', 'DryColor', 'LushColor', 'TextureMean')
 DEFAULTS = {'TextureSizeCm': 50, 'DetailStrength': 1.35, 'MacroStrength': .15, 'StripeContrast': 0, 'StripePeriodCm': 400,
             'HueAmount': 1}
 # The rough stretches its baked blade-to-gap contrast around the same mean, for the reference's dark gaps between
-# blades (2026-11-20). Lower it first if the rough shimmers.
-FAMILY_DEFAULTS = {'Fairway': {'StripeContrast': .06}, 'Tee': {'StripeContrast': .04, 'StripePeriodCm': 100},
-                   'Rough': {'DetailStrength': 2.0}}
+# blades (2026-11-20). The fairway takes the same stretch in the rough's style (2026-11-26) and keeps its mowing
+# stripes. Lower DetailStrength first if either shimmers.
+FAMILY_DEFAULTS = {'Fairway': {'StripeContrast': .06, 'DetailStrength': 2.0},
+                   'Tee': {'StripeContrast': .04, 'StripePeriodCm': 100}, 'Rough': {'DetailStrength': 2.0}}
 # M_CutTurfRough used all 16 texture samplers (savanna ground, course field, first-cut relief) before the first-cut
 # layer was removed; these families' textures use the shared wrap sampler instead of their own.
 SHARED_SAMPLER = ('Rough',)
@@ -64,24 +67,50 @@ def field_texture():
     return ue.load_asset(FIELD_PATH) or ue.load_asset(PLACEHOLDER)
 
 
-def family_color(material, family, position, hue, bright):
+def _texture(path):
+    texture = ue.load_asset(path)
+    if not texture:
+        raise RuntimeError(f'Missing turf texture {path}')
+    # A Custom node samples a texture object as a plain Texture2D; a virtual texture would need its page table.
+    if texture.get_editor_property('virtual_texture_streaming'):
+        raise RuntimeError(f'{path} is a virtual texture; hex tiling samples ordinary textures only')
+    return texture
+
+
+def hex_tiled(material, desc, parameter, texture, sampler_type, code, inputs, output_type):
+    """A texture parameter sampled by hex tiling (turf_tiling.py): a texture object keeps the parameter's name, so
+    material instances override it as before, and one Custom node samples it."""
+    source = a.node(material, ue.MaterialExpressionTextureObjectParameter, desc + 'Texture', parameter_name=parameter,
+                    texture=texture, sampler_type=sampler_type, group=GROUP)
+    return a.custom(material, desc, code, {'Tex': (source, ''), **inputs}, output_type)
+
+
+def family_color(material, family, position, hue, bright, hex_families=tiling.HEX_TILED_FAMILIES):
     """One family's turf colour: its tone mixed towards drier or lusher patches, the texture's grain around that tone,
-    brightness variation and stripes."""
+    brightness variation and stripes. hex_families sample their texture by hex tiling, so its 50 cm repeat shows no
+    lines down a fairway."""
     def scalar(name):
         return (a.scalar(material, family + name, DEFAULTS[name], family), '')
+    def color(name):
+        return (a.vector(material, family + name, (.07, .15, .03, 1), family), 'RGB')
     uv = a.custom(material, family + 'FieldUV', 'return P.xy/max(S,1.0);',
                   {'P': (position, ''), 'S': scalar('TextureSizeCm')}, ue.CustomMaterialOutputType.CMOT_FLOAT2)
     maps = MAPS.get(family, family)
-    shared = {'sampler_source': ue.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS} if family in SHARED_SAMPLER else {}
-    texture = a.node(material, ue.MaterialExpressionTextureSampleParameter2D, family + 'FieldTexture',
-                     parameter_name=family + 'TurfTexture',
-                     texture=ue.load_asset(f'/OpenGolfSavanna/CutTurf/Textures/{maps}/T_Turf{maps}_D'),
-                     sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_COLOR, **shared)
-    a.connect(uv, texture, 'UVs')
-    def color(name):
-        return (a.vector(material, family + name, (.07, .15, .03, 1), family), 'RGB')
+    path = f'/OpenGolfSavanna/CutTurf/Textures/{maps}/T_Turf{maps}_D'
+    if family in hex_families:
+        grain = (hex_tiled(material, family + 'HexColor', family + 'TurfTexture', _texture(path),
+                           ue.MaterialSamplerType.SAMPLERTYPE_COLOR, tiling.color_hlsl(family in SHARED_SAMPLER),
+                           {'UV': (uv, ''), 'M': color('TextureMean')}, ue.CustomMaterialOutputType.CMOT_FLOAT3), '')
+    else:
+        shared = ({'sampler_source': ue.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS}
+                  if family in SHARED_SAMPLER else {})
+        texture = a.node(material, ue.MaterialExpressionTextureSampleParameter2D, family + 'FieldTexture',
+                         parameter_name=family + 'TurfTexture', texture=_texture(path),
+                         sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_COLOR, **shared)
+        a.connect(uv, texture, 'UVs')
+        grain = (texture, 'RGB')
     return a.custom(material, family + 'FieldColor', palette.FAMILY_COLOR_HLSL,
-                    {'C': (texture, 'RGB'), 'P': (position, ''), 'Hue': (hue, ''), 'Bright': (bright, ''),
+                    {'C': grain, 'P': (position, ''), 'Hue': (hue, ''), 'Bright': (bright, ''),
                      'T': color('TargetColor'), 'Dry': color('DryColor'), 'Lush': color('LushColor'),
                      'M': color('TextureMean'), 'HueAmount': scalar('HueAmount'),
                      'Detail': scalar('DetailStrength'), 'Strength': scalar('MacroStrength'),
@@ -134,14 +163,15 @@ def patches(material, position):
     return hue, bright
 
 
-def field_color(material, ground=None, weight=None):
+def field_color(material, ground=None, weight=None, hex_families=tiling.HEX_TILED_FAMILIES):
     """The turf colour at this pixel; the rough lies beyond the fairway. ground and weight (0..1) are another
     ground beyond the rough band: the savanna ground keeps its desert where its rough weight falls to zero.
-    A graph built before 2026-11-23 loses its first-cut layer's nodes here."""
-    drop_retired_nodes(material)
+    hex_families are hex tiled (turf_tiling.py). A graph built before 2026-11-23 loses its first-cut layer's nodes
+    here."""
+    drop_retired_nodes(material, hex_families)
     position = a.node(material, ue.MaterialExpressionWorldPosition, 'TurfWorldPosition')
     hue, bright = patches(material, position)
-    colors = {family: (family_color(material, family, position, hue, bright), '') for family in FAMILIES}
+    colors = {family: (family_color(material, family, position, hue, bright, hex_families), '') for family in FAMILIES}
     base = colors.pop('Rough')
     if ground:
         if not weight:
@@ -169,30 +199,46 @@ def retired_node_names():
     return names | {'Param.' + name for name in RETIRED_EDGES}
 
 
-def drop_retired_nodes(material):
-    """Delete the retired layers' unconnected nodes, so their parameters no longer show on the instances."""
-    names = retired_node_names()
-    retired = [node for node in a.MAT.get_material_expressions(material) if node.get_editor_property('desc') in names]
-    for node in retired:
+def replaced_node_names(hex_families=tiling.HEX_TILED_FAMILIES):
+    """The single texture samples hex tiling replaced (2026-11-26), and the hex nodes of a family sampled singly
+    again. A parameter name must not stay on two expressions."""
+    names = {family + 'FieldTexture' for family in hex_families}
+    names.update(f'{family}HexColor{suffix}' for family in FAMILIES if family not in hex_families
+                 for suffix in ('', 'Texture'))
+    return names
+
+
+def drop_nodes(material, names):
+    nodes = [node for node in a.MAT.get_material_expressions(material) if node.get_editor_property('desc') in names]
+    for node in nodes:
         a.MAT.delete_material_expression(material, node)
-    return len(retired)
+    return len(nodes)
+
+
+def drop_retired_nodes(material, hex_families=tiling.HEX_TILED_FAMILIES):
+    """Delete the retired layers' unconnected nodes, so their parameters no longer show on the instances, and the
+    samples hex tiling replaced."""
+    return drop_nodes(material, retired_node_names() | replaced_node_names(hex_families))
 
 
 def surface_normal(material, family, parameter=None):
-    """World-aligned blade relief follows the ground slope and fades before it sparkles."""
+    """World-aligned blade relief follows the ground slope and fades before it sparkles. Its 50 cm normal map is
+    hex tiled like the colour, so the relief's lighting shows no repeat lines either. The uv node stays: the rough
+    material's roughness map reads it."""
+    # The single relief sample hex tiling replaced (2026-11-26) held this parameter's name.
+    drop_nodes(material, {family + 'ReliefMap'})
     position = a.node(material, ue.MaterialExpressionWorldPosition, 'TurfWorldPosition')
     uv = a.custom(material, family + 'ReliefUV', 'return P.xy/50.0;', {'P': (position, '')},
                   ue.CustomMaterialOutputType.CMOT_FLOAT2)
-    sample = a.node(material, ue.MaterialExpressionTextureSampleParameter2D, family + 'ReliefMap',
-                    parameter_name=parameter or family + 'ReliefMap',
-                    texture=ue.load_asset(f'/OpenGolfSavanna/CutTurf/Textures/{family}/T_Turf{family}_N'),
-                    sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_NORMAL)
-    a.connect(uv, sample, 'UVs')
+    relief = hex_tiled(material, family + 'ReliefHex', parameter or family + 'ReliefMap',
+                       _texture(f'/OpenGolfSavanna/CutTurf/Textures/{family}/T_Turf{family}_N'),
+                       ue.MaterialSamplerType.SAMPLERTYPE_NORMAL, tiling.relief_hlsl(), {'UV': (uv, '')},
+                       ue.CustomMaterialOutputType.CMOT_FLOAT3)
     return a.custom(material, family + 'Relief',
                     'float f=1-smoothstep(400.0,1800.0,D);'
                     'float3 n=normalize(G); float3 p=float3(N.xy*S*f,0);'
                     'return normalize(n+p-n*dot(n,p));',
-                    {'N': (sample, 'RGB'),
+                    {'N': (relief, ''),
                      'G': (a.node(material, ue.MaterialExpressionVertexNormalWS, 'TurfGroundNormal'), ''),
                      'D': (a.node(material, ue.MaterialExpressionPixelDepth, 'TurfReliefDepth'), ''),
                      'S': (a.scalar(material, family + 'ReliefStrength', .55, family), '')},

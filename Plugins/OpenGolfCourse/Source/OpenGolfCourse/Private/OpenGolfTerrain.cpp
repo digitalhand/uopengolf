@@ -402,9 +402,18 @@ AOpenGolfTerrainArea::AOpenGolfTerrainArea()
 
 bool AOpenGolfTerrainArea::GroundAt(FVector WorldPosition, FVector& GroundPosition, FVector& GroundNormal, TEnumAsByte<ECollisionChannel> Channel) const
 {
+    FHitResult Hit;
+    if (!GroundHitAt(WorldPosition, Hit, Channel))
+        return false;
+    GroundPosition = Hit.ImpactPoint;
+    GroundNormal = Hit.ImpactNormal;
+    return true;
+}
+
+bool AOpenGolfTerrainArea::GroundHitAt(FVector WorldPosition, FHitResult& Hit, TEnumAsByte<ECollisionChannel> Channel) const
+{
     if (!GetWorld())
         return false;
-    FHitResult Hit;
     FCollisionQueryParams Params(SCENE_QUERY_STAT(OpenGolfTerrainGround), false);
     Params.bReturnPhysicalMaterial = true;
     for (const AActor* Actor : GeneratedActors)
@@ -416,12 +425,9 @@ bool AOpenGolfTerrainArea::GroundAt(FVector WorldPosition, FVector& GroundPositi
         if (!GetWorld()->LineTraceSingleByChannel(Hit, WorldPosition + FVector(0, 0, 50000), WorldPosition - FVector(0, 0, 50000), Channel, Params))
             return false;
         if (!AOpenFairwayBall::IsObstacle(Hit.GetComponent()))
-            break;
+            return true;
         if (Attempt == MaxObstacles)
             return false;
         Params.AddIgnoredComponent(Hit.GetComponent());
     }
-    GroundPosition = Hit.ImpactPoint;
-    GroundNormal = Hit.ImpactNormal;
-    return true;
 }
