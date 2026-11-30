@@ -96,7 +96,8 @@ namespace
         return Mode.IsBallAtAddress();
     }
 
-    // The aim turns around the target line on the range, and around the line to the cup on the hole.
+    // The line the aim is read against (GetAimOffsetDeg): the range's target line, a course tee's opening aim, or the
+    // line to the cup.
     float AimCenterDeg(const AUOpenGolfGameMode& Mode, const AOpenFairwayBall& Ball)
     {
         if (Mode.IsCourseRound() && Mode.IsBallOnTee())
@@ -656,8 +657,8 @@ bool AUOpenGolfPlayerController::SetAimYaw(float Degrees)
     {
         return false;
     }
-    const float Center = AimCenterDeg(*Mode, *Ball);
-    Ball->AimYawDeg = Center + FMath::Clamp(FRotator::NormalizeAxis(Degrees - Center), -MaxAimYawDeg, MaxAimYawDeg);
+    // Any direction: round a dogleg, out of trees, or back past the ball.
+    Ball->AimYawDeg = FRotator::NormalizeAxis(Degrees);
     // Face the teed ball along the new line, as a re-tee does.
     Ball->SetActorRotation(FRotator(0.0f, Ball->AimYawDeg, 0.0f));
     return true;

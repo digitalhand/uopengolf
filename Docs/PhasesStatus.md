@@ -1,6 +1,6 @@
 # Phase status
 
-## Auto fast-forward, Settings › Game and saving as you change · 2026-11-30
+## Auto fast-forward, Settings › Game, saving as you change and a 360° aim · 2026-11-30
 
 ### Auto fast-forward
 
@@ -15,7 +15,8 @@ Training. It never skips on the green: putts, and balls that roll onto the green
   - Space's hold and tap are unchanged, and a tap still skips on the green.
 - `UShotFastForward` feeds it `UWorld::DeltaRealTimeSeconds` and whether the ball's surface is `Green`, and reads the
   delay when each shot starts. A course needs nothing of its own.
-- **Settings › Game › Auto fast-forward**: Off, or 3.5 to 6.5 seconds in half seconds; the default is 3.5 s.
+- **Settings › Game › Auto fast-forward**: Off, or 3.5 to 6.5 seconds in half seconds; the default is 4.5 s (it was
+  3.5 s until later the same day; see **Defaults** below).
   - It is stored as `AutoFastForwardTenths`. Unknown values return to 3.5 s.
 - `UOpenGolf.Range.FastForward` turns it off, so that test covers Space alone.
 
@@ -51,9 +52,45 @@ Training. It never skips on the green: putts, and balls that roll onto the green
     `UOpenGolf.Build.cs` adds the SDL3 headers on Linux.
   - `FolderPicker::SetForTests` stands in for the operating-system chooser in tests.
 
+### 360° aim and camera
+
+The aim, and the camera behind the ball that follows it, were held to 45° either side of the range's target line, the
+line to the cup or a course tee's opening aim. Around a dogleg, in trees or beside the green the player could not point
+where they needed. The aim now turns all the way round, everywhere.
+
+- `AUOpenGolfPlayerController::SetAimYaw` stores any direction (normalised); `MaxAimYawDeg` is gone. The centre line
+  only measures the offset (`GetAimOffsetDeg`).
+- The camera code is unchanged: it already sits behind the ball along the aim at any yaw.
+- A hold of A/D now speeds up twice: 2 to 20°/s over the first second, then from 2.5 s a sweep to 90°/s, so a half turn
+  takes about four seconds (`OpenGolfPlay::AimTurnDegPerSecond`). Shift stays at 2°/s.
+- `OpenGolfPlay::AimOffsetLabel` gives no "yards wide" for an aim turned 89° or more from its target, which it passes
+  nowhere near. The HUD does not show this label today.
+
+### Defaults: Gimmie 3 ft and auto fast-forward 4.5 s
+
+- `GolfSettings::FPreferences` now defaults to Gimmie 3 ft (Training's radius and new rounds' starting choice) and auto
+  fast-forward 4.5 s. An unknown radius falls back to 3 ft.
+- Saved preferences are not migrated; nothing with the old defaults was released. A file saved during development
+  keeps its values until they are changed in Settings › Game or by Reset All.
+- An earlier attempt in commit `cd17e89` made `FOpenGolfRoundSetup::AppliedGimmieFeet` return 3 ft while the Gimmie was
+  off. `ToOptions` then sent `?Gimmie=3`, so a round could never turn the Gimmie off. It again returns 0 while off,
+  and the default comes from the preferences.
+
 ### Verified
 
 On Linux with UE 5.8.4:
+
+- **Aim and defaults.**
+  - RED first: `UOpenGolf.Course.Play.Rules`, `UOpenGolf.Menu.PreferenceValidation` and `UOpenGolf.Range.Aim` failed on
+    the old code (aim held at 45°, no sweep, the label's distance at 120°, the old defaults). They pass after.
+  - Builds: Development editor, full `-DisableAdaptiveUnity` editor and Development game target, no warnings.
+  - Headless, with Gimmie now 3 ft in every automated Play test, all passing:
+    - `UOpenGolf.Course` (34, including Hunter Ranch rounds and `RoundSetup`) and `UOpenGolf.Menu` (11);
+    - `UOpenGolf.Range.Aim`, `.HolePlay`, `.TrainingGames`, `.AutoFastForward`, `.FastForward`, `.RolloutSurfaces` and
+      `.InputBindings`.
+  - Rendered offscreen: `UOpenGolf.Minimap.RenderedClick` passes. A hole-map click aims exactly at the point clicked
+    (`Saved/Automation/aim-360-minimap-114841/`).
+  - In `UOpenGolf.Range.Aim`, the tee camera followed a turn to 170° one frame later, behind the ball on that line.
 
 - **Builds.** The final code passes the Development editor build, the full `-DisableAdaptiveUnity` editor build and
   the Development game-target build, with no warnings.
@@ -97,6 +134,13 @@ On Linux with UE 5.8.4:
   showed that a rebuild can leave it outside.
 - **Tests that change preferences.** The Play and menu tests change them only in the `-NoMainMenu` automation run;
   in an interactive editor they leave the player's preferences alone.
+- **Your check of the aim and the defaults** after a DebugGame rebuild:
+  - On a Hunter Ranch tee, hold D: the view turns all the way round, faster after about 2.5 s.
+  - A click on the hole map behind the ball aims there.
+  - After Reset All, or on a machine with no saved settings, Settings › Game shows Gimmie 3 ft and Auto fast-forward
+    4.5 seconds. Your current saved files keep Gimmie Off until you change it.
+- **Aiming backwards on the range.** It sends the ball towards the tee area. Only the existing playable-bounds handling
+  applies; no test covers a shot hit back past the tee.
 - **Windows** is not built or tested. Its chooser code only gained the callback.
 
 ## Training flag distance · 2026-11-26

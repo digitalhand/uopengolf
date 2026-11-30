@@ -81,14 +81,31 @@ public:
             Controller->NudgeAim(-1);
             Test->TestEqual(TEXT("A tap of A turns back"), Controller->GetAimYaw(), 30.0f, 1e-4f);
             Test->TestEqual(TEXT("The range reads the aim off its target line"), Controller->GetAimOffsetDeg(), 30.0f, 1e-4f);
-            Controller->SetAimYaw(90.0f);
-            Test->TestEqual(TEXT("Aim is limited"), Controller->GetAimYaw(), AUOpenGolfPlayerController::MaxAimYawDeg);
+            // The aim, and the camera behind it, turn all the way round.
+            Test->TestTrue(TEXT("The aim turns past the old 45 degree limit"), Controller->SetAimYaw(170.0f));
+            Test->TestEqual(TEXT("The aim points backwards"), Controller->GetAimYaw(), 170.0f, 1e-4f);
+            Controller->SetAimYaw(-190.0f);
+            Test->TestEqual(TEXT("A turn past 180 degrees comes round"), Controller->GetAimYaw(), 170.0f, 1e-4f);
+            Test->TestEqual(TEXT("The offset reads the full turn"), Controller->GetAimOffsetDeg(), 170.0f, 1e-3f);
+            TurnFrame = GFrameCounter;
+            CameraYawBeforeTurn = Controller->GetViewTarget()->GetActorRotation().Yaw;
+            break;
+        case 2:
+        {
+            // The camera follows on its next update, already behind the ball on the turned line.
+            if (FMath::IsNearlyEqual(Controller->GetViewTarget()->GetActorRotation().Yaw, CameraYawBeforeTurn, 1.0e-4) && GFrameCounter - TurnFrame < 10)
+                return false;
+            const FVector CameraToBall = Ball->GetActorLocation() - Controller->GetViewTarget()->GetActorLocation();
+            Test->TestEqual(TEXT("The tee camera sits behind the ball on the turned line"),
+                FMath::RadiansToDegrees(FMath::Atan2(CameraToBall.Y, CameraToBall.X)), 170.0, 0.5);
+            Test->TestEqual(TEXT("The tee camera faces the turned aim"), Controller->GetViewTarget()->GetActorRotation().Yaw, 170.0, 0.5);
             Controller->SetAimYaw(0.0f);
             Controller->SelectReplayShot(0);
             FOpenGolfPermissionTestAccess::Set(Controller->GetWorld());
             Controller->InjectReplayShot();
             break;
-        case 2:
+        }
+        case 3:
             if (FromTeeCm < 300.0)
                 return false;
             StraightBearingDeg = BearingDeg;
@@ -96,18 +113,18 @@ public:
             Test->TestEqual(TEXT("Aim unchanged in flight"), Controller->GetAimYaw(), 0.0f);
             Controller->ResetBallToTee();
             break;
-        case 3:
+        case 4:
             Test->TestTrue(TEXT("Aim turns after the re-tee"), Controller->SetAimYaw(20.0f));
             FOpenGolfPermissionTestAccess::Set(Controller->GetWorld());
             Controller->InjectReplayShot();
             break;
-        case 4:
+        case 5:
             if (FromTeeCm < 300.0)
                 return false;
             // The same shot leaves the tee turned by exactly the aim.
             Test->TestEqual(TEXT("Launch follows the aim"), BearingDeg - 20.0, StraightBearingDeg, 0.5);
             break;
-        case 5:
+        case 6:
             if (!bHasResult || !Result.bAtRest)
                 return false;
             Test->TestFalse(TEXT("Aim cannot turn under a stopped ball"), Controller->SetAimYaw(0.0f));

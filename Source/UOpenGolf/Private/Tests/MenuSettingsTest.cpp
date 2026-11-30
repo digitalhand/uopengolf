@@ -27,6 +27,7 @@ bool FMenuPreferencesTest::RunTest(const FString&)
     TestEqual(TEXT("Stimp preserves existing default"),P.Stimp,10);
     TestEqual(TEXT("Auto tee preserves existing default"),P.AutoTee,3);
     TestEqual(TEXT("Auto club is on by default"),P.AutoClub,1);
+    TestEqual(TEXT("Gimmie is on at 3 ft by default"),P.GimmieFeet,3);
     P.AutoClub=5;P.Validate();TestEqual(TEXT("Auto club clamps"),P.AutoClub,1);
     P.AutoClub=-2;P.Validate();TestEqual(TEXT("Auto club clamps to off"),P.AutoClub,0);
     P.AutoClub=1;
@@ -39,7 +40,7 @@ bool FMenuPreferencesTest::RunTest(const FString&)
     P.RecordingDirectory = FPaths::ProjectSavedDir() / TEXT("Automation/Recordings");
     P.Stimp=999;P.AutoTee=-7;P.GimmieFeet=11;P.HudPercent=0;P.SpeedUnits=9;P.Validate();
     TestEqual(TEXT("Stimp clamps"),P.Stimp,15);TestEqual(TEXT("Invalid tee time recovers"),P.AutoTee,3);
-    TestEqual(TEXT("Invalid radius is off"),P.GimmieFeet,0);TestEqual(TEXT("Invalid scale recovers"),P.HudPercent,100);
+    TestEqual(TEXT("An unknown radius plays the default 3 ft"),P.GimmieFeet,3);TestEqual(TEXT("Invalid scale recovers"),P.HudPercent,100);
     P.AutoTee=0;P.Stimp=8;P.Validate();TestEqual(TEXT("Manual persists validation"),P.AutoTee,0);
     for(int32 Radius:{0,3,6}){P.GimmieFeet=Radius;P.Validate();TestEqual(TEXT("Approved radius"),P.GimmieFeet,Radius);}
     // The old 5, 8 and 10 ft choices became 6 ft when the radius was cut to 3 or 6 ft.
@@ -48,9 +49,9 @@ bool FMenuPreferencesTest::RunTest(const FString&)
     for(int32 Tenths:{60,74,80,90,100}){P.FairwayStimpTenths=Tenths;P.Validate();TestEqual(TEXT("Approved fairway speed"),P.FairwayStimpTenths,Tenths);}
     P.FairwayStimpTenths=75;P.Validate();TestEqual(TEXT("An unknown fairway speed plays the standard"),P.FairwayStimpTenths,74);
     TestEqual(TEXT("Fairway speed in feet"),GolfSettings::FairwayStimpFeet(P),7.4f);
-    TestEqual(TEXT("Auto fast-forward starts at 3.5 s"),GolfSettings::FPreferences().AutoFastForwardTenths,35);
+    TestEqual(TEXT("Auto fast-forward starts at 4.5 s"),GolfSettings::FPreferences().AutoFastForwardTenths,45);
     for(int32 Tenths:{0,35,40,45,50,55,60,65}){P.AutoFastForwardTenths=Tenths;P.Validate();TestEqual(TEXT("Approved auto fast-forward delay"),P.AutoFastForwardTenths,Tenths);}
-    for(int32 Tenths:{-5,10,30,37,70,999}){P.AutoFastForwardTenths=Tenths;P.Validate();TestEqual(TEXT("An unknown auto fast-forward delay plays 3.5 s"),P.AutoFastForwardTenths,35);}
+    for(int32 Tenths:{-5,10,30,37,70,999}){P.AutoFastForwardTenths=Tenths;P.Validate();TestEqual(TEXT("An unknown auto fast-forward delay plays 4.5 s"),P.AutoFastForwardTenths,45);}
     P.AutoFastForwardTenths=0;TestEqual(TEXT("Auto fast-forward off has no delay"),GolfSettings::AutoFastForwardSeconds(P),0.0);
     P.AutoFastForwardTenths=65;TestEqual(TEXT("Auto fast-forward delay in seconds"),GolfSettings::AutoFastForwardSeconds(P),6.5);
     TestEqual(TEXT("Square Home is the default provider"),P.Provider,0);

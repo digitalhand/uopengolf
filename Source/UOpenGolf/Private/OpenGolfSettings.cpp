@@ -78,7 +78,7 @@ namespace GolfSettings
         Stimp = FMath::Clamp(Stimp, 8, 15);
         // The radius is 3 or 6 ft; the earlier 5, 8 and 10 ft choices became 6 ft.
         if (GimmieFeet == 5 || GimmieFeet == 8 || GimmieFeet == 10) GimmieFeet = 6;
-        if (GimmieFeet != 0 && GimmieFeet != 3 && GimmieFeet != 6) GimmieFeet = 0;
+        if (GimmieFeet != 0 && GimmieFeet != 3 && GimmieFeet != 6) GimmieFeet = FPreferences().GimmieFeet;
         if (FairwayStimpTenths != 60 && FairwayStimpTenths != 74 && FairwayStimpTenths != 80 && FairwayStimpTenths != 90 && FairwayStimpTenths != 100)
             FairwayStimpTenths = 74;
         if (WindMph != -1 && WindMph != 0 && WindMph != 5 && WindMph != 10 && WindMph != 20) WindMph = -1;

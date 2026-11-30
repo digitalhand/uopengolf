@@ -137,8 +137,8 @@ public:
     float GetCupZoom() const { return CupZoom; }
 
     /**
-     * Turns the aim line to Degrees clockwise (seen from above) from the world +X target line,
-     * limited to +/-MaxAimYawDeg. Only while the ball sits on the tee; returns false otherwise.
+     * Turns the aim line, and the camera behind the ball, to Degrees clockwise (seen from above) from world +X, in any
+     * direction. Only while the ball waits at address; returns false otherwise.
      */
     UFUNCTION(BlueprintCallable, Category = "UOpenGolf|Range")
     bool SetAimYaw(float Degrees);
@@ -146,8 +146,6 @@ public:
     /** The ball's aim in degrees, positive to the right; 0 without a ball. */
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Range")
     float GetAimYaw() const;
-
-    static constexpr float MaxAimYawDeg = 45.0f;
 
     /** One tap of A (Direction -1) or D (+1): turns exactly OpenGolfPlay::AimTapStepDeg, or the fine step with Shift. */
     bool NudgeAim(int32 Direction);
