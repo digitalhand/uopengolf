@@ -83,14 +83,21 @@ bool FOpenGolfPlayRulesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A hold starts slow"), AimTurnDegPerSecond(0.3f, false), 2.0f, 1e-3f);
     TestTrue(TEXT("A hold speeds up"), AimTurnDegPerSecond(0.8f, false) > AimTurnDegPerSecond(0.5f, false));
     TestEqual(TEXT("A long hold turns fast"), AimTurnDegPerSecond(1.3f, false), 20.0f, 1e-3f);
+    // The aim turns all the way round, so a hold kept up sweeps: a half turn in about four seconds.
+    TestEqual(TEXT("Still fast, not sweeping, at 2.5 s"), AimTurnDegPerSecond(2.5f, false), 20.0f, 1e-3f);
+    TestTrue(TEXT("A hold kept up speeds up again"), AimTurnDegPerSecond(3.0f, false) > 20.0f);
+    TestEqual(TEXT("A hold kept up sweeps"), AimTurnDegPerSecond(3.5f, false), 90.0f, 1e-3f);
     TestEqual(TEXT("Fine aim stays slow"), AimTurnDegPerSecond(3.0f, true), 2.0f, 1e-3f);
+    TestEqual(TEXT("Fine aim never sweeps"), AimTurnDegPerSecond(5.0f, true), 2.0f, 1e-3f);
 
     TestEqual(TEXT("Aim straight"), AimOffsetLabel(0.0f), FString(TEXT("Straight")));
     TestEqual(TEXT("A tiny offset is straight"), AimOffsetLabel(0.04f), FString(TEXT("Straight")));
     TestEqual(TEXT("Two taps read in tenths"), AimOffsetLabel(0.5f), FString(TEXT("0.5° R")));
     TestEqual(TEXT("Aim left in tenths"), AimOffsetLabel(-1.5f), FString(TEXT("1.5° L")));
     TestEqual(TEXT("Wide aim in whole degrees"), AimOffsetLabel(12.6f), FString(TEXT("13° R")));
-    TestEqual(TEXT("At the limit"), AimOffsetLabel(45.0f), FString(TEXT("45° R")));
+    TestEqual(TEXT("A wide aim"), AimOffsetLabel(45.0f), FString(TEXT("45° R")));
+    TestEqual(TEXT("Turned away from the target, no distance wide"), AimOffsetLabel(120.0f, 100.0f), FString(TEXT("120° R")));
+    TestEqual(TEXT("Turned right round"), AimOffsetLabel(-180.0f, 100.0f), FString(TEXT("180° L")));
     TestEqual(TEXT("Yards wide of the target"), AimOffsetLabel(2.0f, 137.16f), FString(TEXT("2.0° R · 5 yd")));
     TestEqual(TEXT("Feet wide in the short game"), AimOffsetLabel(-1.0f, 6.4f, true), FString(TEXT("1.0° L · 0.4 ft")));
     return true;

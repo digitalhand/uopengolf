@@ -53,11 +53,6 @@ FReply SHudIconButton::OnMouseButtonUp(const FGeometry& Geometry, const FPointer
     return FReply::Handled().ReleaseMouseCapture();
 }
 
-FCursorReply SHudIconButton::OnCursorQuery(const FGeometry& Geometry, const FPointerEvent& Event) const
-{
-    return FCursorReply::Cursor(EMouseCursor::Hand);
-}
-
 FReply SHudIconButton::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 {
     if (!IsEnabled()) return FReply::Unhandled();

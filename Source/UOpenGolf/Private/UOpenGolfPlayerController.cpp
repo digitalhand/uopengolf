@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "UOpenGolfPlayerController.h"
+#include "ShotFastForward.h"
 #include "Course/GolfCourseSubsystem.h"
 #include "GameMapsSettings.h"
 #include "GolfCourseDefinition.h"
@@ -95,12 +96,20 @@ namespace
         return Mode.IsBallAtAddress();
     }
 
-    // The aim turns around the target line on the range, and around the line to the cup on the hole.
+    // The line the aim is read against (GetAimOffsetDeg): the range's target line, a course tee's opening aim, or the
+    // line to the cup.
     float AimCenterDeg(const AUOpenGolfGameMode& Mode, const AOpenFairwayBall& Ball)
     {
+        if (Mode.IsCourseRound() && Mode.IsBallOnTee())
+            return Mode.GetOpeningAimDeg();
         return (Mode.IsCourseRound() || Mode.IsPractice() || Mode.IsDrillActive()) ? OpenGolfPlay::BearingDeg(Ball.GetActorLocation(), Mode.GetCupLocation(), Ball.AimYawDeg) : 0.0f;
     }
 } // namespace
+
+AUOpenGolfPlayerController::AUOpenGolfPlayerController()
+{
+    FastForward = CreateDefaultSubobject<UShotFastForward>(TEXT("FastForward"));
+}
 
 void AUOpenGolfPlayerController::BeginPlay()
 {
@@ -249,6 +258,11 @@ void AUOpenGolfPlayerController::SetupInputComponent()
     KeyMapping->MapKey(FineAim, EKeys::RightShift);
     Input->BindAction(FineAim, ETriggerEvent::Started, this, &ThisClass::StartFineAim);
     Input->BindAction(FineAim, ETriggerEvent::Completed, this, &ThisClass::StopFineAim);
+    // Space speeds up a rolling ball while held; a tap skips to where it stops.
+    UInputAction* Fast = MakeAction(TEXT("IA_FastForward"), EInputActionValueType::Boolean);
+    KeyMapping->MapKey(Fast, EKeys::SpaceBar);
+    Input->BindAction(Fast, ETriggerEvent::Started, FastForward.Get(), &UShotFastForward::Press);
+    Input->BindAction(Fast, ETriggerEvent::Completed, FastForward.Get(), &UShotFastForward::Release);
 }
 
 void AUOpenGolfPlayerController::StartTurn(const FInputActionValue& Value)
@@ -337,9 +351,9 @@ bool AUOpenGolfPlayerController::IsRoundComplete() const
     return Mode && Mode->IsRoundComplete();
 }
 
-void AUOpenGolfPlayerController::StartCourse(const UGolfCourseDefinition& Course)
+void AUOpenGolfPlayerController::StartCourse(const UGolfCourseDefinition& Course, const OpenGolfPlay::FOpenGolfRoundSetup& Setup)
 {
-    UGameplayStatics::OpenLevelBySoftObjectPtr(this, Course.Map, true, UGolfCourseSubsystem::TravelOptions(Course));
+    UGameplayStatics::OpenLevelBySoftObjectPtr(this, Course.Map, true, UGolfCourseSubsystem::TravelOptions(Course) + Setup.ToOptions());
 }
 
 void AUOpenGolfPlayerController::ShowFinishedRound()
@@ -362,8 +376,13 @@ void AUOpenGolfPlayerController::TravelToMenu(const TCHAR* Option)
 void AUOpenGolfPlayerController::SetPlacingBall(bool bPlacing)
 {
     const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    bPlacingBall = bPlacing && !bMainMenuOpen && Mode && Mode->CanPlaceTrainingBall();
+    const bool bCanPlace = bPlacing && !bMainMenuOpen && Mode && Mode->CanPlaceTrainingBall();
+    if (bPlacingBall == bCanPlace)
+        return;
+    bPlacingBall = bCanPlace;
     CurrentMouseCursor = bPlacingBall ? EMouseCursor::Crosshairs : EMouseCursor::Default;
+    if (IsLocalController() && FSlateApplication::IsInitialized())
+        FSlateApplication::Get().OnCursorSet();
 }
 
 void AUOpenGolfPlayerController::HandleLeftClick()
@@ -376,17 +395,32 @@ void AUOpenGolfPlayerController::HandleLeftClick()
 bool AUOpenGolfPlayerController::PlaceBallAtScreen(const FVector2D& ScreenPosition)
 {
     AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    const AUOpenGolfRange* Range = Mode ? Mode->GetRange() : nullptr;
+    FHitResult Ground;
+    return Mode && FindBallPlacementGround(*Mode, ScreenPosition, Ground) && Mode->PlaceBallAt(Ground.ImpactPoint);
+}
+
+bool AUOpenGolfPlayerController::GetBallPlacementPreview(FHitResult& Ground) const
+{
+    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
+    const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
+    FVector2D ScreenPosition;
+    return IsPlacingBall() && Ball && !Ball->IsMoving() && Mode->CanPlaceTrainingBall() &&
+        IsInViewportClient(GetWorld()->GetGameViewport()) && GetMousePosition(ScreenPosition.X, ScreenPosition.Y) &&
+        FindBallPlacementGround(*Mode, ScreenPosition, Ground) && Mode->CanPlaceBallAt(Ground.ImpactPoint);
+}
+
+bool AUOpenGolfPlayerController::FindBallPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& ScreenPosition, FHitResult& Ground) const
+{
+    const AUOpenGolfRange* Range = Mode.GetRange();
     FVector Origin, Direction;
     if (!Range || !IsValid(Range->Terrain) || !DeprojectScreenPositionToWorld(ScreenPosition.X, ScreenPosition.Y, Origin, Direction))
         return false;
-    FCollisionQueryParams Params(SCENE_QUERY_STAT(UOpenGolfPlaceBall), false, Mode->GetBall());
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(UOpenGolfPlaceBall), false, Mode.GetBall());
     FHitResult Hit;
     if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Direction * PlaceReachCm, ECC_Visibility, Params))
         return false;
-    // The click picks what is visible; the terrain's own query then finds the ground the ball rests on, through trees.
-    FVector Ground, Normal;
-    return Range->Terrain->GroundAt(Hit.ImpactPoint, Ground, Normal, AUOpenGolfBall::ContactChannel) && Normal.Z > 0.7 && Mode->PlaceBallAt(Ground);
+    // Find the ground under the visible point, through any trees.
+    return Range->Terrain->GroundHitAt(Hit.ImpactPoint, Ground, AUOpenGolfBall::ContactChannel) && Ground.ImpactNormal.Z > 0.7;
 }
 
 bool AUOpenGolfPlayerController::IsShortGameView() const
@@ -623,8 +657,8 @@ bool AUOpenGolfPlayerController::SetAimYaw(float Degrees)
     {
         return false;
     }
-    const float Center = AimCenterDeg(*Mode, *Ball);
-    Ball->AimYawDeg = Center + FMath::Clamp(FRotator::NormalizeAxis(Degrees - Center), -MaxAimYawDeg, MaxAimYawDeg);
+    // Any direction: round a dogleg, out of trees, or back past the ball.
+    Ball->AimYawDeg = FRotator::NormalizeAxis(Degrees);
     // Face the teed ball along the new line, as a re-tee does.
     Ball->SetActorRotation(FRotator(0.0f, Ball->AimYawDeg, 0.0f));
     return true;

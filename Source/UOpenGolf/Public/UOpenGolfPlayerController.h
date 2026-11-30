@@ -2,16 +2,19 @@
 #pragma once
 
 #include "GameFramework/PlayerController.h"
+#include "Play/OpenGolfRoundSetup.h"
 #include "Play/OpenGolfWindSetting.h"
 #include "UOpenGolfPlayerController.generated.h"
 
 class ACameraActor;
 class AOpenFairwayBall;
+class AUOpenGolfGameMode;
 class SWidget;
 class SMainMenu;
 class UGolfCourseDefinition;
 class UInputAction;
 class UInputMappingContext;
+class UShotFastForward;
 struct FInputActionValue;
 struct FKey;
 
@@ -33,8 +36,8 @@ struct UOPENGOLF_API FOpenGolfCustomShot
 /**
  * Play controls, course travel and the shot camera. Keys: C connect, T disconnect, H hit selected shot, P presets, Tab
  * next club, R tee up the ball again, B place the ball in Training (then click the ground), hold A/D to turn the aim
- * left/right, W the wind controls (Training), F9 record shots on/off, Escape menu (or cancel placing, or close the wind
- * controls). A course round opens the final scorecard when the game mode announces OnRoundComplete. The camera
+ * left/right, W the wind controls (Training), F9 record shots on/off, hold Space to fast-forward a rolling ball or tap
+ * it to skip to where it stops (UShotFastForward), Escape menu (or cancel placing, or close the wind controls). A course round opens the final scorecard when the game mode announces OnRoundComplete. The camera
  * waits behind the ball along the aim line, holds that view for half a second after the hit, then follows low behind the
  * ball in flight and at rest, then glides back to the address view when the ball is ready for the next shot. On or near
  * the green the address view is lower and closer, looking along the putt. Within 8 ft of the cup the follow view slowly
@@ -47,7 +50,10 @@ class UOPENGOLF_API AUOpenGolfPlayerController : public APlayerController
     GENERATED_BODY()
 
 public:
+    AUOpenGolfPlayerController();
     bool IsMainMenuOpen() const { return bMainMenuOpen; }
+    /** Space on a rolling ball. */
+    const UShotFastForward* GetFastForward() const { return FastForward; }
     /** The menu is the pause menu (Training was entered) rather than the main menu. */
     bool IsPauseMenu() const;
     void SetMainMenuOpen(bool bOpen);
@@ -101,8 +107,8 @@ public:
     bool IsCourseRound() const;
     /** A course round whose ball has dropped; see AUOpenGolfGameMode::IsRoundComplete. */
     bool IsRoundComplete() const;
-    /** Travels to Course's map for a fresh round. */
-    void StartCourse(const UGolfCourseDefinition& Course);
+    /** Travels to Course's map for a fresh round played with Setup (its tees, conditions and holes). */
+    void StartCourse(const UGolfCourseDefinition& Course, const OpenGolfPlay::FOpenGolfRoundSetup& Setup);
     /** Ends the round and opens the main menu at the Courses browser. */
     void ReturnToCourses();
 
@@ -121,6 +127,9 @@ public:
     /** Places the ball on the ground under a viewport position, in Training; false when no ground is there. */
     bool PlaceBallAtScreen(const FVector2D& ScreenPosition);
 
+    /** Finds where the ball would land at the current pointer, without placing it. */
+    bool GetBallPlacementPreview(FHitResult& Ground) const;
+
     /** Lower, closer address view along the putt, for a short-game shot (OpenGolfPlay::IsShortGame) in Hole mode. */
     bool IsShortGameView() const;
 
@@ -128,8 +137,8 @@ public:
     float GetCupZoom() const { return CupZoom; }
 
     /**
-     * Turns the aim line to Degrees clockwise (seen from above) from the world +X target line,
-     * limited to +/-MaxAimYawDeg. Only while the ball sits on the tee; returns false otherwise.
+     * Turns the aim line, and the camera behind the ball, to Degrees clockwise (seen from above) from world +X, in any
+     * direction. Only while the ball waits at address; returns false otherwise.
      */
     UFUNCTION(BlueprintCallable, Category = "UOpenGolf|Range")
     bool SetAimYaw(float Degrees);
@@ -137,8 +146,6 @@ public:
     /** The ball's aim in degrees, positive to the right; 0 without a ball. */
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Range")
     float GetAimYaw() const;
-
-    static constexpr float MaxAimYawDeg = 45.0f;
 
     /** One tap of A (Direction -1) or D (+1): turns exactly OpenGolfPlay::AimTapStepDeg, or the fine step with Shift. */
     bool NudgeAim(int32 Direction);
@@ -211,6 +218,7 @@ private:
     void UpdateShotCamera(float DeltaTime, bool bSnap);
     void UpdateCupZoom(const AOpenFairwayBall& Ball, float DeltaTime, bool bSnap);
     void HandleLeftClick();
+    bool FindBallPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& ScreenPosition, FHitResult& Ground) const;
     /** A or D going down: one exact step, its sign the turn direction. */
     void StartTurn(const FInputActionValue& Value);
     /** While A or D is held, every frame: the direction PlayerTick turns the aim in. */
@@ -231,6 +239,9 @@ private:
 
     UPROPERTY()
     TObjectPtr<ACameraActor> ShotCamera;
+
+    UPROPERTY(VisibleAnywhere, Category = "UOpenGolf")
+    TObjectPtr<UShotFastForward> FastForward;
 
     // Glide back to the tee view after the ball is teed up again.
     FVector ReturnStartLocation = FVector::ZeroVector;

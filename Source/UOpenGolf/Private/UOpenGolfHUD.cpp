@@ -101,27 +101,46 @@ void AUOpenGolfHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
     Super::EndPlay(EndPlayReason);
 }
 
+FString AUOpenGolfHUD::GetFlagDistanceLabel(const AUOpenGolfGameMode& Mode, const AUOpenGolfPlayerController& Player) const
+{
+    const AOpenFairwayBall* Ball = Mode.GetBall();
+    if (!Ball)
+        return {};
+    if (!Mode.IsCourseRound() && Player.IsPlacingBall())
+    {
+        FHitResult Ground;
+        if (!Player.GetBallPlacementPreview(Ground))
+            return {};
+        const bool bOnGreen = Ball->ResolveSurface(Ground.GetComponent(), Ground.PhysMaterial.Get()) == EOpenFairwaySurface::Green;
+        return GolfSettings::RoundDistance(Mode.DistanceToCupFromM(Ground.ImpactPoint), bOnGreen);
+    }
+    if (!Mode.IsCourseRound() && !Mode.IsPractice())
+        return {};
+    return Ball->IsHoled() ? TEXT("In") : GolfSettings::RoundDistance(Mode.GetDistanceToCupM(), Ball->GetResult().Surface == EOpenFairwaySurface::Green);
+}
+
 void AUOpenGolfHUD::DrawHUD()
 {
     Super::DrawHUD();
     const auto* PlayMode = GetWorld()->GetAuthGameMode<AUOpenGolfGameMode>();
     const auto* Player = Cast<AUOpenGolfPlayerController>(GetOwningPlayerController());
     if (Canvas && GEngine && bShowHUD && Player && !Player->IsReplayPanelOpen() && !Player->IsMainMenuOpen() &&
-        PlayMode && PlayMode->GetPlayMode() == EOpenGolfPlayMode::Hole &&
-        PlayMode->GetBall() && PlayMode->GetRange() && PlayMode->GetRange()->GetFlagstick())
+        PlayMode && PlayMode->GetRange() && PlayMode->GetRange()->GetFlagstick())
     {
         const auto* Flag = PlayMode->GetRange()->GetFlagstick();
         FVector2D Screen;
         const FVector Anchor = Flag->GetComponentTransform().TransformPosition(FVector(0, 0, UOpenGolfFlagstickComponent::PoleHeightCm + 30));
         if (Player->ProjectWorldLocationToScreen(Anchor, Screen) && Screen.X >= 0 && Screen.X < Canvas->ClipX && Screen.Y >= 0 && Screen.Y < Canvas->ClipY)
         {
-            const FString Label = PlayMode->GetBall()->IsHoled() ? TEXT("In") :
-                GolfSettings::RoundDistance(PlayMode->GetDistanceToCupM(), PlayMode->GetBall()->GetResult().Surface == EOpenFairwaySurface::Green);
-            float Width, Height;
-            const float Scale = FMath::Max(1.0f, Canvas->ClipY / 1080.0f);
-            GetTextSize(Label, Width, Height, GEngine->GetMediumFont(), Scale);
-            DrawRect(HudStyle::TileColor(), Screen.X - Width / 2 - 6, Screen.Y - Height - 4, Width + 12, Height + 8);
-            DrawText(Label, HudStyle::TextColor(), Screen.X - Width / 2, Screen.Y - Height, GEngine->GetMediumFont(), Scale);
+            const FString Label = GetFlagDistanceLabel(*PlayMode, *Player);
+            if (!Label.IsEmpty())
+            {
+                float Width, Height;
+                const float Scale = FMath::Max(1.0f, Canvas->ClipY / 1080.0f);
+                GetTextSize(Label, Width, Height, GEngine->GetMediumFont(), Scale);
+                DrawRect(HudStyle::TileColor(), Screen.X - Width / 2 - 6, Screen.Y - Height - 4, Width + 12, Height + 8);
+                DrawText(Label, HudStyle::TextColor(), Screen.X - Width / 2, Screen.Y - Height, GEngine->GetMediumFont(), Scale);
+            }
         }
     }
     if (CVarWindDebug.GetValueOnGameThread() == 0 || !Canvas || !GEngine)

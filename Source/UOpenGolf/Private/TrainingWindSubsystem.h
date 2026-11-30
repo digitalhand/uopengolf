@@ -7,8 +7,8 @@
 
 /**
  * Training's wind, kept across level travel (a course round, the main menu) for the rest of the game session, so
- * returning to Training finds the wind the player left. Changing the Game Defaults starting wind forgets it, since that
- * preference then decides a new session's wind.
+ * returning to Training finds the wind the player left. Changing the starting wind in Settings › Game forgets it, since
+ * that preference then decides a new session's wind.
  */
 UCLASS()
 class UTrainingWindSubsystem : public UGameInstanceSubsystem

@@ -13,10 +13,6 @@
 #include "UI/Menu/AvatarPicker.h"
 #include "SOpenGolfQrSignIn.h"
 #include "UOpenGolfPlayerController.h"
-#include "UOpenGolfGameMode.h"
-#include "GolfCourseDefinition.h"
-#include "Play/OpenGolfWindSetting.h"
-#include "UI/Wind/WindDisplay.h"
 #include "Engine/World.h"
 #include "OpenLaunchMonitorSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
@@ -34,19 +30,6 @@
 using namespace MainMenuDetail;
 namespace
 {
-    /** The course a round is playing; null in Training. */
-    const UGolfCourseDefinition* PlayedCourse(const AUOpenGolfPlayerController* Controller)
-    {
-        const UWorld* World = Controller ? Controller->GetWorld() : nullptr;
-        const AUOpenGolfGameMode* Mode = World ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
-        return Mode ? Mode->GetCourse() : nullptr;
-    }
-    /** A course's fixed wind as the wind controls name it, such as "3 MPH · Right to left". */
-    FString CourseWindLabel(const UGolfCourseDefinition& Course)
-    {
-        return WindDisplay::FromSettings(Course.WindMph, Course.WindFromDeg, 0.0f).SpeedLabel() + TEXT(" · ")
-            + OpenGolfPlay::WindDirectionLabel(Course.WindFromDeg);
-    }
     const TCHAR* ConnectionSaveError=TEXT("Could not save the launch monitor choice. Check storage and retry.");
 }
 bool SMainMenu::Matches(const FString& Label,const FString& Help) const
@@ -79,7 +62,7 @@ void SMainMenu::AddChoice(TSharedRef<SVerticalBox> Rows,const FString& Label,con
     AddRow(Rows,Label,Help,Choice,Enabled);
 }
 void SMainMenu::AddPreference(TSharedRef<SVerticalBox> Rows,const TCHAR* Label,const TCHAR* Help,int32 GolfSettings::FPreferences::*Member,TArray<FString> Labels,TArray<int32> Values)
-{AddChoice(Rows,Label,Help,Labels,Values,[this,Member]{return Draft.*Member;},[this,Member](int32 Value){Draft.*Member=Value;});}
+{AddChoice(Rows,Label,Help,Labels,Values,[this,Member]{return Prefs.*Member;},[this,Member](int32 Value){Prefs.*Member=Value;SaveNow();});}
 void SMainMenu::Disabled(TSharedRef<SVerticalBox> Rows,const TCHAR* Label,const TCHAR* Reason)
 {AddChoice(Rows,Label,Reason,{TEXT("Unavailable")},{0},[]{return 0;},[](int32){},false);}
 
@@ -110,31 +93,32 @@ void SMainMenu::BuildSettings(TSharedRef<SVerticalBox> Body)
         {
             const DisplayOptions::FFacts F=Facts();
             const DisplayOptions::FModeChoice ModeChoice=DisplayOptions::Modes(BorderlessIsFullscreen);
-            // A mode change re-selects a resolution the new mode offers and rebuilds the page from the next tick.
-            AddChoice(Rows,TEXT("Display mode"),TEXT("Display changes require confirmation."),ModeChoice.Labels,ModeChoice.Values,[this]{return Video.Mode;},
-                [this,F](int32 V){Video.Mode=V;Video.Resolution=DisplayOptions::Choose(DisplayOptions::Resolutions(V,F,Video.Resolution),Video.Resolution);RefreshSettings();});
+            // Video saves as it changes. A new window mode or size applies at once and asks to be kept (SaveNow); a mode change
+            // re-selects a resolution the new mode offers.
+            AddChoice(Rows,TEXT("Display mode"),TEXT("A new mode or size asks to be kept and reverts after 15 seconds."),ModeChoice.Labels,ModeChoice.Values,[this]{return Video.Mode;},
+                [this,F](int32 V){Video.Mode=V;Video.Resolution=DisplayOptions::Choose(DisplayOptions::Resolutions(V,F,Video.Resolution),Video.Resolution);SaveNow();});
             const bool bDesktopSized=DisplayOptions::DesktopSized(Video.Mode,F);
             TArray<FIntPoint> Resolutions=DisplayOptions::Resolutions(Video.Mode,F,Video.Resolution);
             if(Resolutions.IsEmpty())Resolutions.Add(Video.Resolution);
             TArray<FString> Labels;TArray<int32> Values;
             for(int32 I=0;I<Resolutions.Num();++I){Labels.Add(FString::Printf(TEXT("%d x %d"),Resolutions[I].X,Resolutions[I].Y));Values.Add(I);}
             const TCHAR* ResolutionHelp=Video.Mode==DisplayOptions::Windowed?TEXT("Window sizes that fit the desktop."):bDesktopSized?TEXT("Rendered at this size and scaled to the display."):TEXT("Modes reported by the display.");
-            AddChoice(Rows,TEXT("Resolution"),ResolutionHelp,Labels,Values,[this,Resolutions]{return Resolutions.IndexOfByKey(Video.Resolution);},[this,Resolutions](int32 V){Video.Resolution=Resolutions[V];},Resolutions.Num()>1);
-            AddChoice(Rows,TEXT("Frame rate limit"),TEXT("Limit rendering work and power use."),{TEXT("60 FPS"),TEXT("120 FPS"),TEXT("144 FPS"),TEXT("Unlimited")},{60,120,144,0},[this]{return Video.FPS;},[this](int32 V){Video.FPS=V;});
-            AddChoice(Rows,TEXT("VSync"),TEXT("Synchronize with the display."),{TEXT("Off"),TEXT("On")},{0,1},[this]{return Video.VSync;},[this](int32 V){Video.VSync=V;});
+            AddChoice(Rows,TEXT("Resolution"),ResolutionHelp,Labels,Values,[this,Resolutions]{return Resolutions.IndexOfByKey(Video.Resolution);},[this,Resolutions](int32 V){Video.Resolution=Resolutions[V];SaveNow();},Resolutions.Num()>1);
+            AddChoice(Rows,TEXT("Frame rate limit"),TEXT("Limit rendering work and power use."),{TEXT("60 FPS"),TEXT("120 FPS"),TEXT("144 FPS"),TEXT("Unlimited")},{60,120,144,0},[this]{return Video.FPS;},[this](int32 V){Video.FPS=V;SaveNow();});
+            AddChoice(Rows,TEXT("VSync"),TEXT("Synchronize with the display."),{TEXT("Off"),TEXT("On")},{0,1},[this]{return Video.VSync;},[this](int32 V){Video.VSync=V;SaveNow();});
             if(bDesktopSized)
                 AddChoice(Rows,TEXT("Render scale"),TEXT("Set by Resolution in this mode."),{FString::Printf(TEXT("%d%%"),Video.Scale)},{Video.Scale},[this]{return Video.Scale;},[](int32){},false);
             else
-                AddChoice(Rows,TEXT("Render scale"),TEXT("Percentage of output resolution used for rendering."),{TEXT("75%"),TEXT("85%"),TEXT("100%")},{75,85,100},[this]{return Video.Scale;},[this](int32 V){Video.Scale=V;});
+                AddChoice(Rows,TEXT("Render scale"),TEXT("Percentage of output resolution used for rendering."),{TEXT("75%"),TEXT("85%"),TEXT("100%")},{75,85,100},[this]{return Video.Scale;},[this](int32 V){Video.Scale=V;SaveNow();});
             const TArray<FString> Quality={TEXT("Low"),TEXT("Medium"),TEXT("High"),TEXT("Epic")}; const TArray<int32> Levels={0,1,2,3};
-            AddChoice(Rows,TEXT("Quality preset"),TEXT("Individual changes produce a Custom preset."),Quality,Levels,[this]{for(int32 I=1;I<10;++I)if(Video.Quality[I]!=Video.Quality[0])return -1;return Video.Quality[0];},[this](int32 V){for(int32& Q:Video.Quality)Q=V;});
+            AddChoice(Rows,TEXT("Quality preset"),TEXT("Individual changes produce a Custom preset."),Quality,Levels,[this]{for(int32 I=1;I<10;++I)if(Video.Quality[I]!=Video.Quality[0])return -1;return Video.Quality[0];},[this](int32 V){for(int32& Q:Video.Quality)Q=V;SaveNow();});
             const TCHAR* Names[]={TEXT("View distance"),TEXT("Anti-aliasing"),TEXT("Shadows"),TEXT("Global illumination"),TEXT("Reflections"),TEXT("Post-processing"),TEXT("Textures"),TEXT("Effects"),TEXT("Foliage"),TEXT("Shading")};
             // A missing console variable means the feature can't be confirmed, so its quality is left enabled.
             auto FeatureOn=[](const TCHAR* Name){const IConsoleVariable* Var=IConsoleManager::Get().FindConsoleVariable(Name);return !Var||Var->GetInt()!=0;};
             for(int32 I=0;I<10;++I)
             {
                 const bool Enabled=(I!=3 || FeatureOn(TEXT("r.DynamicGlobalIlluminationMethod"))) && (I!=4 || FeatureOn(TEXT("r.ReflectionMethod")));
-                AddChoice(Rows,Names[I],Enabled?TEXT("Higher detail can increase GPU cost."):TEXT("This rendering feature is disabled in the project."),Quality,Levels,[this,I]{return Video.Quality[I];},[this,I](int32 V){Video.Quality[I]=V;},Enabled);
+                AddChoice(Rows,Names[I],Enabled?TEXT("Higher detail can increase GPU cost."):TEXT("This rendering feature is disabled in the project."),Quality,Levels,[this,I]{return Video.Quality[I];},[this,I](int32 V){Video.Quality[I]=V;SaveNow();},Enabled);
             }
             AddPreference(Rows,TEXT("Motion blur"),TEXT("Blur during camera movement."),&P::MotionBlur,{TEXT("Off"),TEXT("On")},{0,1});
             AddPreference(Rows,TEXT("Depth of field"),TEXT("Cinematic focus where the camera supports it."),&P::DepthOfField,{TEXT("Off"),TEXT("On")},{0,1});
@@ -158,14 +142,7 @@ void SMainMenu::BuildSettings(TSharedRef<SVerticalBox> Body)
             AddPreference(Rows,TEXT("Reduced motion"),TEXT("Use a fixed shot camera and instant return to address."),&P::ReducedMotion,{TEXT("Off"),TEXT("On")},{0,1});
             Disabled(Rows,TEXT("Color palette"),TEXT("Color-vision palettes are not implemented yet."));Disabled(Rows,TEXT("Subtitles"),TEXT("Spoken content and subtitles are not implemented yet."));break;
         case 6:
-            AddPreference(Rows,TEXT("Gimmie radius"),TEXT("New scored holes: on the green, inside the ring adds one conceded putt."),&P::GimmieFeet,{TEXT("Off"),TEXT("3 ft"),TEXT("5 ft"),TEXT("8 ft"),TEXT("10 ft")},{0,3,5,8,10});
-            AddPreference(Rows,TEXT("Stimp"),TEXT("New sessions and holes. Higher stimp means faster greens."),&P::Stimp,{TEXT("8 ft"),TEXT("9 ft"),TEXT("10 ft"),TEXT("11 ft"),TEXT("12 ft"),TEXT("13 ft"),TEXT("14 ft"),TEXT("15 ft")},{8,9,10,11,12,13,14,15});
-            if (const UGolfCourseDefinition* Course = PlayedCourse(Controller.Get()))
-                AddChoice(Rows,TEXT("Wind"),TEXT("Course wind is fixed for the round."),{CourseWindLabel(*Course)},{0},
-                    []{return 0;},[](int32){},false);
-            else
-                AddPreference(Rows,TEXT("Wind"),TEXT("Starting wind speed for Training."),&P::WindMph,{TEXT("Course default"),TEXT("Calm"),TEXT("Light (5 mph)"),TEXT("Moderate (10 mph)"),TEXT("Strong (20 mph)")},{-1,0,5,10,20});
-            for(const TCHAR* Label:{TEXT("Mulligans"),TEXT("Fairway firmness"),TEXT("Time of day")})Disabled(Rows,Label,TEXT("This gameplay setting is not implemented yet."));break;
+            BuildGame(Rows);break;
         case 7:
             BuildUpdates(Rows);
             Rows->AddSlot().AutoHeight().Padding(12)[Text(TEXT("Shot recording\nOn the range, press F9 or click the record icon to start or stop. Signed in, shots also save to your online profile."),18)];
@@ -181,20 +158,15 @@ void SMainMenu::BuildSettings(TSharedRef<SVerticalBox> Body)
     Body->AddSlot().FillHeight(1)[SNew(SHorizontalBox)+SHorizontalBox::Slot().AutoWidth().Padding(0,0,24,0)[SNew(SBox).WidthOverride(MenuStyle::NavWidth)[SNew(SScrollBox)+SScrollBox::Slot()[Nav]]]
         +SHorizontalBox::Slot().FillWidth(1)[SNew(SScrollBox)+SScrollBox::Slot()[Rows]]];
     Body->AddSlot().AutoHeight().Padding(0,18,0,0)[SNew(SHorizontalBox)
-        +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Font(HudStyle::Font("Regular",MenuStyle::SmallSize)).ColorAndOpacity(Style.LabelColor).Text_Lambda([this]{return FText::FromString(!SaveError.IsEmpty()?SaveError:DisplayNameDraft->bSaving?TEXT("Saving display name..."):!DisplayNameDraft->Error.IsEmpty()?DisplayNameDraft->Error:Dirty()?TEXT("Unsaved changes"):TEXT("All changes saved"));})]
-        +SHorizontalBox::Slot().AutoWidth().Padding(MenuStyle::ButtonGap,0,0,0)[Button(TEXT("Reset All"),[this]{
-            // The launch-monitor connection is changed live, never by Reset All.
-            Draft={};Draft.Provider=Saved.Provider;Draft.OpenConnectPort=Saved.OpenConnectPort;Draft.OpenConnectLan=Saved.OpenConnectLan;
-            Video.VSync=0;Video.FPS=60;Video.Scale=100;for(int32& Q:Video.Quality)Q=2;
-            Video.Mode=DisplayOptions::ShownMode(DisplayOptions::Borderless,BorderlessIsFullscreen);Video.Resolution=EngineSettings()->GetDesktopResolution();RefreshSettings();})]
-        +SHorizontalBox::Slot().AutoWidth().Padding(MenuStyle::ButtonGap,0,0,0)[Button(TEXT("Discard"),[this]{Draft=Saved;Video=SavedVideo;DisplayNameDraft->Discard(OnlineService());SaveError.Empty();RefreshSettings();})]
-        +SHorizontalBox::Slot().AutoWidth().Padding(MenuStyle::ButtonGap,0,0,0)[Button(TEXT("Apply"),[this]{Apply();},true)]];
+        // Every change saves as it is made; the footer only reports how the last one went.
+        +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Font(HudStyle::Font("Regular",MenuStyle::SmallSize)).ColorAndOpacity(Style.LabelColor).Text_Lambda([this]{return FText::FromString(!SaveError.IsEmpty()?SaveError:DisplayNameEdit->bSaving?TEXT("Saving display name..."):!DisplayNameEdit->Error.IsEmpty()?DisplayNameEdit->Error:TEXT("All changes saved"));})]
+        +SHorizontalBox::Slot().AutoWidth().Padding(MenuStyle::ButtonGap,0,0,0)[Button(TEXT("Reset All"),[this]{Dialog=ResetDialog;Rebuild();})]];
 }
 void SMainMenu::BuildPlayer(TSharedRef<SVerticalBox> Rows)
 {
     using P=GolfSettings::FPreferences;
-    // Sign-in acts at once; display-name and avatar edits share Settings' Apply/Discard draft. Signed out, the
-    // profile and Shot history are not shown. Neither needs a page rebuild when the session changes: the account panel
+    // Sign-in acts at once, an avatar pick saves at once and the display name saves when its field commits. Signed out,
+    // the profile and Shot history are not shown. Neither needs a page rebuild when the session changes: the account panel
     // rebuilds itself and the Shot history row's visibility follows HasProfile.
     UOpenGolfOnlineSubsystem* Online=OnlineService();
     if(Online&&Matches(TEXT("Account"),TEXT("Sign in, create account, profile, display name, avatar")))
@@ -203,14 +175,15 @@ void SMainMenu::BuildPlayer(TSharedRef<SVerticalBox> Rows)
         auto Avatars=[this]
         {
             return StaticCastSharedRef<SWidget>(SNew(SAvatarPicker).Tag(TEXT("AvatarPicker")).Online(OnlineService()).Style(Style)
-                .Preferences([this]()->const GolfSettings::FPreferences&{return Draft;})
+                .Preferences([this]()->const GolfSettings::FPreferences&{return Prefs;})
                 .OnPicked_Lambda([this](const FString& Id)
                 {
                     const UOpenGolfOnlineSubsystem* Service=OnlineService();
-                    Draft.AvatarId=Id;Draft.AvatarAccount=Service?Service->GetAccountKey():FString();
+                    Prefs.AvatarId=Id;Prefs.AvatarAccount=Service?Service->GetAccountKey():FString();
+                    SaveNow();
                 }));
         };
-        Rows->AddSlot().AutoHeight()[SNew(SOpenGolfAccountPanel).Tag(TEXT("PlayerAccountPanel")).Online(Online).Style(Style).ShowHeading(false).DisplayNameDraft(DisplayNameDraft)
+        Rows->AddSlot().AutoHeight()[SNew(SOpenGolfAccountPanel).Tag(TEXT("PlayerAccountPanel")).Online(Online).Style(Style).ShowHeading(false).DisplayNameEdit(DisplayNameEdit)
             .Page(EOpenGolfAccountPage::Account).ProfileAside(Avatars)];
     }
     const FString ShotsHelp=TEXT("Club averages and saved shots from the last 90 days.");
@@ -224,33 +197,33 @@ void SMainMenu::BuildPlayer(TSharedRef<SVerticalBox> Rows)
     AddPreference(Rows,TEXT("Distance units"),TEXT("Carry, total and long distances."),&P::DistanceUnits,{TEXT("Yards"),TEXT("Meters")},{0,1});
     AddPreference(Rows,TEXT("Putting units"),TEXT("Short distances and height."),&P::PuttingUnits,{TEXT("Feet"),TEXT("Meters")},{0,1});
     AddPreference(Rows,TEXT("Speed units"),TEXT("Ball speed and wind."),&P::SpeedUnits,{TEXT("MPH"),TEXT("KM/H"),TEXT("M/S")},{0,1,2});
-    AddPreference(Rows,TEXT("Auto club"),TEXT("Course rounds pick a club from the lie and the distance to the pin."),&P::AutoClub,{TEXT("Off"),TEXT("On")},{0,1});
-    AddPreference(Rows,TEXT("Auto tee delay"),TEXT("After the next shot stops. Manual uses R to reset."),&P::AutoTee,{TEXT("3 seconds"),TEXT("5 seconds"),TEXT("8 seconds"),TEXT("Manual")},{3,5,8,0});
 }
 void SMainMenu::AddFolderRow(TSharedRef<SVerticalBox> Rows,const TCHAR* Label,FString GolfSettings::FPreferences::*Member,bool bDiagnostic)
 {
-    const FString Help=FolderPicker::Supported()?TEXT("Folder for new files. Browse or type a path; clear it for the default.")
-        :TEXT("Directory for new files. Clear to restore the default.");
+    // Folders are chosen, never typed: Browse opens the system's chooser and Default goes back to the standard folder.
+    const FString Help=TEXT("Folder for new files. Browse to change it; Default returns to the standard folder.");
     if(!Matches(Label,Help))return;
-    auto Resolved=[this,bDiagnostic]{return bDiagnostic?GolfSettings::DiagnosticPath(Draft):GolfSettings::RecordingPath(Draft);};
-    // An empty field uses the default folder, shown as the field's hint.
-    const TSharedRef<SEditableTextBox> Field=SNew(SEditableTextBox).Style(&Style.TextField.GetValue())
-        .Text(FText::FromString(Draft.*Member)).HintText_Lambda([bDiagnostic]
-        {
-            const GolfSettings::FPreferences Defaults;
-            return FText::FromString(bDiagnostic?GolfSettings::DiagnosticPath(Defaults):GolfSettings::RecordingPath(Defaults));
-        })
-        .OnTextChanged_Lambda([this,Member](const FText& Value){Draft.*Member=Value.ToString().TrimStartAndEnd();});
-    const TSharedRef<SVerticalBox> Control=SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[Field];
+    auto Resolved=[this,bDiagnostic]{return bDiagnostic?GolfSettings::DiagnosticPath(Prefs):GolfSettings::RecordingPath(Prefs);};
+    const TSharedRef<SHorizontalBox> Buttons=SNew(SHorizontalBox);
     if(FolderPicker::Supported())
-        Control->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0,MenuStyle::ButtonGap,0,0)[Button(TEXT("Browse"),[this,Label,Member,Resolved,WeakField=TWeakPtr<SEditableTextBox>(Field)]
+    {
+        // The chooser may answer after this page, or the menu, is gone.
+        const TWeakPtr<SMainMenu> Weak=SharedThis(this);
+        Buttons->AddSlot().AutoWidth()[Button(TEXT("Browse"),[Weak,Label,Member,Resolved]
         {
-            // Picking only edits the draft; Apply still checks the folder can be written.
-            FString Picked;
-            if(!FolderPicker::Pick(Label,Resolved(),Picked))return;
-            Draft.*Member=Picked;
-            if(const TSharedPtr<SEditableTextBox> Pinned=WeakField.Pin())Pinned->SetText(FText::FromString(Picked));
+            // A chosen folder saves at once; Commit checks it can be written and keeps the old one if not.
+            FolderPicker::Pick(Label,Resolved(),
+                [Weak,Member](const FString& Picked){if(const TSharedPtr<SMainMenu> Menu=Weak.Pin()){Menu->Prefs.*Member=Picked;Menu->SaveNow();}},
+                [Weak](const FString& Reason){if(const TSharedPtr<SMainMenu> Menu=Weak.Pin())Menu->SaveError=Reason;});
         },false,MenuStyle::NavSize)];
+    }
+    const TSharedRef<SWidget> Default=Button(TEXT("Default"),[this,Member]{(Prefs.*Member).Empty();SaveNow();},false,MenuStyle::NavSize);
+    Default->SetEnabled(TAttribute<bool>::CreateLambda([this,Member]{return !(Prefs.*Member).IsEmpty();}));
+    Buttons->AddSlot().AutoWidth().Padding(FolderPicker::Supported()?MenuStyle::ButtonGap:0,0,0,0)[Default];
+    const TSharedRef<SVerticalBox> Control=SNew(SVerticalBox)
+        +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(HudStyle::Font("Regular",MenuStyle::SmallSize)).ColorAndOpacity(Style.TextColor).AutoWrapText(true)
+            .Text_Lambda([Resolved]{return FText::FromString(Resolved());})]
+        +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0,MenuStyle::ButtonGap,0,0)[Buttons];
     AddRow(Rows,Label,Help,Control,true,MenuStyle::PathControlWidth);
 }
 void SMainMenu::BuildUpdates(TSharedRef<SVerticalBox> Rows)
@@ -298,12 +271,12 @@ FString SMainMenu::LiveStatus() const
 void SMainMenu::BuildLaunchMonitor(TSharedRef<SVerticalBox> Rows)
 {
     using P=GolfSettings::FPreferences;
-    const bool bOpenConnect=Draft.Provider==int32(ELaunchMonitorProvider::OpenConnect);
+    const bool bOpenConnect=Prefs.Provider==int32(ELaunchMonitorProvider::OpenConnect);
     auto ProviderName=[](int32 Provider){return StaticEnum<ELaunchMonitorProvider>()->GetDisplayNameTextByValue(Provider).ToString();};
 
     // Connection choices act at once, like Connect and Disconnect: no Apply. The block below always shows the live connection.
     AddChoice(Rows,TEXT("Launch monitor"),TEXT("Switches immediately. Square Home connects over Bluetooth; Open Connect accepts shots from a connector app over TCP."),
-        {TEXT("Square Home"),TEXT("Open Connect")},{0,1},[this]{return Draft.Provider;},[this](int32 V){CommitNow([V](P& Prefs){Prefs.Provider=V;},ConnectionSaveError);});
+        {TEXT("Square Home"),TEXT("Open Connect")},{0,1},[this]{return Prefs.Provider;},[this](int32 V){CommitNow([V](P& Prefs){Prefs.Provider=V;},ConnectionSaveError);});
 
     if(Matches(TEXT("Launch monitor connection status connect disconnect listening connector"),FString()))
     {
@@ -324,20 +297,20 @@ void SMainMenu::BuildLaunchMonitor(TSharedRef<SVerticalBox> Rows)
         const FString PortHelp=TEXT("TCP port the connector sends to (default 4921); changes restart the listener. Set the same port in the connector.");
         if(Matches(TEXT("Connector port"),PortHelp))
             AddRow(Rows,TEXT("Connector port"),PortHelp,SNew(SEditableTextBox).Style(&Style.TextField.GetValue()).Font(HudStyle::Font("Regular",MenuStyle::NavSize))
-                .Text_Lambda([this]{return FText::AsNumber(Draft.OpenConnectPort,&FNumberFormattingOptions::DefaultNoGrouping());})
+                .Text_Lambda([this]{return FText::AsNumber(Prefs.OpenConnectPort,&FNumberFormattingOptions::DefaultNoGrouping());})
                 .OnTextCommitted_Lambda([this](const FText& Value,ETextCommit::Type)
                 {
                     // Anything but a whole number from 1 to 65535 leaves the port unchanged.
                     int32 Port=0;
-                    if(Value.ToString().IsNumeric() && LexTryParseString(Port,*Value.ToString()) && Port>=1 && Port<=65535 && Port!=Draft.OpenConnectPort)
+                    if(Value.ToString().IsNumeric() && LexTryParseString(Port,*Value.ToString()) && Port>=1 && Port<=65535 && Port!=Prefs.OpenConnectPort)
                         CommitNow([Port](P& Prefs){Prefs.OpenConnectPort=Port;},ConnectionSaveError);
                     else
                         bRebuildPending=true;
                 }));
         AddChoice(Rows,TEXT("Allow connectors on other PCs"),TEXT("On listens on every network interface for a connector on another computer on your local network; Windows may ask to allow it through the firewall. Connectors are not authenticated, so use this only on a trusted home network. Connections from outside private network ranges are refused."),
-            {TEXT("Off (this PC only)"),TEXT("On (local network)")},{0,1},[this]{return Draft.OpenConnectLan;},[this](int32 V){CommitNow([V](P& Prefs){Prefs.OpenConnectLan=V;},ConnectionSaveError);});
+            {TEXT("Off (this PC only)"),TEXT("On (local network)")},{0,1},[this]{return Prefs.OpenConnectLan;},[this](int32 V){CommitNow([V](P& Prefs){Prefs.OpenConnectLan=V;},ConnectionSaveError);});
         const FString ConnectorHelp=FString::Printf(TEXT("Any connector that sends Open Connect v1 shots works, for example the Rapsodo MLM2PRO and FlightScope Mevo+ connector, SkyTrak (OpenSkyPlus2), the Garmin R10 connector and PiTrac.\nPoint the connector at %s:%d."),
-            Draft.OpenConnectLan?TEXT("this PC's network address"):TEXT("127.0.0.1"),Draft.OpenConnectPort);
+            Prefs.OpenConnectLan?TEXT("this PC's network address"):TEXT("127.0.0.1"),Prefs.OpenConnectPort);
         if(Matches(TEXT("Compatible connectors"),ConnectorHelp))
             Rows->AddSlot().AutoHeight().Padding(0,0,0,MenuStyle::RowGap)[SNew(SBorder).BorderImage(&Style.Section).Padding(MenuStyle::RowPadding)
                 [SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[Text(TEXT("Compatible connectors"),18)]+SVerticalBox::Slot().AutoHeight()[Text(ConnectorHelp,12,true)]]];

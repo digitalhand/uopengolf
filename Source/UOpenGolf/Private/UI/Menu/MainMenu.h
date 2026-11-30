@@ -7,8 +7,9 @@
 #include "Styling/SlateTypes.h"
 #include "OpenGolfAccountStyle.h"
 class AUOpenGolfPlayerController;
+class UGolfCourseDefinition;
 class SOpenGolfAccountPanel;
-struct FOpenGolfDisplayNameDraft;
+struct FOpenGolfDisplayNameEdit;
 class UOpenGolfOnlineSubsystem;
 class UGameUpdateSubsystem;
 class SVerticalBox;
@@ -64,7 +65,7 @@ private:
      * only way into Settings.
      */
     TSharedRef<SWidget> BuildTopBar();
-    /** Display confirmation, unsaved changes, return to main menu and exit. */
+    /** Display confirmation, Reset All, return to main menu and exit. */
     void BuildDialog(TSharedRef<SVerticalBox> Body);
     /** Settings › Player › Shot history: club averages, then one club's shots, under this menu's page header. */
     void BuildShots(TSharedRef<SVerticalBox> Body);
@@ -74,8 +75,16 @@ private:
     const FButtonStyle* LaunchStyle(bool bHighlighted) const;
     /** Shows or hides the Courses browser beside the launch buttons and moves the highlight to match. */
     void SetCoursesVisible(bool bVisible);
-    /** SCourseBrowser, shown while bCoursesVisible; its Play starts a round. */
+    /** The Courses browser keeps its search and selection while the lobby is open. */
     TSharedRef<SWidget> BuildCourseBrowser();
+    /** Opens the full-width lobby for the selected course. */
+    void OpenRoundSetup(const UGolfCourseDefinition& Course);
+    /** Back to the browser from the Round setup page. */
+    void CloseRoundSetup();
+    bool IsRoundSetupOpen() const { return SetupCourse.IsValid(); }
+    TSharedPtr<SBox> RoundSetupHost;
+    TWeakPtr<SWidget> BrowserFocus;
+    TWeakObjectPtr<const UGolfCourseDefinition> SetupCourse;
     /** After a course round: the course, strokes against par, Play again and Courses. */
     void BuildFinalScore(TSharedRef<SVerticalBox> Body);
     bool bCoursesVisible = false;
@@ -92,18 +101,20 @@ private:
     /** Adds a settings row (label and help on the left, Control on the right, ControlWidth wide) and returns it. */
     TSharedRef<SWidget> AddRow(TSharedRef<SVerticalBox> Rows, const FString& Label, const FString& Help, TSharedRef<SWidget> Control, bool Enabled = true,
         float ControlWidth = MenuStyle::ControlWidth);
-    /** A folder row: a wide path field, with Browse (where supported) and the folder actually used below it. */
+    /** A folder row: the folder in use, Browse (the system's chooser, where supported) and Default. Never typed. */
     void AddFolderRow(TSharedRef<SVerticalBox> Rows, const TCHAR* Label, FString GolfSettings::FPreferences::*Member, bool bDiagnostic);
     /** Whether a row is shown under the current search. */
     bool Matches(const FString& Label, const FString& Help) const;
-    /** Settings → Player: the account (sign in, or the profile and Shot history) and player preferences. */
+    /** Settings → Player: the account (sign in, or the profile and Shot history), handedness and units. */
     void BuildPlayer(TSharedRef<SVerticalBox> Rows);
+    /** Settings → Game (MainMenuGame.cpp): the round's starting choices, fairway speed, Training's wind and the play assists. */
+    void BuildGame(TSharedRef<SVerticalBox> Rows);
     /** Settings → Launch Monitor: the live connection, the provider choice and the Open Connect connector. */
     void BuildLaunchMonitor(TSharedRef<SVerticalBox> Rows);
     /** Settings → Data & system: Check for updates, and the update's status. */
     void BuildUpdates(TSharedRef<SVerticalBox> Rows);
     FString LiveStatus() const;
-    /** Saves and applies one change at once (no Apply), keeping other pending edits; Error shows if it cannot be saved. */
+    /** Saves and applies one change with its own Error message, shown if it cannot be saved (the launch-monitor rows). */
     void CommitNow(TFunction<void(GolfSettings::FPreferences&)> Change, const TCHAR* Error);
     TSharedRef<SWidget> Button(const FString& Label, TFunction<void()> Action, bool Primary = false, int32 Size = 18);
     /** A settings category; the selected one is highlighted. */
@@ -116,11 +127,11 @@ private:
     TSharedRef<SWidget> Text(const FString& Value, int32 Size = 18, bool Muted = false);
     /** One line in the text color with its Accent part in the accent color, such as UOPEN GOLF. */
     TSharedRef<SWidget> AccentText(const FString& Lead, const FString& Accent, const FString& Tail, int32 Size);
-    /** Settings opened at a category, with drafts taken from the saved preferences. From a top-bar click, defer the rebuild. */
+    /** Settings opened at a category, showing the saved preferences. From a top-bar click, defer the rebuild. */
     void OpenSettings(int32 InCategory, bool bDeferRebuild = false);
     /** The cog: opens Settings at Player, or leaves Shot history for Player; nothing while Settings is already open. */
     void OnSettingsIcon();
-    /** The sign-in icon: Settings › Player, where the sign-in choices are, keeping pending edits. */
+    /** The sign-in icon: Settings › Player, where the sign-in choices are. */
     void OnSignInIcon();
     class UOpenLaunchMonitorSubsystem* Monitor() const;
     /** The game instance's updater; null without a controller. */
@@ -131,14 +142,21 @@ private:
     void QuitForUpdate();
     static const TCHAR* const UpdateDialog;
     static constexpr const TCHAR* ExitDialog = TEXT("Exit to desktop?");
+    static constexpr const TCHAR* ResetDialog = TEXT("Reset all settings?");
     FDelegateHandle RestartHandle;
     static constexpr int32 PlayerCategory = 0;
     void Back();
-    void Apply();
+    /**
+     * Saves the page's preferences and video the moment one changes. A new window mode or size applies first and waits
+     * for Keep (Commit) or Revert, which goes back by itself after 15 s.
+     */
+    void SaveNow();
+    /** Validates the folders, applies video, saves the preferences and refreshes the page; on failure shows what is saved. */
     void Commit();
+    /** Reset All, once confirmed: every preference and video setting to its default except the launch-monitor connection. */
+    void ResetAll();
     void RevertDisplay();
     void Resume();
-    bool Dirty() const;
     TWeakObjectPtr<AUOpenGolfPlayerController> Controller;
     TSharedPtr<SBox> Content, ModalContent;
     /**
@@ -163,8 +181,10 @@ private:
     TWeakObjectPtr<UOpenGolfOnlineSubsystem> OnlineOverride;
     /** The Shot history panel while that page is shown; it handles Back inside one club's shots. */
     TSharedPtr<SOpenGolfAccountPanel> ShotsPanel;
-    TSharedPtr<FOpenGolfDisplayNameDraft> DisplayNameDraft;
-    GolfSettings::FPreferences Draft, Saved;
+    TSharedPtr<FOpenGolfDisplayNameEdit> DisplayNameEdit;
+    /** The preferences the page shows; each change saves at once, and a failed save puts back GolfSettings::Get(). */
+    GolfSettings::FPreferences Prefs;
+    /** The video settings shown, and the ones applied (SavedVideo differs only while Keep/Revert waits). */
     FVideo Video, SavedVideo;
     /**
      * bStarted: Training has been entered, so the home page is the pause menu.

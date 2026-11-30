@@ -18,8 +18,8 @@ import png8
 import turf_palette
 
 # Ground between the blades, relative to the blade colour: (flat, ramp low, ramp high). The 50 mm rough shows a
-# darker thatch between its blades than the short cuts.
-GROUND_SHADE = {'Rough': (.55, .42, .75)}
+# darker thatch between its blades than the short cuts; the fairway takes the rough's style (2026-11-26).
+GROUND_SHADE = {family: (.55, .42, .75) for family in turf_palette.ROUGH_STYLE}
 NOISE_SCALE = {'Fairway': 250, 'FirstCut': 150, 'Collar': 200, 'Green': 1000, 'Rough': 120}
 
 OUT = HERE.parents[3] / 'Saved/AssetImport/OpenGolfSavanna/CutTurf'
@@ -52,10 +52,10 @@ def record_mean(family, path):
     target.write_text(json.dumps(means, indent=2, sort_keys=True) + '\n')
 
 
-def rough_gradient(material, channels, tint):
-    """The rough blade colour with the same thatch-to-tip gradient as M_CutTurfBlades (turf_shading.blade_color)."""
+def rough_gradient(material, channels, tint, family):
+    """A rough-style blade colour with the same thatch-to-tip gradient as M_CutTurfBlades (turf_shading.blade_color)."""
     nodes, links = material.node_tree.nodes, material.node_tree.links
-    thatch, tip = turf_palette.rough_blade_tints()
+    thatch, tip = turf_palette.blade_tints(family)
     blade = turf_palette.ROUGH_BLADE
 
     def smoothstep(low, high):
@@ -127,8 +127,8 @@ def bake(family):
     tint.operation = 'SCALE'
     tint.inputs[0].default_value = color
     blade_material.node_tree.links.new(tone.outputs['Result'],tint.inputs['Scale'])
-    if family == 'Rough':
-        blade_material.node_tree.links.new(rough_gradient(blade_material, channels, tint), blade_shader.inputs['Color'])
+    if family in turf_palette.ROUGH_STYLE:
+        blade_material.node_tree.links.new(rough_gradient(blade_material, channels, tint, family), blade_shader.inputs['Color'])
     else:
         blade_material.node_tree.links.new(tint.outputs['Vector'],blade_shader.inputs['Color'])
     geometry = blade_material.node_tree.nodes.new('ShaderNodeNewGeometry')

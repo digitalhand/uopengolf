@@ -10,16 +10,23 @@ class SScrollBox;
 class SEditableTextBox;
 template<typename ItemType> class SListView;
 
-/** Settings owns this draft so changing categories or rebuilding a page preserves an unsaved name. */
-struct OPENGOLFONLINE_API FOpenGolfDisplayNameDraft : public TSharedFromThis<FOpenGolfDisplayNameDraft>
+/**
+ * The display name while the player edits it. The host may own it, so a page rebuild keeps a name being typed. The
+ * name saves when the field commits (Enter, or focus moving away) and Escape cancels; a failed save keeps the typed name
+ * for another try. It is cleared when the account changes.
+ */
+struct OPENGOLFONLINE_API FOpenGolfDisplayNameEdit : public TSharedFromThis<FOpenGolfDisplayNameEdit>
 {
     FString Name, AccountKey, Error;
     bool bEditing = false, bSaving = false;
     void Synchronize(const UOpenGolfOnlineSubsystem* Online);
+    /** Editing, and the typed name differs from the profile's. */
     bool IsDirty(const UOpenGolfOnlineSubsystem* Online) const;
     FString ValidationError(const UOpenGolfOnlineSubsystem* Online) const;
-    void Discard(const UOpenGolfOnlineSubsystem* Online);
-    void Apply(UOpenGolfOnlineSubsystem* Online);
+    /** Stops editing and shows the profile's name again. Ignored while a save is in flight. */
+    void Cancel(const UOpenGolfOnlineSubsystem* Online);
+    /** Sends a changed, valid name to the profile; an unchanged one just stops editing. */
+    void Save(UOpenGolfOnlineSubsystem* Online);
 };
 
 /** Which part of the account an SOpenGolfAccountPanel shows. */
@@ -48,8 +55,8 @@ public:
     /** Draws the title row (back while in shot history, title, sign out). False when the host draws it. */
     SLATE_ARGUMENT(bool, ShowHeading)
     SLATE_ARGUMENT(EOpenGolfAccountPage, Page)
-    /** Shared with the host's Apply/Discard controls. A standalone panel owns its own draft. */
-    SLATE_ARGUMENT(TSharedPtr<FOpenGolfDisplayNameDraft>, DisplayNameDraft)
+    /** Shared with the host, so its page rebuilds keep a name being typed. A standalone panel owns its own. */
+    SLATE_ARGUMENT(TSharedPtr<FOpenGolfDisplayNameEdit>, DisplayNameEdit)
     /**
      * Host content beside the signed-in profile's name, filling the section's remaining width (such as an avatar
      * picker). Called each time the panel rebuilds the profile, so it returns a new widget every time.
@@ -91,7 +98,7 @@ private:
     TSharedPtr<SBox> PageContent;
     FButtonStyle ClubRowStyle;
     TSharedPtr<SScrollBox> Scroll, ShotScroll;
-    TSharedPtr<FOpenGolfDisplayNameDraft> DisplayNameDraft;
+    TSharedPtr<FOpenGolfDisplayNameEdit> DisplayNameEdit;
     TFunction<TSharedRef<SWidget>()> ProfileAside;
     TSharedPtr<SEditableTextBox> NameField;
     TSharedPtr<SListView<TSharedPtr<FJsonObject>>> HistoryList;

@@ -84,8 +84,8 @@ void SMainMenu::Construct(const FArguments& Args)
 {
     Controller=Args._Controller;
     OnlineOverride=Args._Online;
-    DisplayNameDraft=MakeShared<FOpenGolfDisplayNameDraft>();
-    DisplayNameDraft->Synchronize(OnlineService());
+    DisplayNameEdit=MakeShared<FOpenGolfDisplayNameEdit>();
+    DisplayNameEdit->Synchronize(OnlineService());
     Style=MenuStyle::Make();
     NavStyle=MenuStyle::NavButton();
     SetVisibility(EVisibility::Collapsed);
@@ -93,6 +93,7 @@ void SMainMenu::Construct(const FArguments& Args)
         .BorderBackgroundColor(HudStyle::LaunchTileColor()).Padding(32)
         [SNew(SOverlay)
             +SOverlay::Slot()[SNew(SVerticalBox)
+                .Visibility_Lambda([this]{return IsRoundSetupOpen() && Route == ERoute::Home ? EVisibility::Collapsed : EVisibility::Visible;})
                 +SVerticalBox::Slot().AutoHeight().Padding(0,0,0,20)
                     [SNew(SBox).IsEnabled_Lambda([this]{return !bConfirmDisplay && Dialog.IsEmpty();})[BuildTopBar()]]
                 +SVerticalBox::Slot().FillHeight(1)[SAssignNew(Content,SBox).Tag(TEXT("MenuPageHost"))
@@ -103,6 +104,9 @@ void SMainMenu::Construct(const FArguments& Args)
                             FString Label=ShotDisplay::VersionLabel(ShotDisplay::ProjectVersion());
                             if(const UGameUpdateSubsystem* U=Updater(); U&&U->IsUpdateAvailable())Label+=FString::Printf(TEXT("  ·  v%s available"),*U->GetLatest().Version);
                             return FText::FromString(Label);})]]
+            +SOverlay::Slot()[SAssignNew(RoundSetupHost,SBox)
+                .Visibility_Lambda([this]{return IsRoundSetupOpen() && Route == ERoute::Home ? EVisibility::Visible : EVisibility::Collapsed;})
+                .IsEnabled_Lambda([this]{return !bConfirmDisplay && Dialog.IsEmpty();})]
             +SOverlay::Slot()[SAssignNew(ModalContent,SBox)
                 .Visibility_Lambda([this]{return bConfirmDisplay || !Dialog.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;})]]];
     const UOpenGolfOnlineSubsystem* Online=OnlineService();
@@ -202,7 +206,7 @@ UOpenLaunchMonitorSubsystem* SMainMenu::Monitor() const
 void SMainMenu::OpenSettings(int32 InCategory,bool bDeferRebuild)
 {
     if(bConfirmDisplay || !Dialog.IsEmpty()) return;
-    if(!InSettings()) { SettingsParent=Route; Saved=Draft=GolfSettings::Get(); SavedVideo=Video=ReadVideo(); DisplayNameDraft->Discard(OnlineService()); Pages.Empty(); }
+    if(!InSettings()) { SettingsParent=Route; Prefs=GolfSettings::Get(); SavedVideo=Video=ReadVideo(); SaveError.Empty(); DisplayNameEdit->Cancel(OnlineService()); Pages.Empty(); }
     Route=ERoute::Settings;Category=InCategory;Search.Empty();Dialog.Empty();
     if(bDeferRebuild)bRebuildPending=true;else Rebuild();
 }
@@ -229,7 +233,6 @@ void SMainMenu::Resume()
     RevertDisplay(); bOpen=false; bStarted=true; SetVisibility(EVisibility::Collapsed);
     if(Controller.IsValid()) Controller->SetMainMenuOpen(false);
 }
-bool SMainMenu::Dirty() const { return Draft!=Saved || Video!=SavedVideo || DisplayNameDraft->IsDirty(OnlineService()); }
 void SMainMenu::Back()
 {
     if(bConfirmDisplay){RevertDisplay();Rebuild();return;}
@@ -245,8 +248,14 @@ void SMainMenu::Back()
     if(InShots()){if(ShotsPanel.IsValid()&&ShotsPanel->HandleBack())return;Route=ERoute::Settings;Rebuild();return;}
     if(InSettings())
     {
-        if(Dirty()) Dialog=TEXT("Unsaved changes"); else { if(bReturnToTraining){Resume();return;} Route=SettingsParent; }
+        // Everything is already saved, so Settings closes at once.
+        if(bReturnToTraining){Resume();return;}
+        Route=SettingsParent;
         Rebuild();
+    }
+    else if (Route == ERoute::Home && bCoursesVisible && IsRoundSetupOpen())
+    {
+        CloseRoundSetup();
     }
     else if (Route == ERoute::Home && bCoursesVisible)
     {
@@ -258,7 +267,14 @@ void SMainMenu::Back()
 }
 FReply SMainMenu::OnPreviewKeyDown(const FGeometry&,const FKeyEvent& Event)
 {
-    if(Event.GetKey()==EKeys::Escape || Event.GetKey()==EKeys::Gamepad_FaceButton_Right){if(FSlateApplication::Get().AnyMenusVisible()) FSlateApplication::Get().DismissAllMenus(); else Back();return FReply::Handled();}
+    if(Event.GetKey()==EKeys::Escape || Event.GetKey()==EKeys::Gamepad_FaceButton_Right)
+    {
+        // Escape first cancels a display name being typed; leaving would otherwise save it as the field loses focus.
+        if(FSlateApplication::Get().AnyMenusVisible()) FSlateApplication::Get().DismissAllMenus();
+        else if(DisplayNameEdit->bEditing && !DisplayNameEdit->bSaving) DisplayNameEdit->Cancel(OnlineService());
+        else Back();
+        return FReply::Handled();
+    }
     if(InSettings() && !InShots() && Dialog.IsEmpty() && !bConfirmDisplay && (Event.GetKey()==EKeys::Gamepad_LeftShoulder || Event.GetKey()==EKeys::Gamepad_RightShoulder))
     {Category=(Category+(Event.GetKey()==EKeys::Gamepad_LeftShoulder?CategoryCount-1:1))%CategoryCount;Search.Empty();Rebuild();return FReply::Handled();}
     return FReply::Unhandled();
@@ -266,7 +282,7 @@ FReply SMainMenu::OnPreviewKeyDown(const FGeometry&,const FKeyEvent& Event)
 void SMainMenu::Tick(const FGeometry& G,double T,float D)
 {
     SCompoundWidget::Tick(G,T,D);
-    DisplayNameDraft->Synchronize(OnlineService());
+    DisplayNameEdit->Synchronize(OnlineService());
     // Account widgets update locally; only leaving private history changes the route.
     const UOpenGolfOnlineSubsystem* Online=OnlineService();
     const bool bSignedIn=Online&&Online->HasSession();
@@ -372,11 +388,11 @@ void SMainMenu::BuildDialog(TSharedRef<SVerticalBox> Body)
         AddMenuButton(Body,TEXT("Keep"),[this]{bConfirmDisplay=false;EngineSettings()->ConfirmVideoMode();Commit();},true);
         AddMenuButton(Body,TEXT("Revert"),[this]{RevertDisplay();Rebuild();});
     }
-    else if(Dialog==TEXT("Unsaved changes"))
+    else if(Dialog==ResetDialog)
     {
-        AddMenuButton(Body,TEXT("Apply"),[this]{Dialog.Empty();Apply();},true);
-        AddMenuButton(Body,TEXT("Discard and go back"),[this]{Draft=Saved;Video=SavedVideo;DisplayNameDraft->Discard(OnlineService());Dialog.Empty();Pages.Empty();if(bReturnToTraining){Resume();return;}Route=SettingsParent;Rebuild();});
-        AddMenuButton(Body,TEXT("Stay in Settings"),[this]{Dialog.Empty();Rebuild();});
+        Body->AddSlot().AutoHeight().Padding(0,0,0,16)[Text(TEXT("Everything returns to its default except the launch monitor connection."),MenuStyle::BodySize,true)];
+        AddMenuButton(Body,TEXT("Reset"),[this]{Dialog.Empty();ResetAll();},true);
+        AddMenuButton(Body,TEXT("Cancel"),[this]{Dialog.Empty();Rebuild();});
     }
     else if(Dialog==MainMenuDialog)
     {
@@ -440,18 +456,8 @@ void SMainMenu::BuildHome(TSharedRef<SVerticalBox> Body)
                 [SNew(SOpenGolfQrSignIn).Tag(TEXT("HomeSignInQr")).Online(Online).Style(Style).Size(MenuStyle::QrSize)];
     if (bStarted) Body->AddSlot().FillHeight(1);
 }
-void SMainMenu::Apply()
+void SMainMenu::SaveNow()
 {
-    if(DisplayNameDraft->bSaving)return;
-    DisplayNameDraft->Synchronize(OnlineService());
-    if(!Dirty())return;
-    SaveError.Empty();
-    DisplayNameDraft->Error=DisplayNameDraft->ValidationError(OnlineService());
-    if(!DisplayNameDraft->Error.IsEmpty()){Rebuild();return;}
-    if(DisplayNameDraft->IsDirty(OnlineService()) && OnlineService()->IsBusy())
-    {DisplayNameDraft->Error=TEXT("Account is busy. Try Apply again when it finishes.");Rebuild();return;}
-    // A profile-only Apply needs no display change or local preferences write.
-    if(Draft==Saved && Video==SavedVideo){SaveError.Empty();DisplayNameDraft->Apply(OnlineService());return;}
     auto* S=EngineSettings();if(!S)return;
     // Only a different window needs the Keep/Revert countdown; a render size inside the same window applies at once.
     const DisplayOptions::FFacts F=Facts();
@@ -463,6 +469,17 @@ void SMainMenu::Apply()
     }
     else Commit();
 }
+void SMainMenu::ResetAll()
+{
+    // The launch-monitor connection is changed live, never by Reset All.
+    GolfSettings::FPreferences Defaults;
+    Defaults.Provider=Prefs.Provider;Defaults.OpenConnectPort=Prefs.OpenConnectPort;Defaults.OpenConnectLan=Prefs.OpenConnectLan;
+    Prefs=Defaults;
+    Video.VSync=0;Video.FPS=60;Video.Scale=100;for(int32& Q:Video.Quality)Q=2;
+    if(auto* S=EngineSettings())
+    {Video.Mode=DisplayOptions::ShownMode(DisplayOptions::Borderless,BorderlessIsFullscreen);Video.Resolution=S->GetDesktopResolution();}
+    SaveNow();
+}
 void SMainMenu::RevertDisplay()
 {
     if(!bConfirmDisplay)return;
@@ -473,31 +490,46 @@ void SMainMenu::RevertDisplay()
         S->SetScreenResolution(Prev.ScreenResolution);S->SetFullscreenMode(EWindowMode::Type(Prev.EngineMode));S->ApplyResolutionSettings(false);S->ConfirmVideoMode();
     }
     Video.Resolution=SavedVideo.Resolution;Video.Mode=SavedVideo.Mode;
+    // Only the window goes back; anything changed with it, such as the rest of a Reset All, still saves.
+    Commit();
 }
 void SMainMenu::Commit()
 {
-    SaveError = GolfSettings::ValidateDataDirectories(Draft);
-    if (!SaveError.IsEmpty()) { Rebuild(); return; }
+    // A folder that cannot be written keeps the saved one; the rows read Prefs, so they show what is saved again.
+    SaveError = GolfSettings::ValidateDataDirectories(Prefs);
+    if (!SaveError.IsEmpty()) { Prefs=GolfSettings::Get(); Video=SavedVideo; return; }
     auto* S=EngineSettings();if(!S)return;
-    // In a desktop-sized mode the chosen resolution is the render size, from which the engine derives the render scale.
-    auto* R=RenderSettings();
-    if(R && DisplayOptions::DesktopSized(Video.Mode,Facts())) R->SetRenderResolution(Video.Resolution);
-    else { if(R) R->ClearRenderResolution(); S->SetResolutionScaleValueEx(Video.Scale); }
-    S->SetVSyncEnabled(Video.VSync!=0);S->SetFrameRateLimit(Video.FPS);
-    S->SetViewDistanceQuality(Video.Quality[0]);S->SetAntiAliasingQuality(Video.Quality[1]);S->SetShadowQuality(Video.Quality[2]);S->SetGlobalIlluminationQuality(Video.Quality[3]);S->SetReflectionQuality(Video.Quality[4]);S->SetPostProcessingQuality(Video.Quality[5]);S->SetTextureQuality(Video.Quality[6]);S->SetVisualEffectQuality(Video.Quality[7]);S->SetFoliageQuality(Video.Quality[8]);S->SetShadingQuality(Video.Quality[9]);
-    S->ApplyNonResolutionSettings();S->SaveSettings();
-    SavedVideo=Video=ReadVideo();
-    if (!GolfSettings::Commit(Draft,Controller.IsValid()?Controller->GetWorld():nullptr))
-    { SaveError=TEXT("Video saved; could not save player preferences. Check storage and retry."); Rebuild(); return; }
-    SaveError.Empty(); Saved=Draft=GolfSettings::Get();
-    DisplayNameDraft->Apply(OnlineService());
-    Style=MenuStyle::Make();NavStyle=MenuStyle::NavButton();
-    if(Controller.IsValid())if(auto* Hud=Cast<AUOpenGolfHUD>(Controller->GetHUD()))Hud->RefreshTheme();
-    RefreshSettings();
+    const FVideo Applied=SavedVideo;
+    if(Video!=Applied)
+    {
+        // In a desktop-sized mode the chosen resolution is the render size, from which the engine derives the render scale.
+        auto* R=RenderSettings();
+        if(R && DisplayOptions::DesktopSized(Video.Mode,Facts())) R->SetRenderResolution(Video.Resolution);
+        else { if(R) R->ClearRenderResolution(); S->SetResolutionScaleValueEx(Video.Scale); }
+        S->SetVSyncEnabled(Video.VSync!=0);S->SetFrameRateLimit(Video.FPS);
+        S->SetViewDistanceQuality(Video.Quality[0]);S->SetAntiAliasingQuality(Video.Quality[1]);S->SetShadowQuality(Video.Quality[2]);S->SetGlobalIlluminationQuality(Video.Quality[3]);S->SetReflectionQuality(Video.Quality[4]);S->SetPostProcessingQuality(Video.Quality[5]);S->SetTextureQuality(Video.Quality[6]);S->SetVisualEffectQuality(Video.Quality[7]);S->SetFoliageQuality(Video.Quality[8]);S->SetShadingQuality(Video.Quality[9]);
+        S->ApplyNonResolutionSettings();S->SaveSettings();
+        SavedVideo=Video=ReadVideo();
+    }
+    const GolfSettings::FPreferences Before=GolfSettings::Get();
+    if (!GolfSettings::Commit(Prefs,Controller.IsValid()?Controller->GetWorld():nullptr))
+    { SaveError=Video!=Applied?TEXT("Video saved; could not save the other settings. Check storage and retry."):TEXT("Could not save the setting. Check storage and retry."); Prefs=GolfSettings::Get(); return; }
+    SaveError.Empty(); Prefs=GolfSettings::Get();
+    // Text size, HUD scale, contrast, units and shot detail are drawn into the menu's style and the HUD, so those
+    // rebuild. Any other change keeps the page as it is, and keyboard or gamepad focus stays on the row just changed.
+    const bool bRestyle=Before.TextPercent!=Prefs.TextPercent || Before.HudPercent!=Prefs.HudPercent || Before.HighContrast!=Prefs.HighContrast ||
+        Before.DistanceUnits!=Prefs.DistanceUnits || Before.PuttingUnits!=Prefs.PuttingUnits || Before.SpeedUnits!=Prefs.SpeedUnits || Before.ShotData!=Prefs.ShotData;
+    if(bRestyle)
+    {
+        Style=MenuStyle::Make();NavStyle=MenuStyle::NavButton();
+        if(Controller.IsValid())if(auto* Hud=Cast<AUOpenGolfHUD>(Controller->GetHUD()))Hud->RefreshTheme();
+    }
+    // A new window mode or size changes which video rows show.
+    if(bRestyle || Applied.Mode!=SavedVideo.Mode || Applied.Resolution!=SavedVideo.Resolution)RefreshSettings();
 }
 void SMainMenu::CommitNow(TFunction<void(GolfSettings::FPreferences&)> Change,const TCHAR* Error)
 {
-    // Saves and applies only this change; other unapplied edits stay pending in Draft.
+    // Saves and applies this change with its own error message.
     GolfSettings::FPreferences Next=GolfSettings::Get();
     Change(Next);
     if(!GolfSettings::Commit(Next,Controller.IsValid()?Controller->GetWorld():nullptr))
@@ -507,8 +539,7 @@ void SMainMenu::CommitNow(TFunction<void(GolfSettings::FPreferences&)> Change,co
     else
     {
         SaveError.Empty();
-        Change(Draft);
-        Change(Saved);
+        Change(Prefs);
     }
     RefreshSettings();
 }

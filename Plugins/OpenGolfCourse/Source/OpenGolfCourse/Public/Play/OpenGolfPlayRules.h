@@ -49,14 +49,16 @@ namespace OpenGolfPlay
 
     /**
      * Turn rate while an aim key has been held HeldSeconds: nothing during a tap (the tap step covers it), then a
-     * smooth ramp from a slow to a fast turn, so a hold starts precise and still crosses the range quickly. Fine aim
-     * keeps to the slow rate.
+     * smooth ramp from a slow to a fast turn, so a hold starts precise and still crosses the range quickly. A hold kept
+     * up past 2.5 s ramps on to a 90°/s sweep, so the aim, which turns all the way round, comes about in a few seconds.
+     * Fine aim keeps to the slow rate.
      */
     OPENGOLFCOURSE_API float AimTurnDegPerSecond(float HeldSeconds, bool bFine);
 
     /**
      * Aim offset from the target line as players read it, e.g. "1.5° R". With a target distance it adds how far right
-     * or left of the target the line passes: feet in the short game, otherwise yards.
+     * or left of the target the line passes: feet in the short game, otherwise yards. An aim turned away from the
+     * target (89° or more) passes nowhere near it, so it gets no distance.
      */
     OPENGOLFCOURSE_API FString AimOffsetLabel(float OffsetDeg, float TargetDistanceM = 0.0f, bool bShortGame = false);
 } // namespace OpenGolfPlay

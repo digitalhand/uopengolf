@@ -7,6 +7,8 @@
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "OpenGolfSettings.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SEditableText.h"
@@ -121,7 +123,8 @@ bool FOpenGolfPlayerSettingsTest::RunTest(const FString&)
     Session->Permissions.Add(TEXT("ogolf:Admin")); Refresh();
     TestFalse(TEXT("Permission label requires exact match"), HasText(Menu, TEXT("admin")));
     {
-        // The avatar picker fills the profile's right half. Apply is not clicked: it would write this computer's preferences.
+        // The avatar picker fills the profile's right half. A pick saves at once, so only the automation run
+        // (-NoMainMenu), which never writes this computer's preferences file, picks one; the preferences are put back.
         auto Panel = FindTag(Menu, TEXT("PlayerAccountPanel"));
         if (!TestTrue(TEXT("The profile holds the avatar picker"), Panel.IsValid() && FindTag(Panel.ToSharedRef(), TEXT("AvatarPicker")).IsValid()))
             return false;
@@ -134,63 +137,82 @@ bool FOpenGolfPlayerSettingsTest::RunTest(const FString&)
         TestTrue(TEXT("The picker offers at least 20 avatars"), IsTagShown(Menu, TEXT("Avatar.Birdie")) && IsTagShown(Menu, TEXT("Avatar.HoleInOne")));
         TestFalse(TEXT("Without an account picture there is no Account tile"), IsTagShown(Menu, TEXT("Avatar.Account")));
         TestEqual(TEXT("Without a pick or a picture the default avatar shows"), ShownName(), FString(TEXT("Golfer")));
-        if (!Pick(TEXT("Avatar.Birdie"))) return false;
-        TestEqual(TEXT("A pick shows at once"), ShownName(), FString(TEXT("Birdie")));
-        TestTrue(TEXT("A pick is an unsaved change"), HasText(Menu, TEXT("Unsaved changes")));
-        TestEqual(TEXT("Requests are not sent for an avatar"), Pending.Num(), 0);
-        if (!ClickText(TEXT("Discard"))) return false;
-        TestEqual(TEXT("Discard restores the avatar"), ShownName(), FString(TEXT("Golfer")));
-        TestTrue(TEXT("Discard leaves nothing unsaved"), HasText(Menu, TEXT("All changes saved")));
         Session->Picture = UTexture2D::CreateTransient(4, 4);
         Refresh();
         TestTrue(TEXT("An account picture adds the Account tile"), IsTagShown(Menu, TEXT("Avatar.Account")));
         TestEqual(TEXT("Without a pick the account picture shows"), ShownName(), FString(TEXT("Account picture")));
-        if (!Pick(TEXT("Avatar.WaterHazard"))) return false;
-        TestEqual(TEXT("A pick wins over the account picture"), ShownName(), FString(TEXT("Water Hazard")));
-        if (!Pick(TEXT("Avatar.Account"))) return false;
-        TestEqual(TEXT("The account picture can be picked again"), ShownName(), FString(TEXT("Account picture")));
-        if (!ClickText(TEXT("Discard"))) return false;
+        if (GolfSettings::BypassStartupMenu())
+        {
+            const GolfSettings::FPreferences Original = GolfSettings::Get();
+            ON_SCOPE_EXIT { GolfSettings::Commit(Original, nullptr); };
+            if (!Pick(TEXT("Avatar.Birdie"))) return false;
+            TestEqual(TEXT("A pick shows at once"), ShownName(), FString(TEXT("Birdie")));
+            TestEqual(TEXT("A pick saves at once"), GolfSettings::Get().AvatarId, FString(TEXT("Birdie")));
+            TestTrue(TEXT("Nothing waits to be saved"), HasText(Menu, TEXT("All changes saved")));
+            TestEqual(TEXT("Requests are not sent for an avatar"), Pending.Num(), 0);
+            if (!Pick(TEXT("Avatar.Account"))) return false;
+            TestEqual(TEXT("The account picture can be picked again"), ShownName(), FString(TEXT("Account picture")));
+        }
+        else
+            AddInfo(TEXT("Run with -NoMainMenu (Assets/Scripts/ue.sh test) to check that an avatar pick saves at once."));
         Session->Picture = nullptr;
         Refresh();
     }
+    // The display name saves on Enter (or when the field loses focus); Escape puts the saved one back.
+    auto Enter = [&]
+    {
+        // Through SWidget, as Slate delivers it: SEditableText keeps its key handlers protected.
+        const TSharedPtr<SWidget> Editable = FindEditableText(Field().ToSharedRef());
+        Editable->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0));
+        Refresh();
+    };
+    auto Escape = [&]
+    {
+        Menu->OnPreviewKeyDown(FGeometry(), FKeyEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0));
+        Refresh();
+    };
     if (!Edit()) return false;
     TestFalse(TEXT("Pencil enables editing"), Field()->IsReadOnly());
-    TypeName(TEXT("Draft Golfer")); Refresh();
+    TypeName(TEXT("Typed Golfer")); Refresh();
     TestEqual(TEXT("Typing sends no requests"), Pending.Num(), 0);
-    TestTrue(TEXT("Name participates in Settings unsaved state"), HasText(Menu, TEXT("Unsaved changes")));
     if (!ClickText(TEXT("Launch Monitor")) || !ClickText(TEXT("Player"))) return false;
-    TestEqual(TEXT("Category navigation keeps draft"), Field()->GetText().ToString(), FString(TEXT("Draft Golfer")));
-    if (!ClickText(TEXT("Discard"))) return false;
-    TestEqual(TEXT("Discard restores saved name"), Field()->GetText().ToString(), FString(TEXT("Golfer")));
-    TestTrue(TEXT("Discard locks field"), Field()->IsReadOnly());
+    TestEqual(TEXT("A page rebuild keeps the name being typed"), Field()->GetText().ToString(), FString(TEXT("Typed Golfer")));
+    Escape();
+    TestEqual(TEXT("Escape puts the saved name back"), Field()->GetText().ToString(), FString(TEXT("Golfer")));
+    TestTrue(TEXT("Escape locks the field"), Field()->IsReadOnly());
+    TestTrue(TEXT("Escape on the name stays in Settings"), HasText(Menu, TEXT("All changes saved")));
+    TestEqual(TEXT("Escape sends nothing"), Pending.Num(), 0);
     if (!Edit()) return false;
     TypeName(TEXT("")); Refresh();
-    if (!ClickText(TEXT("Apply"))) return false;
+    Enter();
     TestEqual(TEXT("Empty name not submitted"), Pending.Num(), 0);
     TestTrue(TEXT("Empty name has an error"), HasText(Menu, TEXT("Enter a display name.")));
     TypeName(TEXT("  New Golfer  ")); Refresh();
-    if (!ClickText(TEXT("Apply")) || !TestEqual(TEXT("Apply sends one request"), Pending.Num(), 1)) return false;
-    TestEqual(TEXT("Apply patches profile"), Pending[0].Verb, FString(TEXT("PATCH")));
+    Enter();
+    if (!TestEqual(TEXT("Enter sends one request"), Pending.Num(), 1)) return false;
+    TestEqual(TEXT("Enter patches profile"), Pending[0].Verb, FString(TEXT("PATCH")));
     TestTrue(TEXT("Submitted name trimmed"), Pending[0].Body.Contains(TEXT("\"New Golfer\"")));
     TestTrue(TEXT("Saving locks field"), Field()->IsReadOnly());
+    TestTrue(TEXT("The footer says the name is saving"), HasText(Menu, TEXT("Saving display name...")));
     auto Reply = MoveTemp(Pending[0].Done); Pending.Empty(); Reply({503, TEXT("{}"), true}); Refresh();
     TestFalse(TEXT("Failed save permits editing"), Field()->IsReadOnly());
-    TestEqual(TEXT("Failed save retains draft"), Field()->GetText().ToString(), FString(TEXT("  New Golfer  ")));
-    TestTrue(TEXT("Failed save offers retry"), HasText(Menu, TEXT("Could not save the display name. Try Apply again.")));
-    if (!ClickText(TEXT("Apply")) || !TestEqual(TEXT("Retry sends one request"), Pending.Num(), 1)) return false;
+    TestEqual(TEXT("Failed save keeps the typed name"), Field()->GetText().ToString(), FString(TEXT("  New Golfer  ")));
+    TestTrue(TEXT("Failed save offers retry"), HasText(Menu, TEXT("Could not save the display name. Press Enter to try again.")));
+    Enter();
+    if (!TestEqual(TEXT("Retry sends one request"), Pending.Num(), 1)) return false;
     Reply = MoveTemp(Pending[0].Done); Pending.Empty(); Reply({200, TEXT("{\"display_name\":\"New Golfer\"}"), true}); Refresh();
     TestTrue(TEXT("Successful save locks field"), Field()->IsReadOnly());
     TestEqual(TEXT("Successful save shows accepted name"), Field()->GetText().ToString(), FString(TEXT("New Golfer")));
-    TestTrue(TEXT("Successful save clears dirty state"), HasText(Menu, TEXT("All changes saved")));
+    TestTrue(TEXT("Successful save leaves nothing to save"), HasText(Menu, TEXT("All changes saved")));
     if (!Edit()) return false;
-    TypeName(TEXT("Private Draft")); Refresh();
+    TypeName(TEXT("Unsaved Name")); Refresh();
     Session->AccountKey = TEXT("player-two"); Session->Profile = MakeShared<FJsonObject>();
     Session->Profile->SetStringField(TEXT("display_name"), TEXT("Other Golfer"));
     Refresh();
     // Tick the nested panel just as Slate does in a live window.
     if (auto Panel = FindTag(Menu, TEXT("PlayerAccountPanel"))) Panel->Tick(FGeometry(), 0, 0);
     Refresh();
-    TestFalse(TEXT("Account switch clears previous draft"), Field().IsValid() && Field()->GetText().ToString() == TEXT("Private Draft"));
+    TestFalse(TEXT("Account switch clears the name being typed"), Field().IsValid() && Field()->GetText().ToString() == TEXT("Unsaved Name"));
     Session->RefreshToken.Empty(); Refresh();
     TestFalse(TEXT("Signed-out account has no admin label"), HasText(Menu, TEXT("admin")));
     IFileManager::Get().DeleteDirectory(*Root, false, true);

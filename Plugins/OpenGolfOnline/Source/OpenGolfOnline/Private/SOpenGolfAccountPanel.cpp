@@ -78,7 +78,7 @@ namespace OpenGolfAccountPanelDetail
 } // namespace OpenGolfAccountPanelDetail
 using namespace OpenGolfAccountPanelDetail;
 
-void FOpenGolfDisplayNameDraft::Synchronize(const UOpenGolfOnlineSubsystem* Online)
+void FOpenGolfDisplayNameEdit::Synchronize(const UOpenGolfOnlineSubsystem* Online)
 {
     const FString Key = Online && Online->HasSession() ? Online->GetAccountKey() : FString();
     if (AccountKey != Key)
@@ -88,12 +88,12 @@ void FOpenGolfDisplayNameDraft::Synchronize(const UOpenGolfOnlineSubsystem* Onli
     if (!bEditing && !bSaving)
         Name = Online && !Key.IsEmpty() ? OpenGolfOnline::Text(Online->GetProfile(), TEXT("display_name")) : FString();
 }
-bool FOpenGolfDisplayNameDraft::IsDirty(const UOpenGolfOnlineSubsystem* Online) const
+bool FOpenGolfDisplayNameEdit::IsDirty(const UOpenGolfOnlineSubsystem* Online) const
 {
     return Online && Online->HasSession() && Online->GetProfile().IsValid() && AccountKey == Online->GetAccountKey()
         && bEditing && !Name.TrimStartAndEnd().Equals(OpenGolfOnline::Text(Online->GetProfile(), TEXT("display_name")), ESearchCase::CaseSensitive);
 }
-FString FOpenGolfDisplayNameDraft::ValidationError(const UOpenGolfOnlineSubsystem* Online) const
+FString FOpenGolfDisplayNameEdit::ValidationError(const UOpenGolfOnlineSubsystem* Online) const
 {
     if (!IsDirty(Online)) return {};
     if (Name.TrimStartAndEnd().IsEmpty()) return TEXT("Enter a display name.");
@@ -101,32 +101,32 @@ FString FOpenGolfDisplayNameDraft::ValidationError(const UOpenGolfOnlineSubsyste
     for (TCHAR C : Name) if (C < 32 || C == 127) return TEXT("Display name cannot contain control characters.");
     return {};
 }
-void FOpenGolfDisplayNameDraft::Discard(const UOpenGolfOnlineSubsystem* Online)
+void FOpenGolfDisplayNameEdit::Cancel(const UOpenGolfOnlineSubsystem* Online)
 {
     if (bSaving) return;
     bEditing = false; Error.Empty(); Synchronize(Online);
 }
-void FOpenGolfDisplayNameDraft::Apply(UOpenGolfOnlineSubsystem* Online)
+void FOpenGolfDisplayNameEdit::Save(UOpenGolfOnlineSubsystem* Online)
 {
     Synchronize(Online);
-    if (bSaving) return;
+    if (bSaving || !bEditing) return;
     Error = ValidationError(Online);
     if (!Error.IsEmpty()) return;
-    if (!IsDirty(Online)) { Discard(Online); return; }
-    if (Online->IsBusy()) { Error = TEXT("Account is busy. Try Apply again when it finishes."); return; }
+    if (!IsDirty(Online)) { Cancel(Online); return; }
+    if (Online->IsBusy()) { Error = TEXT("Account is busy. Press Enter to try again when it finishes."); return; }
     bSaving = true;
     const FString Key = AccountKey;
-    const TWeakPtr<FOpenGolfDisplayNameDraft> WeakDraft = AsShared();
+    const TWeakPtr<FOpenGolfDisplayNameEdit> WeakEdit = AsShared();
     const TWeakObjectPtr<UOpenGolfOnlineSubsystem> Service = Online;
-    Online->UpdateDisplayName(Name.TrimStartAndEnd(), [WeakDraft, Service, Key](bool bSaved)
+    Online->UpdateDisplayName(Name.TrimStartAndEnd(), [WeakEdit, Service, Key](bool bSaved)
     {
-        const auto Draft = WeakDraft.Pin();
-        if (!Draft) return;
-        Draft->Synchronize(Service.Get());
-        if (Draft->AccountKey != Key) return;
-        Draft->bSaving = false;
-        if (bSaved) Draft->Discard(Service.Get());
-        else Draft->Error = TEXT("Could not save the display name. Try Apply again.");
+        const auto Edit = WeakEdit.Pin();
+        if (!Edit) return;
+        Edit->Synchronize(Service.Get());
+        if (Edit->AccountKey != Key) return;
+        Edit->bSaving = false;
+        if (bSaved) Edit->Cancel(Service.Get());
+        else Edit->Error = TEXT("Could not save the display name. Press Enter to try again.");
     });
 }
 
@@ -154,8 +154,8 @@ void SOpenGolfAccountPanel::Construct(const FArguments& Args)
     Online=Args._Online;Style=Args._Style;bShowHeading=Args._ShowHeading;PageType=Args._Page;ProfileAside=Args._ProfileAside;
     ClubRowStyle = Style.Button;
     ClubRowStyle.SetNormal(FSlateNoResource());
-    DisplayNameDraft=Args._DisplayNameDraft.IsValid()?Args._DisplayNameDraft:MakeShared<FOpenGolfDisplayNameDraft>();
-    DisplayNameDraft->Synchronize(Online.Get());
+    DisplayNameEdit=Args._DisplayNameEdit.IsValid()?Args._DisplayNameEdit:MakeShared<FOpenGolfDisplayNameEdit>();
+    DisplayNameEdit->Synchronize(Online.Get());
     bWasSignedIn=Online.IsValid()&&Online->HasSession();
     // The account this panel starts with is not a change: otherwise the first Rebuild would reset bLoadedCarry and
     // request club averages a second time.
@@ -181,7 +181,7 @@ void SOpenGolfAccountPanel::LoadCarryIfReady()
 void SOpenGolfAccountPanel::Tick(const FGeometry& G,double T,float D)
 {
     SCompoundWidget::Tick(G,T,D);
-    DisplayNameDraft->Synchronize(Online.Get());
+    DisplayNameEdit->Synchronize(Online.Get());
     if(Online.IsValid()&&Online->HasSession()!=bWasSignedIn)
     {
         bWasSignedIn=Online->HasSession();bHistory=false;bLoadedCarry=false;DeleteAction=nullptr;SelectedId.Empty();
@@ -219,7 +219,7 @@ void SOpenGolfAccountPanel::Rebuild()
     auto& Service=*Online.Get();
     const bool HadFocus=PageContent->HasFocusedDescendants();
     const float Offset=Scroll.IsValid()?Scroll->GetScrollOffset():0;
-    DisplayNameDraft->Synchronize(&Service);
+    DisplayNameEdit->Synchronize(&Service);
     if(LastAccountKey!=Service.GetAccountKey()){LastAccountKey=Service.GetAccountKey();bLoadedCarry=false;DeleteAction=nullptr;SelectedId.Empty();}
     auto Page=SNew(SVerticalBox);
     const bool Ready=Service.HasSession() && Service.GetProfile().IsValid();
@@ -277,7 +277,7 @@ TSharedRef<SWidget> SOpenGolfAccountPanel::BuildHeading(UOpenGolfOnlineSubsystem
         [SNew(STextBlock).Font(Style.GetFont(Style.TitleSize)).ColorAndOpacity(Style.TextColor).Text_Lambda([this]{return GetTitle();})]
         +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
         [SNew(SOpenGolfAccountButton).Online(&Service).SignOut(true).Style(Style)
-            .OnClicked_Lambda([this]{if(Online.IsValid())Online->SignOut();DisplayNameDraft->Synchronize(Online.Get());bHistory=false;DeleteAction=nullptr;SelectedId.Empty();bRebuild=true;})];
+            .OnClicked_Lambda([this]{if(Online.IsValid())Online->SignOut();DisplayNameEdit->Synchronize(Online.Get());bHistory=false;DeleteAction=nullptr;SelectedId.Empty();bRebuild=true;})];
 }
 void SOpenGolfAccountPanel::BuildSignedOut(const TSharedRef<SVerticalBox>& Page,UOpenGolfOnlineSubsystem& Service)
 {
@@ -317,17 +317,24 @@ void SOpenGolfAccountPanel::BuildProfile(const TSharedRef<SVerticalBox>& Page,UO
         +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(NameFieldWidth)
             [SAssignNew(NameField,SEditableTextBox).Tag(TEXT("DisplayNameField"))
                 .Style(Style.TextField.IsSet()?&Style.TextField.GetValue():&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
-                .Font(Style.GetFont(Style.BodySize)).Text_Lambda([this]{return FText::FromString(DisplayNameDraft->Name);})
-                .IsReadOnly_Lambda([this]{return !DisplayNameDraft->bEditing || DisplayNameDraft->bSaving;})
-                .OnTextChanged_Lambda([this](const FText& Value){if(DisplayNameDraft->bEditing&&!DisplayNameDraft->bSaving){DisplayNameDraft->Name=Value.ToString();DisplayNameDraft->Error.Empty();}})]]
+                .Font(Style.GetFont(Style.BodySize)).Text_Lambda([this]{return FText::FromString(DisplayNameEdit->Name);})
+                .IsReadOnly_Lambda([this]{return !DisplayNameEdit->bEditing || DisplayNameEdit->bSaving;})
+                .OnTextChanged_Lambda([this](const FText& Value){if(DisplayNameEdit->bEditing&&!DisplayNameEdit->bSaving){DisplayNameEdit->Name=Value.ToString();DisplayNameEdit->Error.Empty();}})
+                // Enter or leaving the field saves the name; Escape puts the saved one back.
+                .OnTextCommitted_Lambda([this](const FText&,ETextCommit::Type Type)
+                {
+                    if(!DisplayNameEdit->bEditing||DisplayNameEdit->bSaving)return;
+                    if(Type==ETextCommit::OnCleared)DisplayNameEdit->Cancel(Online.Get());
+                    else if(Type==ETextCommit::OnEnter||Type==ETextCommit::OnUserMovedFocus)DisplayNameEdit->Save(Online.Get());
+                })]]
         +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(ButtonGap,0,0,0)
             [SNew(SOpenGolfIconButton).Style(Style).Icon(EOpenGolfAccountIcon::Edit).Tag(TEXT("EditDisplayName"))
                 .Label(FText::FromString(TEXT("Edit display name")))
-                .IsEnabled_Lambda([this,S]{return !DisplayNameDraft->bEditing&&!DisplayNameDraft->bSaving&&!S->IsBusy();})
-                .OnClicked_Lambda([this]{DisplayNameDraft->bEditing=true;DisplayNameDraft->Error.Empty();if(NameField.IsValid())FSlateApplication::Get().SetKeyboardFocus(NameField,EFocusCause::SetDirectly);})]];
+                .IsEnabled_Lambda([this,S]{return !DisplayNameEdit->bEditing&&!DisplayNameEdit->bSaving&&!S->IsBusy();})
+                .OnClicked_Lambda([this]{DisplayNameEdit->bEditing=true;DisplayNameEdit->Error.Empty();if(NameField.IsValid())FSlateApplication::Get().SetKeyboardFocus(NameField,EFocusCause::SetDirectly);})]];
     Profile->AddSlot().AutoHeight()[SNew(STextBlock).Font(Style.GetFont(Style.SmallSize)).ColorAndOpacity(Style.LabelColor).AutoWrapText(true)
-        .Text_Lambda([this]{return FText::FromString(DisplayNameDraft->Error);})
-        .Visibility_Lambda([this]{return DisplayNameDraft->Error.IsEmpty()?EVisibility::Collapsed:EVisibility::Visible;})];
+        .Text_Lambda([this]{return FText::FromString(DisplayNameEdit->Error);})
+        .Visibility_Lambda([this]{return DisplayNameEdit->Error.IsEmpty()?EVisibility::Collapsed:EVisibility::Visible;})];
 }
 void SOpenGolfAccountPanel::BuildClubs(const TSharedRef<SVerticalBox>& Page,UOpenGolfOnlineSubsystem& Service)
 {

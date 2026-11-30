@@ -8,7 +8,7 @@ import course_assets as a
 import turf_field as field
 import turf_palette as palette
 
-MATERIALS = '/OpenGolfSavanna/Materials/CutTurf/'
+MATERIALS = '/OpenGolfSavanna/CutTurf/Materials/'
 # The fairway's first cut was removed on 2026-11-23; its MI_TurfFirstCut* instances and presets stay on disk as a
 # rollback and are no longer configured.
 GROUND_FAMILIES = ('Fairway', 'Collar', 'Green')
@@ -21,16 +21,18 @@ BLADE_GRADIENT = {'BladeThatchTint': (1, 1, 1, 1), 'BladeTipTint': (1, 1, 1, 1),
                   'BladeBaseEnd': .35, 'BladeTipStart': .6}
 
 
-def _rough_blades():
-    thatch, tip = palette.rough_blade_tints()
-    return {'FadeStartCm': 800, 'FadeEndCm': 1400, 'FadeJitterCm': 200,
-            'BladeThatchTint': (*thatch, 1), 'BladeTipTint': (*tip, 1),
+def _rough_style_blades(family, fade):
+    """The rough's thatch-to-tip gradient for a family drawn in its style, with that family's fade distances."""
+    thatch, tip = palette.blade_tints(family)
+    return {**fade, 'BladeThatchTint': (*thatch, 1), 'BladeTipTint': (*tip, 1),
             'BladeTipAmount': palette.ROUGH_BLADE['TipAmount'], 'BladeBaseEnd': palette.ROUGH_BLADE['BaseEnd'],
             'BladeTipStart': palette.ROUGH_BLADE['TipStart']}
 
 
-# Per-family overrides of BLADE_FADE and BLADE_GRADIENT. The 50 mm rough reads farther than the short cuts.
-FAMILY_BLADES = {'Rough': _rough_blades()}
+# Per-family overrides of BLADE_FADE and BLADE_GRADIENT. The 50 mm rough reads farther than the short cuts; the
+# fairway takes the rough's gradient (2026-11-26) but keeps the short cuts' fade for its 15 mm blades.
+FAMILY_BLADES = {'Rough': _rough_style_blades('Rough', {'FadeStartCm': 800, 'FadeEndCm': 1400, 'FadeJitterCm': 200}),
+                 'Fairway': _rough_style_blades('Fairway', BLADE_FADE)}
 
 
 def surface_color(material):
@@ -38,8 +40,16 @@ def surface_color(material):
     return field.field_color(material)
 
 
+# Families whose blades sample the turf texture by hex tiling, like the ground under them (turf_tiling.py): none. With
+# the fairway and rough blades hex tiled too, slow-pan flicker in RangeTerrain View 9 (lower 40%, pixels changing by
+# more than 16/255) rose from 19.2% to 22.6%, all of it in the near rows where the blades are; hex tiling the ground
+# alone measured 19.6% (2026-11-26). The blades keep the single sample: the repeat lines are on the ground beyond
+# the blades, and a blade fades to the field colour only within the near band.
+BLADE_HEX_FAMILIES = ()
+
+
 def blade_color(material):
-    color = field.field_color(material)
+    color = field.field_color(material, hex_families=BLADE_HEX_FAMILIES)
     vertices = a.node(material, ue.MaterialExpressionVertexColor, 'BladeVertexColor')
     position = a.node(material, ue.MaterialExpressionWorldPosition, 'TurfWorldPosition')
     fade = a.custom(material, 'TurfBladeFade', 'float j=saturate(V.g)*J; return smoothstep(S+j,E+j,distance(P,C));',

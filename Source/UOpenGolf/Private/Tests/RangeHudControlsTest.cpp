@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "TestMaps.h"
 #include "Tests/RenderedPlay.h"
 #include "Training/DistanceLadder.h"
 #include "Training/DistancePractice.h"
@@ -16,6 +17,7 @@
 #include "UOpenGolfHUD.h"
 #include "UOpenGolfRange.h"
 #include "OpenGolfTerrain.h"
+#include "OpenFairwayBall.h"
 #include "OpenGolfSettings.h"
 #include "UI/Common/HudStyle.h"
 #include "UI/Common/HudToolTip.h"
@@ -160,6 +162,7 @@ private:
             Stage = 1;
             return Wait(2.0);
         case 1:
+            Test->TestTrue(TEXT("Free Training hides the flag label"), FlagDistanceLabel().IsEmpty());
             for (const TCHAR* Tag : HudControls)
             {
                 const TSharedPtr<SWidget> Control = RenderedPlay::WithTag(Window.ToSharedRef(), Tag);
@@ -420,6 +423,8 @@ private:
             Test->TestEqual(TEXT("Settings preserves the current mode"), Mode->GetPlayMode(), EOpenGolfPlayMode::Range);
             return ActivateWithKeyboard(TEXT("HudSettings"), 24);
         case 24:
+            // Open the handedness choice and pick the other hand: it saves the moment it is picked.
+            HandednessBefore = GolfSettings::Get().LeftHanded;
             if (!RenderedPlay::ClickLabelled(*Test, GolfSettings::Get().LeftHanded ? TEXT("Left") : TEXT("Right")))
                 return true;
             Stage = 25;
@@ -430,38 +435,91 @@ private:
             Stage = 26;
             return Wait(0.5);
         case 26:
+            Test->TestEqual(TEXT("A Settings change saves at once"), GolfSettings::Get().LeftHanded, 1 - HandednessBefore.Get(0));
             FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0));
             Stage = 27;
             return Wait(0.5);
         case 27:
-            Test->TestTrue(TEXT("Unsaved changes keep Settings open"), Player->IsMainMenuOpen());
-            if (!RenderedPlay::ClickLabelled(*Test, TEXT("Discard and go back")))
-                return true;
-            Stage = 28;
-            return Wait(0.5);
-        case 28:
-            Test->TestFalse(TEXT("Discard returns directly to training"), Player->IsMainMenuOpen());
-            Test->TestEqual(TEXT("Discard keeps the range session"), Mode->GetPlayMode(), EOpenGolfPlayMode::Range);
+        {
+            Test->TestFalse(TEXT("With nothing left to save, Escape returns directly to training"), Player->IsMainMenuOpen());
+            Test->TestEqual(TEXT("Leaving Settings keeps the range session"), Mode->GetPlayMode(), EOpenGolfPlayMode::Range);
+            // Put the player's hand back.
+            GolfSettings::FPreferences Restored = GolfSettings::Get();
+            Restored.LeftHanded = HandednessBefore.Get(Restored.LeftHanded);
+            GolfSettings::Commit(Restored, PlayWorld());
             return ClickThen(TEXT("PlaceBall"), 13);
+        }
         case 13:
-            Test->TestTrue(TEXT("B starts placing the ball"), Player->IsPlacingBall());
+            Test->TestTrue(TEXT("The toolbar starts ball placement"), Player->IsPlacingBall());
             Test->TestTrue(TEXT("Placing retitles the hole"), ShowsText(Window.ToSharedRef(), PlacingHeading));
             Test->TestFalse(TEXT("The glow hides while placing"), IsShown(Window.ToSharedRef(), TEXT("BallReadyGlow")));
             Test->TestFalse(TEXT("Stroke, To Pin and Putts hide while placing"), IsShown(Window.ToSharedRef(), TEXT("HoleTiles")));
             Test->TestTrue(TEXT("Training keeps its record toggle"), IsShown(Window.ToSharedRef(), TEXT("RecordToggle")));
-            {
-                // The pointer over the course is the HUD's ball icon while placing, not a system pointer.
-                const UGameViewportClient* Viewport = Player->GetWorld()->GetGameViewport();
-                const TSharedPtr<SWidget> Pointer = Viewport ? Viewport->GetSoftwareCursorWidget(Player->CurrentMouseCursor) : nullptr;
-                Test->TestTrue(TEXT("Placing shows the ball pointer"), Pointer.IsValid() && Pointer->GetTag() == FName(TEXT("BallPointer")));
-            }
+            CheckBallPointer(TEXT("The ball pointer is drawn over the Place Ball button"));
+            Test->TestTrue(TEXT("The toolbar hides the flag preview"), FlagDistanceLabel().IsEmpty());
             return Capture(TEXT("placing"));
         case 14:
-            Player->CancelPlacingBall();
+            FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0));
+            Stage = 140;
+            return Wait(0.5);
+        case 140:
+            Test->TestFalse(TEXT("Escape cancels placement"), Player->IsPlacingBall());
+            Test->TestTrue(TEXT("Cancel returns to free Training without a flag label"), FlagDistanceLabel().IsEmpty());
+            Test->TestEqual(TEXT("The button returns to its hand cursor"), CursorAtPointer(), EMouseCursor::Hand);
+            FSlateApplication::Get().SetCursorPos(RenderedPlay::PointOn(*Window, FVector2D(0.55, 0.12)));
+            FSlateApplication::Get().SetAllUserFocusToGameViewport();
+            FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::B, FModifierKeysState(), 0, false, 0, 0));
+            Stage = 141;
+            return Wait(0.5);
+        case 141:
+            FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(EKeys::B, FModifierKeysState(), 0, false, 0, 0));
+            Test->TestTrue(TEXT("B starts ball placement"), Player->IsPlacingBall());
+            RenderedPlay::Click(Window.ToSharedRef(), FSlateApplication::Get().GetCursorPos());
+            Stage = 142;
+            return Wait(0.5);
+        case 142:
+            Test->TestTrue(TEXT("Clicking the sky keeps placement active"), Player->IsPlacingBall());
+            Test->TestTrue(TEXT("Pointing at the sky hides the flag preview"), FlagDistanceLabel().IsEmpty());
+            BallBeforePreview = Mode->GetBall()->GetActorLocation();
+            MovePointer(FVector2D(0.55, 0.84));
+            Stage = 146;
+            return Wait(0.5);
+        case 146:
+            FirstPreview = FlagDistanceLabel();
+            Test->TestFalse(TEXT("Valid ground shows a flag preview"), FirstPreview.IsEmpty());
+            MovePointer(FVector2D(0.55, 0.72));
+            Stage = 143;
+            return Wait(0.5);
+        case 143:
+            CheckBallPointer(TEXT("The ball pointer is drawn over the ground"));
+            PlacementPreview = FlagDistanceLabel();
+            Test->TestTrue(TEXT("Moving the pointer over ground changes the distance"), !PlacementPreview.IsEmpty() && PlacementPreview != FirstPreview);
+            Test->TestEqual(TEXT("Preview leaves the ball in place"), Mode->GetBall()->GetActorLocation(), BallBeforePreview);
+            return Capture(TEXT("placing-on-ground"));
+        case 144:
+        {
+            FVector2D Mouse;
+            FHitResult Ground;
+            if (!Test->TestTrue(TEXT("The pointer is over visible ground"), Player->GetMousePosition(Mouse.X, Mouse.Y) &&
+                Player->GetHitResultAtScreenPosition(Mouse, ECC_Visibility, false, Ground)))
+                return true;
+            PlacementTarget = Ground.ImpactPoint;
+            RenderedPlay::Click(Window.ToSharedRef(), FSlateApplication::Get().GetCursorPos());
+            Stage = 145;
+            return Wait(0.5);
+        }
+        case 145:
+            Test->TestFalse(TEXT("The ground click finishes placement"), Player->IsPlacingBall());
+            Test->TestTrue(TEXT("The ball lands under the pointer centre"), Mode->IsPractice() && Mode->GetBall() &&
+                FVector::Dist2D(Mode->GetBall()->GetActorLocation(), PlacementTarget) < 2.0);
+            Test->TestEqual(TEXT("The ground returns to its usual cursor"), CursorAtPointer(), EMouseCursor::Default);
+            Test->TestEqual(TEXT("Placement keeps the distance shown in the preview"), FlagDistanceLabel(), PlacementPreview);
+            Test->TestEqual(TEXT("Training shows the placed ball distance"), FlagDistanceLabel(), GolfSettings::RoundDistance(Mode->GetDistanceToCupM()));
             Mode->SetPlayMode(EOpenGolfPlayMode::Hole, BundledCourse::Load());
             Stage = 15;
             return Wait(1.0);
         case 15:
+            Test->TestEqual(TEXT("Course shows the ball distance"), FlagDistanceLabel(), GolfSettings::RoundDistance(Mode->GetDistanceToCupM()));
             Test->TestTrue(TEXT("Course HUD names the course"), ShowsText(Window.ToSharedRef(), TEXT("Savanna Range")));
             Test->TestTrue(TEXT("Course header shows the hole"), ShowsText(Window.ToSharedRef(), TEXT("Hole 1")));
             Test->TestTrue(TEXT("Course header shows par and length on their own line"), ShowsText(Window.ToSharedRef(), TEXT("Par 4  ·  400 yd")));
@@ -514,10 +572,28 @@ private:
             return Wait(1.5);
         case 16:
             Test->TestTrue(TEXT("A placed ball makes the hole practice"), Mode->IsPractice());
+            Test->TestEqual(TEXT("A placed ball on the green uses putting units"), FlagDistanceLabel(), GolfSettings::RoundDistance(Mode->GetDistanceToCupM(), true));
             Test->TestTrue(TEXT("The practice hole is titled"), ShowsText(Window.ToSharedRef(), PlacingHeading));
             Test->TestFalse(TEXT("Stroke, To Pin and Putts hide on a practice hole"), IsShown(Window.ToSharedRef(), TEXT("HoleTiles")));
             Test->TestFalse(TEXT("No glow on a practice hole"), IsShown(Window.ToSharedRef(), TEXT("BallReadyGlow")));
             Test->TestTrue(TEXT("Training recording is available"), IsShown(Window.ToSharedRef(), TEXT("RecordToggle")));
+            {
+                FVector Ground, Normal;
+                FVector2D Screen;
+                const FVector Spot = Mode->GetCupLocation() - FVector(150, 0, 0);
+                if (!Test->TestTrue(TEXT("The nearby green is in view"), Mode->GetRange()->Terrain->GroundAt(Spot, Ground, Normal) &&
+                    Player->ProjectWorldLocationToScreen(Ground, Screen)))
+                    return true;
+                Player->SetPlacingBall(true);
+                Player->SetMouseLocation(FMath::RoundToInt(Screen.X), FMath::RoundToInt(Screen.Y));
+                Stage = 160;
+                return Wait(0.5);
+            }
+        case 160:
+            Test->TestEqual(TEXT("A green preview uses putting units before placement"), FlagDistanceLabel(), GolfSettings::RoundDistance(1.5f, true));
+            Player->CancelPlacingBall();
+            Test->TestEqual(TEXT("Cancel restores the placed ball distance"), FlagDistanceLabel(), GolfSettings::RoundDistance(Mode->GetDistanceToCupM(), true));
+            Stage = 16;
             return Capture(TEXT("practice"));
         case 17:
             Mode->SetPlayMode(EOpenGolfPlayMode::Range);
@@ -546,8 +622,8 @@ private:
             {
                 const TSharedPtr<SWidget> Control = RenderedPlay::WithTag(Window.ToSharedRef(), Tag);
                 FString HitPath;
-                Test->TestTrue(FString::Printf(TEXT("Large HUD keeps %s reachable"), Tag),
-                    Control.IsValid() && Reachable(Window.ToSharedRef(), *Control, HitPath));
+                const bool bReached = Control && Reachable(Window.ToSharedRef(), *Control, HitPath);
+                Test->TestTrue(FString::Printf(TEXT("Large HUD keeps %s reachable: %s"), Tag, *HitPath), bReached);
             }
             return ClickThen(TEXT("ClubPicker"), 30);
         case 30:
@@ -567,6 +643,43 @@ private:
     }
 
     UWorld* PlayWorld() const { return GEditor->PlayWorld; }
+
+    FString FlagDistanceLabel() const
+    {
+        const auto* Hud = CastChecked<AUOpenGolfHUD>(Player->GetHUD());
+        return Hud->GetFlagDistanceLabel(*Mode, *Player);
+    }
+
+    void MovePointer(const FVector2D& At) const
+    {
+        auto& Slate = FSlateApplication::Get();
+        const FVector2D From = Slate.GetCursorPos();
+        const FVector2D To = RenderedPlay::PointOn(*Window, At);
+        Slate.SetCursorPos(To);
+        Slate.RoutePointerMoveEvent(RenderedPlay::PathAt(Window.ToSharedRef(), To), RenderedPlay::MouseAt(To, From, false, EKeys::Invalid), false);
+    }
+
+    EMouseCursor::Type CursorAtPointer() const
+    {
+        const FVector2D At = FSlateApplication::Get().GetCursorPos();
+        const FWidgetPath Path = RenderedPlay::PathAt(Window.ToSharedRef(), At);
+        const FPointerEvent Mouse = RenderedPlay::MouseAt(At, At, false, EKeys::Invalid);
+        for (int32 Index = Path.Widgets.Num() - 1; Index >= 0; --Index)
+        {
+            const FArrangedWidget& Hit = Path.Widgets[Index];
+            const FCursorReply Reply = Hit.Widget->OnCursorQuery(Hit.Geometry, Mouse);
+            if (Reply.IsEventHandled())
+                return Reply.GetCursorType();
+        }
+        return EMouseCursor::None;
+    }
+
+    void CheckBallPointer(const TCHAR* Message) const
+    {
+        const TSharedPtr<SWidget> Ball = PlayWorld()->GetGameViewport()->GetSoftwareCursorWidget(EMouseCursor::Crosshairs);
+        Test->TestTrue(Message, CursorAtPointer() == EMouseCursor::Crosshairs && Ball && Ball->GetTag() == TEXT("BallPointer") &&
+            RenderedPlay::PointOn(*Ball).Equals(FSlateApplication::Get().GetCursorPos(), 1.0));
+    }
 
     void RestorePreferences()
     {
@@ -648,9 +761,15 @@ private:
     double WaitUntil = 0;
     FString File;
     TOptional<GolfSettings::FPreferences> SavedPreferences;
+    /** The saved hand before the Settings change in stage 24, put back once Settings has closed. */
+    TOptional<int32> HandednessBefore;
     FVector2D HeadingSize = FVector2D::ZeroVector;
     FVector2D TileSize = FVector2D::ZeroVector;
     FVector2D ClubButtonSize = FVector2D::ZeroVector;
+    FVector PlacementTarget = FVector::ZeroVector;
+    FVector BallBeforePreview = FVector::ZeroVector;
+    FString FirstPreview;
+    FString PlacementPreview;
     ELaunchMonitorClub StartClub = ELaunchMonitorClub::Driver;
     TSharedPtr<SBallReadyGlow> ReadyGlow;
 };
@@ -660,7 +779,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRangeHudControlsTest, "UOpenGolf.Visual.RangeH
 
 bool FRangeHudControlsTest::RunTest(const FString&)
 {
-    if (!FEditorFileUtils::LoadMap(TEXT("/Game/UOpenGolf/Maps/UOpenGolf"), false, true))
+    if (!FEditorFileUtils::LoadMap(TestMaps::Range, false, true))
         return false;
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<RenderedPlay::FStartInWindow>());
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FRangeHudControlsCapture>(this));

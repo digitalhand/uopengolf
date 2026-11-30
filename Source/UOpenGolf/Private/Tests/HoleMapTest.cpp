@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Tests/RenderedPlay.h"
+#include "TestMaps.h"
 #include "Tests/HoleMapContent.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Engine/GameViewportClient.h"
@@ -139,13 +140,9 @@ namespace
                     const FVector2D FromBall = Target - FVector2D(Mode->GetBall()->GetActorLocation());
                     Click();
                     Test.TestTrue(TEXT("Click aims from new lie"), Player->GetAimYaw() > PreviousYaw + 5);
-                    // The aim is limited either side of the line to the cup, which a practice lie aims along.
-                    const FVector2D ToCup = FVector2D(Mode->GetCupLocation() - Mode->GetBall()->GetActorLocation());
-                    const double CupDeg = FMath::RadiansToDegrees(FMath::Atan2(ToCup.Y, ToCup.X));
+                    // The aim turns all the way round, so the click aims exactly at the point the zoomed map shows.
                     const double ClickDeg = FMath::RadiansToDegrees(FMath::Atan2(FromBall.Y, FromBall.X));
-                    const double Limit = AUOpenGolfPlayerController::MaxAimYawDeg;
-                    Test.TestEqual(TEXT("Click aims at the point the zoomed map shows"), double(Player->GetAimYaw()),
-                        CupDeg + FMath::Clamp(FRotator::NormalizeAxis(ClickDeg - CupDeg), -Limit, Limit), 0.5);
+                    Test.TestEqual(TEXT("Click aims at the point the zoomed map shows"), FRotator::NormalizeAxis(double(Player->GetAimYaw()) - ClickDeg), 0.0, 0.5);
                     Test.TestEqual(TEXT("Click sets the target at that point"), Player->GetAimTargetDistanceCm(), FromBall.Size(), 50.0);
                 }
                 ShotOrigin = Mode->GetBall()->GetActorLocation();
@@ -243,7 +240,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHoleMapClickTest, "UOpenGolf.Minimap.RenderedC
 
 bool FHoleMapClickTest::RunTest(const FString&)
 {
-    if (!FEditorFileUtils::LoadMap(TEXT("/Game/UOpenGolf/Maps/UOpenGolf"), false, true))
+    if (!FEditorFileUtils::LoadMap(TestMaps::Range, false, true))
         return false;
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<RenderedPlay::FStartInWindow>());
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FClickHoleMap>(*this));

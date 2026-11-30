@@ -6,6 +6,10 @@ just to inspect it. All grass in this workflow is original project artwork.
 
 ## Current state — 2026-10-27
 
+Since 2026-11-26 the fairway has the rough's colours and style, rendering 20% lighter, and feathered round patches of
+both families can be painted by hand along edges. See
+[Round clumps and rough-style fairway](#round-clumps-and-rough-style-fairway--2026-11-26).
+
 The first pass was rejected as sparse and regular. The second, denser pass then showed a colour
 disc around the camera, jagged mowing edges and a square tee inside a round grass clearance
 (the shared-field and outline fixes are described below).
@@ -51,7 +55,7 @@ even height that stand nearly upright and lean over in their top third.
     (`ROUGH_BLADE`), read from `BladeHeight` red.
   - The tip changes hue, not brightness, so blades seen from above match the ground under them.
   - `RoughDetailStrength` 2.0 stretches the baked blade-to-gap contrast for the reference's dark gaps.
-- **Field.** Rough is now the turf field's lowest layer, with its own baked `T_TurfRough_Color`.
+- **Field.** Rough is now the turf field's lowest layer, with its own baked colour map (now `T_TurfRough_D`).
   - Every cut-turf material draws rough beyond the first cut; previously that was first-cut colour.
   - `M_CutTurfRough` blends the rough into the savanna ground by its `RoughWeight`, so the rough
     fades into the desert at 12–16 m.
@@ -259,6 +263,259 @@ Applied to the public map on 2026-11-23 in the owner's DebugGame editor (Linux, 
 - **Not verified:** a rendered Play run (no CoastalTerrain view shows the green) and frame timing.
 - **Pending:** owner acceptance.
 
+## Round clumps and rough-style fairway — 2026-11-26
+
+The owner paints 3D grass with Foliage Mode, whose brush is round, but the only turf meshes were square tiles, so a
+stroke left square edges and corners. The owner also found the fairway too bright a green beside the 50 mm rough.
+Owner decisions:
+
+- Round patches for the fairway (40, 20 and 10 cm nominal) and the rough (60, 30 and 15 cm), four variants each, at
+  the existing blade heights (15 mm fairway, 50 mm rough). After the first sample they became irregular, feathered
+  patches, following the owner's reference: lobed outlines whose edges break up, so overlapping patches show no edge.
+- Hand placement with Foliage Mode, using saved foliage types that every course shares.
+- The fairway takes the rough's colours and style at its own height, rendering 20% lighter than the rough. The green
+  is unchanged.
+- No backup copies of the replaced fairway assets; the generator's Git history is the way back.
+- On the training range the fairway interior keeps the seamless square tiles, stopping 15 cm inside every play edge,
+  and the owner paints the edges with the patches. The rough keeps its square tiles until the owner approves.
+- Hunter Ranch is painted by hand later.
+
+### Feathered patches
+
+- **Rules.** `CIRCLES` in `turf_rules.py` lists them, apart from the tiled `FOOTPRINTS`, whose squares must halve.
+  `circle_layout` places loose clumps and filler as on a tile, with no wrap at the edge:
+  - **Outline.** Each variant's outline is lobed. At any angle its edge lies between 0.78 and 1 of the radius
+    (`PATCH_LOBE` .22), from four random harmonics, so the variants differ.
+  - **Middle.** Tile density and even heights out to 70% of the local edge (`PATCH_FEATHER` .3). Measured density is
+    0.95–1.0 of a tile out to 0.7 of the radius, so there is no raised tuft.
+  - **Feathered edge.** Over the outer band, a blade survives where a clump-scale value noise (3 cm cells) beats its
+    depth into the band, so the edge breaks up into clusters. Where the noise is highest, a few clusters stray
+    past it, never past the radius.
+  - **Sink.** Roots sit below the pivot by `CIRCLE_SINK` (0.5 mm fairway, 3 mm rough, as the tiles sink), so
+    neither Foliage Mode nor a scatter needs a Z offset.
+  - **Squares unchanged.** The maintained fingerprints pass, and the 76 square Blender objects kept their vertex
+    hashes.
+- **Assets.** `/OpenGolfSavanna/CutTurf/Meshes/<Family>/SM_Turf<Family>_Circle<NN>cm_<01-04>`, Nanite, with the
+  family's `MI_Turf<Family>Blades`. NN is the nominal diameter; the names did not change when the patches became
+  feathered, so foliage types and anything already painted with them stay valid.
+- **First version (replaced).** A smooth radial falloff thinned the outer quarter of each clump. The owner saw the
+  dense middle of `SM_TurfFairway_Circle40cm_01` as a taller tuft (heights were even, 14.9–15.0 mm in every ring;
+  only density changed). Where clumps overlapped, their outlines showed.
+
+Variant 01 of each size:
+
+| Patch | Blades | Triangles |
+| --- | --- | --- |
+| Fairway 40 cm | 3,111 | 6,222 |
+| Fairway 20 cm | 858 | 1,716 |
+| Fairway 10 cm | 196 | 392 |
+| Rough 60 cm | 3,765 | 22,590 |
+| Rough 30 cm | 886 | 5,316 |
+| Rough 15 cm | 208 | 1,248 |
+
+A patch fills about 60% of its nominal disc at tile density (`turf_foliage.PATCH_AREA_SHARE`, checked against the
+generator).
+
+### Fairway in the rough's style
+
+- **Palette.** `PALETTE['Fairway']` is the rough's tones scaled by `FAIRWAY_LIGHTNESS`, which keeps their hue and
+  saturation: Mid `50612E`, Dry `646E35`, Lush `425429` (rough Mid `435126`; the former fairway Mid was `627240`).
+  - **Approved factor.** The owner approved authored ×1.2 as seen on the training map. It renders 1.34–1.35× the
+    rough's lightness beside it (RangeTerrain View 6 and View 9). A ×1.07 calibration toward 1.2× rendered was tried
+    and rendered the fairway 13% darker than the approved look, so ×1.2 stays.
+  - **Patches.** Patch amount (`HUE_AMOUNT` .30) and macro strength follow the rough.
+- **Blades.** The fairway shares the rough's thatch-to-tip gradient (`turf_palette.ROUGH_STYLE`, `blade_tints`, ratios
+  of the rough's mid tone). It keeps the short cuts' fade, 4–7 m.
+- **Field.** `FAMILY_DEFAULTS['Fairway']` adds the rough's `DetailStrength` 2.0 (the stretched blade-to-gap contrast)
+  and keeps the fairway's mowing stripes (`StripeContrast` .06).
+- **Bake.** The fairway bakes from the rough's base colour `4F6525`, with the rough's gradient and dark ground between
+  the blades; the field rescales it to the palette. Only `T_TurfFairway_Color.png` changed. Its linear mean went from
+  (0.062, 0.136, 0.029) to (0.053, 0.088, 0.012). The normal and roughness bakes are byte-identical.
+- **Unchanged.** The green, the fringe (first-cut tones) and the tee.
+
+### Fairway tiles and edge band on the training range
+
+- **Interior.** `DA_TurfFairwayGrass` is the tiled fairway again (seamless squares, 50 cm down to 6.25 cm). Its
+  `BoundaryClearanceM` is `BuildCutTurf.FAIRWAY_EDGE_BAND_M` (0.15 m), so the tiles stop 15 cm inside every play
+  edge: the fairway line, bunkers, the green complex and the tee.
+- **Edges.** The band is painted by hand with the feathered patches, which follow a curved edge where squares step.
+- **Why not a round carpet.** A round carpet over the whole fairway was tried first. The scatter's 100,000-point cap
+  forced 0.341 m spacing on the 10,989 m² fairway (92,875 clumps), which left about a third of the fairway between
+  clumps. The flat, high-contrast ground texture showed there, so every clump outline showed: the owner's "circular
+  patterns".
+
+### Paint round turf clumps
+
+The foliage types are `/OpenGolfSavanna/CutTurf/FoliageTypes/<Family>/FT_Turf<Family>_Circle<NN>cm_<01-04>`, one
+per mesh variant (`turf_foliage.py`, made by `ApplyTurfCircles.py`). They draw like the scripted course grass:
+
+- no collision, shadows or vertex motion
+- random yaw, aligned fully to the ground (Align Max Angle 0), up to 35° slopes, 0.9–1.1 scale, no Z offset
+- the same cull as course grass: fairway 750–1000 cm, rough 1800–2400 cm; density scaling off
+
+Foliage Mode places up to each type's density, so the densities set how full an area gets. Each size's four types
+together place twice the painted area in full-density patch area (`COVERAGE` 2.0), which closes the gaps between
+feathered edges. Instances per m² at full density:
+
+| Size | Fairway | Size | Rough |
+| --- | --- | --- | --- |
+| 40 cm | 26.5 | 60 cm | 11.8 |
+| 20 cm | 106.1 | 30 cm | 47.2 |
+| 10 cm | 424.4 | 15 cm | 188.6 |
+
+That is about 165–180k triangles per m² for fairway and 235–265k for rough, about twice the tiles, because patches
+overlap. Nanite handles it, but paint bands and patches rather than whole areas, and prefer the larger sizes. A
+15 cm band 1 km long is about 16,000 instances of the 20 cm fairway size, against 64,000 of the 10 cm size.
+
+To paint:
+
+1. Make the level that should own the grass current (on a course, its vegetation level), and open **Foliage Mode**.
+2. Drag the four foliage types of one size from `/OpenGolfSavanna/CutTurf/FoliageTypes/<Family>/` into the palette.
+   Select the four together; they paint as one mix.
+3. In the brush options:
+   - **Paint Density:** 1, because the foliage types already set the coverage.
+   - **Filters:** Static Meshes, plus Landscape where the ground is a Landscape.
+4. **Fairway edges.** On the training range, the tiles stop 15 cm inside the mowing line.
+   - Paint the band with the 20 cm fairway patches, with the brush centre about 10 cm inside the line.
+   - Use the 10 cm size only where the line curves tightly.
+   - The feathered edge may lean a few centimetres past the line, where the ground draws the mowing edge.
+5. **Rough patches.** Keep their centres at least their radius plus 8 cm from fairway, fringe, sand and tee.
+6. **Erase.** Shift-paint erases the selected types. Keep putting surfaces clear, so the ball stays visible.
+
+Limits:
+
+- `uopengolf.Grass3D` hides the scripted course grass, but not painted foliage.
+- The blades take the training range's turf field colour. A course whose ground has no field (the kit surfaces, such
+  as Hunter Ranch) needs its own blade colour before large areas are painted.
+- Painted instances live in the level's `InstancedFoliageActor`. Paint near where the camera comes close, such as
+  landing areas, green approaches, tees and edges, and let the ground cover the rest.
+
+### Install
+
+Use one editor, with the training map open and Play stopped.
+
+1. **Blender.** Back up `CutTurf.blend`; this is source safety, not a fairway asset copy. Then run:
+   1. `ExportCutTurf.build_source(source, shapes=('circle',))`, which rebuilds the 24 patches and keeps every other
+      object.
+   2. `ExportCutTurf.py --current`, which exports 100 meshes.
+   3. Only when the fairway bake changes: `BakeCutTurf.bake('Fairway')`, then in Unreal
+      `BuildCutTurf.py --textures-only --family Fairway`.
+2. **Unreal.** Run each script in turn and wait for its completion marker:
+
+   | Script | Completion marker |
+   | --- | --- |
+   | `FixTurfTransitions.py --no-backup` | `OPEN_GOLF_TURF_FIELD_COMPLETE` |
+   | `ApplyTurfCircles.py` | `OPEN_GOLF_TURF_CIRCLES_COMPLETE` |
+
+   `FixTurfTransitions.py --no-backup` applies the palette.
+
+   `ApplyTurfCircles.py`:
+   - imports the patches and refreshes the foliage types
+   - rebuilds the tiled fairway preset with its edge band
+   - re-places the course grass, then saves the map
+   - keeps only the standard map and terrain backup from `ApplyCourseGrass.py`
+   - with `--finish`, completes a bake that stopped before saving
+
+### Results — 2026-11-26
+
+Run on Linux with UE 5.8.4 (Development editor), Vulkan SM6, one offscreen editor at a time. Captures are in
+`Saved/Automation/RangeTerrainReview/`, and previews in `Saved/Automation/CutTurf/Circles/`.
+
+**First sample: round clumps, round fairway carpet, fairway as dark as the rough.**
+
+- **Placement.** Course grass was 137,098 instances, with 92,875 fairway clumps at 0.341 m.
+- **Captures.** `BeforeCircles-20261126-183337` and `AfterCircles-20261126-183808`, at 1959 × 1958.
+  - **Stationary shimmer** was within noise.
+  - **View 9 pan** (pixels above 16/255): 8.5% → 19.9%. The fairway third rose from 0.4% to 18.3%.
+  - **`DetailStrength` test:** at 1.35, in memory only (`DiagFairwayDetail135-20261126-184215`), the fairway third
+    was 13.0%.
+- **Owner review.**
+  - The dense middle of a clump looked like a taller tuft.
+  - Circular patterns showed from the tee and close up.
+  - The fairway was to become 20% lighter than the rough.
+
+**Revision: feathered patches, tiled interior with 15 cm band, lighter fairway.**
+
+- **Blender.**
+  - **Backup:** `<art root>/CutTurf/CutTurf-before-feathered-20261126-194033.blend`.
+  - **Previews:** `Patch40cm-OldNew-Low.png` (old and new 40 cm patch from a low angle),
+    `Patch-Variants-TopDown.png` (four lobed outlines per family) and `Strokes-Feathered-*.png` (one 1.2 m stroke:
+    the earlier round clumps on the left, the feathered patches at the new density on the right).
+- **Placement.** Course grass is 110,520 instances: fairway tiles 66,297 (67,517 with no band), rough 38,585 and
+  collar 5,638.
+- **Materials.** All three compile. Pixel instructions are unchanged: surface 972, blades 956, rough 1222.
+- **Tests.** `UOpenGolf.Range.Terrain` and `UOpenGolf.Visual.RangeTerrain` passed.
+- **Capture.** `AfterFeathered-20261126-194300`, at 1959 × 1535: the editor layout changed between runs (an owner
+  session in between), so comparisons with the first sample are approximate.
+  - **Stationary views** (lower 40%, changed above 3/255): tee 0.003%, edge 0.016%, close grass on 0.080% (off
+    0.016%). Canopy sparkle is 0.05–0.08%.
+  - **View 9 pan:** 19.1% above 16/255. Thirds (rough, middle, fairway): 14.4%, 24.4%, 18.6%.
+  - **Flicker cause.** With full tile coverage the fairway third stays at the level of the round carpet (18.3%), so
+    the motion flicker comes from the rough-style contrast, not from the patches. The lever is the fairway
+    `DetailStrength`.
+- **Rendered lightness, fairway against the rough beside it.**
+  - The ratio was 1.03–1.05 when both had the same tones.
+  - Authored ×1.2 rendered 1.34 (View 9) and 1.35 (View 6). The owner approved this look; see
+    [Fairway in the rough's style](#fairway-in-the-roughs-style).
+- **Pending:**
+  - owner review
+  - hand-painted edges, then a shimmer run on them
+  - frame timing, the course-pack cook check, Windows, and the DebugGame rebuild for the naming test change
+
+### Tile repeat lines and hex tiling — 2026-11-26
+
+The owner saw straight lines on the fairway from the tee: lines running toward the horizon and diagonals.
+
+- **Cause.**
+  - The ground colour sampled its 50 cm bake at `P.xy / TextureSizeCm`: one square repeated on a world-aligned grid.
+  - Looking down a fairway, each screen ray crosses the same column of that square again and again, and the eye adds
+    the columns up into lines along the grid and along its 45° diagonal.
+  - **Measured on the owner's screenshot**, mapped to ground metres from the 5 m tee box: the lines fall at 50, 25,
+    16.7 and 12.5 cm spacing, 3–10× stronger than control spacings.
+  - **Why now.** In the bake, averaging along a column leaves a 1.2% pattern (0.9–1.0% along the diagonals), and the
+    rough-style `DetailStrength` 2.0 doubles it.
+  - The 50 cm relief normal map adds lighting lines within 18 m.
+- **Fix.** `turf_tiling.py` hex tiles the fairway and rough ground textures (`HEX_TILED_FAMILIES`) and the relief
+  normal map, in `turf_field.family_color` and `surface_normal`. This is offset-only stochastic texturing (Heitz and
+  Neyret 2018, Mikkelsen 2022).
+  - **Grid.** A triangle grid one texture repeat wide, turned 22.5° off the course axes. That is the most any of its
+    three directions can clear the axes and diagonals: 7.5°.
+  - **Offsets.** Each vertex samples the texture at its own PCG2D-hashed offset.
+  - **Blend.** The three samples are blended around `TextureMean` with a variance-preserving weight, so the grain
+    keeps its contrast and no lattice of softer blend zones appears.
+  - **Derivatives.** Every sample uses `SampleGrad` with the unshifted coordinates' derivatives times
+    `View.MaterialTextureDerivativeMultiply`, so mips and the upscaler's mip bias match the single sample it
+    replaces.
+  - **Parameter names stay the same.** Each texture becomes a texture object parameter with its old name, so the
+    instances keep their overrides. The Rough keeps the shared wrap sampler.
+  - **Collar, tee and green** keep a single sample. Add a family to `HEX_TILED_FAMILIES` to cover it.
+- **Blades keep a single sample** (`turf_shading.BLADE_HEX_FAMILIES = ()`).
+  - With the blades hex tiled too, View 9 slow-pan flicker (lower 40%, above 16/255) rose from 19.2% to 22.6%, all
+    of it in the near rows where the blades are.
+  - With the ground alone hex tiled it measured 19.6%.
+- **Tests.** `test_turf_tiling.py` checks, against a numpy reference of the shader:
+  - the line patterns along both axes and both diagonals drop at least 4×, on the fairway bake and on synthetic grain
+  - grain contrast within 3% and the mean within 0.5%
+  - no step where cells meet
+  - the shader uses the same constants as the reference
+- **Results** (`BeforeHexTiling-20261126-201955` → `AfterHexGroundOnly-20261126-211041`, 1455 × 586, approved
+  colour):
+  - **Repeat peaks, tee view, 10–30 m.** Strength at each spacing against its neighbouring spacings:
+    - 50 cm: 3.6× → 1.5×
+    - 25 cm: 27× → 3.3×
+    - 16.7 cm: 25× → 1.7×
+  - **Summed 50 cm harmonics** fell about 3× at 10–30 m. Beyond 30 m they are at the noise floor.
+  - **The diagonals** were weak in the test views before and stayed there.
+  - **Colour.** Turf brightness is within 0.5% in every view. The desert and sky are unchanged.
+  - **In-engine mean check.** In a float render target, the hex sample's linear mean matched the single sample
+    within 1.4% at mip 0, mip 4 and mip 8.
+  - **Stationary shimmer** is unchanged within noise. The close view without grass moved 0.42 → 0.49/255 mean, and
+    the share of pixels changing by more than 3/255 stays below 0.02%.
+  - **View 9 pan:** 19.2% → 19.6%. Thirds (rough, middle, fairway): 14.2, 23.8, 19.5% → 14.5, 24.6, 19.6%.
+  - **Cost.** Pixel instructions: surface 972 → 1284, rough 1222 → 1534; the blades are unchanged at 956. That is six
+    more texture samples per ground pixel: three instead of one for each hex family and for the relief. Frame timing
+    is still open.
+
 ## Agent entry points
 
 This tracked workflow is the turf handoff. Machine-local agent instruction files and the
@@ -297,12 +554,14 @@ Only Unreal-required assets and texture sources at 2K belong in the repository.
 
 The live Unreal assets are in the public plugin:
 
-- `/OpenGolfSavanna/Meshes/CutTurf/<Family>/SM_Turf<Family>_<Footprint>_<Variant>`
-- `/OpenGolfSavanna/Textures/CutTurf/<Family>/T_Turf<Family>_<Role>`
-- `/OpenGolfSavanna/Materials/CutTurf/` and `/OpenGolfSavanna/Materials/M_CutTurfSurface`
-- `/OpenGolfSavanna/Terrain/CutTurf/`
+- `/OpenGolfSavanna/CutTurf/Meshes/<Family>/SM_Turf<Family>_<Footprint>_<Variant>`
+- `/OpenGolfSavanna/CutTurf/Textures/<Family>/T_Turf<Family>_<D|N|R>` (the bake's files keep their role names,
+  `T_Turf<Family>_Color.png`, `_NormalDX.png` and `_Roughness.png`; the import names the assets by
+  [Docs/ContentNaming.md](ContentNaming.md))
+- `/OpenGolfSavanna/CutTurf/Materials/`, including `M_CutTurfSurface`
+- `/OpenGolfSavanna/CutTurf/Presets/`
 
-The public range, `/Game/UOpenGolf/Maps/UOpenGolf`, is the project's only map. Confirm the
+The public range, `/Game/UOpenGolf/Maps/L_SavannaRange`, is the project's only map. Confirm the
 current map and Play state before doing anything. This work does not modify the terrain layout,
 physical surface types or ball tuning. Scripts that rebuild course grass or ground meshes delete the
 generated folders they replace once the map is saved.
@@ -325,9 +584,11 @@ All paths below are under `Plugins/OpenGolfSavanna/Scripts/`.
 | `FixTurfTransitions.py` | Import the course field, build the field materials, configure every instance |
 | `turf_field.py` / `turf_shading.py` | Shared field shader and per-family profiles / wiring and instance configuration |
 | `turf_mask.py` | Bake `T_CourseSurfaceField` (signed distances to fairway, green, fringe, sand); requires NumPy |
+| `turf_tiling.py` | Hex tiling of the fairway and rough ground textures and the relief: shader code and its numpy reference |
 | `../../OpenGolfCourse/Scripts/outline_smoothing.py` | Curves through authored corners; crossing check |
 | `blender/test_turf_rules.py` | Footprints, repeatability, coverage, triangle budget and blade width |
 | `test_turf_mask.py` | Signed distances, clamping, zero crossings, layer order and file format |
+| `test_turf_tiling.py` | Repeat lines removed on both axes and diagonals, grain contrast and mean kept, no seams |
 
 The source contains four mesh families: `Fairway`, `FirstCut`, `Collar` and `Rough`. The first
 three each have four variants (`A`–`D`) of five footprints: 50, 25, 12.5 and 6.25 cm squares, plus
@@ -443,6 +704,9 @@ In Unreal, with Play stopped, run scripts using `py "<project>/..."`:
 | `BuildCutTurf.py --textures-only` | Reimport maps only; retain meshes and tuned instances |
 | `BuildCutTurf.py` | Full initial build; restores starting material and grass preset settings |
 | `ApplyCutTurf.py` | Apply/rebuild the course layer when first installing it or changing placement/band width |
+| `BuildCutTurf.py --textures-only --family F` | Reimport one family's maps only, so unchanged textures are not resaved |
+| `FixTurfTransitions.py --no-backup` | Rebuild the turf materials in place, writing only shader statistics |
+| `ApplyTurfCircles.py` | Import the feathered patches, refresh their foliage types, and lay the tiled fairway with its 15 cm edge band ([Round clumps](#round-clumps-and-rough-style-fairway--2026-11-26)) |
 
 Use `--refresh` for the current fullness revision. Back up existing, possibly untracked Unreal
 assets before reimporting them. Do not run the whole savanna or course-kit generator for this
@@ -484,14 +748,15 @@ The material builders must use the default output (`''`) from `MaterialExpressio
 so its sample uses the Linear Color sampler. Do not confuse intermediate compile warnings while
 rebuilding a graph with its final compilation result.
 
-After any turf edit, run `UOpenGolf.Visual.CoastalTerrain` in Play with one editor and a fixed
+After any turf edit, run `UOpenGolf.Visual.RangeTerrain` in Play with one editor and a fixed
 layout. Compare grass-on and grass-off views (0/1, 4/5, 6/7); the cut turf should match its
-ground within a couple of sRGB levels. Analyze with `Assets/Scripts/grass_stability.py --profile coastal`,
+ground within a couple of sRGB levels. Analyze with `Assets/Scripts/grass_stability.py --profile terrain`,
 and compare second differences in the View 9 pan for motion flicker. Blender previews are not
 Unreal shimmer or performance evidence.
 
 Historical turf captures (2026-10-28) are `AfterTurfField-20261028-042858`, compared against `BeforeEdgeRepair-20261028-032124`,
-under `Saved/Automation/CoastalReview`. That run did not establish rendering cost because
+under `Saved/Automation/CoastalReview` (the test was then `UOpenGolf.Visual.CoastalTerrain`; it now writes to
+`Saved/Automation/RangeTerrainReview`). That run did not establish rendering cost because
 its frame probe was capped. Its `UOpenGolf.Range.RolloutSurfaces` failure came from flat-range
 assumptions that sent the fixed shot into the saved coastal bunker; it was not evidence
 for changing the physics to match that layout.

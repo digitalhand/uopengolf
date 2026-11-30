@@ -11,8 +11,8 @@ namespace GolfSettings { struct FPreferences; }
 
 /**
  * Settings › Player › PROFILE: the signed-in player's avatar. The account picture comes first when the account has
- * one, then the built-in avatars; the one shown on the course has an accent ring. A pick edits the host's draft, so it
- * shares Settings' Apply and Discard.
+ * one, then the built-in avatars; the one shown on the course has an accent ring. The host saves a pick at once, as
+ * Settings saves every change.
  */
 class SAvatarPicker : public SCompoundWidget
 {
@@ -23,7 +23,7 @@ public:
     SLATE_BEGIN_ARGS(SAvatarPicker) : _Online(nullptr) {}
     SLATE_ARGUMENT(UOpenGolfOnlineSubsystem*, Online)
     SLATE_ARGUMENT(FOpenGolfAccountStyle, Style)
-    /** The preferences being edited, read every frame so Discard and Reset All show at once. */
+    /** The preferences the page shows, read every frame so a pick or Reset All shows at once. */
     SLATE_ARGUMENT(TFunction<const GolfSettings::FPreferences&()>, Preferences)
     SLATE_EVENT(FOnPicked, OnPicked)
     SLATE_END_ARGS()

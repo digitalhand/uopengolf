@@ -14,7 +14,7 @@ public:
 
     static constexpr float Size = HudStyle::ToolbarButtonSize;
 
-    SLATE_BEGIN_ARGS(SHudIconButton) : _Icon(EIcon::Flag) {}
+    SLATE_BEGIN_ARGS(SHudIconButton) : _Icon(EIcon::Flag) { Cursor(EMouseCursor::Hand); }
     SLATE_ARGUMENT(EIcon, Icon)
     /** Draws the accent outline: the mode or tool is on. */
     SLATE_ATTRIBUTE(bool, IsActive)
@@ -30,7 +30,6 @@ public:
     virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(Size, Size); }
     virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
     virtual FReply OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event) override;
-    virtual FCursorReply OnCursorQuery(const FGeometry& Geometry, const FPointerEvent& Event) const override;
 
 private:
     EIcon Icon = EIcon::Flag;
