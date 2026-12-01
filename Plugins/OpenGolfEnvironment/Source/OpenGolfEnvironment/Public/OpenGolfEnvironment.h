@@ -27,6 +27,8 @@ USTRUCT(BlueprintType)
 struct OPENGOLFENVIRONMENT_API FOpenGolfEnvironmentSettings
 {
     GENERATED_BODY()
+    static constexpr float SunsetPresetDaylight = .8f;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment", meta = (ClampMin = "0", ClampMax = "1"))
     float Daylight = .5f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment", meta = (ClampMin = "0", ClampMax = "1"))

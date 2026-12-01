@@ -139,8 +139,8 @@ void AOpenGolfEnvironment::ResetToCourseDefaults()
 void AOpenGolfEnvironment::SelectPreset(EOpenGolfDaylightPreset Preset)
 {
     auto Settings = Current;
-    Settings.Daylight = Preset == EOpenGolfDaylightPreset::Morning ? 0 : Preset == EOpenGolfDaylightPreset::Sunset ? 1
-                                                                                                                   : .5f;
+    Settings.Daylight = Preset == EOpenGolfDaylightPreset::Morning ? 0.f
+        : Preset == EOpenGolfDaylightPreset::Sunset ? FOpenGolfEnvironmentSettings::SunsetPresetDaylight : .5f;
     ApplySettings(Settings);
 }
 void AOpenGolfEnvironment::Tick(float DeltaSeconds)

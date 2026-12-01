@@ -1,5 +1,17 @@
 # Phase status
 
+## Training turf approval and brighter Sunset · 2026-11-30
+
+The owner approved the Training turf in the editor. The saved map has a 15 mm fairway, a 1.5 m collar with
+34 mm grass, and primary rough with 66–100 mm blade tips at full height. Only the fairway has mowing passes.
+The editor check found all five baked grass presets, including the separate 20 mm green fringe. See the
+[authored and reference color swatches](TurfWorkflow.md#current-turf-palette).
+
+The **Sunset** preset uses the brighter late-day test at Daylight 0.8. The manual time control and automatic
+daylight can continue into twilight. The UE 5.8.4 Development editor build passed on Linux. The Blender,
+Savanna and Course test suites passed 73, 124 and 148 tests respectively. The content naming scan found
+zero problems.
+
 ## Rough kit: primary and deep roughs, no rough mow lines · 2026-11-30
 
 The owner reviewed the Training turf sample and asked for four changes:
@@ -46,8 +58,7 @@ keeps the first cut between the rough and the fairway, nearer the rough. Fairway
   - GPU time;
   - ball visibility in each rough;
   - Unreal `Range.Terrain` and `Content.Naming`;
-  - Windows and packaged builds;
-  - owner review.
+  - Windows and packaged builds.
 
 ## Training turf sample · 2026-11-30
 

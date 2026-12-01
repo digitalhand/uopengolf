@@ -6,10 +6,25 @@ just to inspect it. All grass in this workflow is original project artwork.
 
 ## Current turf palette
 
-The Training map shows the **Training turf sample** (2026-11-30), which gives every cut one hue; see
-[Training turf sample](#training-turf-sample--2026-11-30). Its tones are in
-[training_turf.py](../Plugins/OpenGolfSavanna/Scripts/training_turf.py) and replace the maintained palette below
-while `MPC_TurfMowing.TrainingTurf` is on.
+Training uses the following sRGB material colors with `MPC_TurfMowing.TrainingTurf` enabled. The fairway has
+two mowing-pass colors. The other cuts use one base color with texture and local color variation.
+Lighting and exposure change how these colors appear in a screenshot.
+
+| Training surface | Authored sRGB | Reference screenshot swatch |
+| --- | --- | --- |
+| Fairway, light pass | `#4A6330` | `#657817` |
+| Fairway, dark pass | `#41572A` | `#4F6317` |
+| Fairway collar (first cut) | `#334520` | `#34441C` |
+| Primary rough | `#344721` | `#202A0A` |
+| Deep rough | `#364A22` | |
+| Green fringe | `#42592B` | |
+| Green | `#4A6330` | |
+| Tee | `#4E6933` | |
+
+The rough and fairway collar share the same hue. The collar uses the rough's dry and lush patch pattern with its
+own blade and ground grain. The primary rough ground uses a 0.93 linear lightness multiplier against the deep
+rough's base. These values come from [training_turf.py](../Plugins/OpenGolfSavanna/Scripts/training_turf.py).
+Keep mowing passes on the fairway only. The tee, green, green fringe, fairway collar and rough have no passes.
 
 The maintained palette (sample off) is below. Its fairway base color is dark olive **`#50612E`**. Use these sRGB hex
 values when authoring maintained turf. Unreal blends the patch colors into the base and applies scene lighting and
@@ -49,8 +64,8 @@ The current revision fixes those and is applied to the public range:
   - Blades draw to 10 m, with tone variation fading out between 4 and 7 m. (The removed first cut drew to 14 m.)
   - There is no vertex motion.
 
-Nominal mowing heights remain 15 mm fairway and 20 mm collar; the 30 mm first-cut family is no longer
-placed. The green uses a 4 mm blade family for texture baking only. The shared 50 mm rough is described below.
+The maintained fairway is 15 mm and the green fringe is 20 mm. The green uses a 4 mm blade family for texture
+baking. Training adds a separate 34 mm fairway collar beside the fairway. The shared 50 mm rough is described below.
 
 ## Training turf sample — 2026-11-30
 
@@ -70,8 +85,8 @@ The sample changes Training only. The techniques and starting numbers were studi
   - These are albedos. The tall rough and the side-lit first-cut blades render lighter than their albedo.
   - The first cut is therefore authored a little below the rough, so that it renders between the rough and the
     fairway, closer to the rough.
-- **First cut.** A 1.5 m band of 34 mm blades (`FirstCutTraining`) follows the fairway. It stops 1 m from the
-  green fringe, like the ground's first-cut layer.
+- **First cut.** A 1.5 m band of 34 mm blades (`FirstCutTraining`) follows the fairway. Individual tips range
+  from 32 to 36 mm. It stops 1 m from the green fringe, like the ground's first-cut layer. The collar plays as rough.
 - **Rough.** Training places the [rough kit](#rough-kit--2026-11-30)'s PGA-height primary rough. The kit's deep
   rough is the sample's first rough, which the owner saved on 2026-11-30. Both are tufted rather than an even carpet:
   - about 7,000 blades per m², 3.5–7.5 mm wide;
@@ -132,10 +147,10 @@ py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --contact-sh
   `ROUGH`, then run `--placement` and `--palette`.
 - **Markers.** Each step logs `OPEN_GOLF_TRAINING_TURF_<STEP>_COMPLETE`.
 
-To judge the sample in the reference screenshot's late sun, run `--light reference`. This sets Daylight 0.8 in the
-editor only; `--light day` restores it. `--grade on|off` adds or removes an unbound post-process volume with
-saturation 1.1, contrast 1.1 and white balance 6900 K. In Play, Settings › Environment › Time of day shows the same
-light.
+To inspect the turf in the reference screenshot's late sun, run `--light reference`. This sets Daylight to 0.8 in
+the editor. `--light day` restores daylight at 0.5. In Play, **Settings → Environment → Sunset** uses the same
+0.8 setting. The optional `--grade on|off` control adds or removes a post-process volume with saturation 1.1,
+contrast 1.1 and white balance 6900 K.
 
 `--gate off` brings back the maintained palette, straight-up normals and unmowed blades over the sample's placement.
 A full rollback restores `Saved/TurfAssetBackups/20261201-042410-before-training-sample` and
@@ -160,13 +175,8 @@ results without lines and for the primary rough.
 `SampleAfterDay/Comparison.jpg` shows the reference beside the before and after views.
 `SampleAfterReferenceLight` repeats the views in the matched light.
 
-Not yet measured:
-- stationary and slow-pan shimmer in Play (`UOpenGolf.Visual.RangeTerrain`, `grass_stability.py`);
-- GPU time;
-- Windows;
-- packaged rendering;
-- how much of a resting ball the 8–15 cm rough hides;
-- owner review.
+See [Phase status](PhasesStatus.md#training-turf-approval-and-brighter-sunset--2026-11-30) for owner approval,
+stationary Play captures and the remaining checks.
 
 Shimmer and GPU time have the most risk. The sample adds:
 - per-blade normals and sheen;
@@ -260,12 +270,8 @@ Hue stays at 84–86°, against the reference's 83°.
 - the CutTurf materials and presets;
 - the Training-named rough and first-cut meshes.
 
-**Not yet measured, for either rough.**
-- Shimmer and slow pan.
-- GPU time.
-- How much of a resting ball each rough hides.
-- Windows and packaged builds.
-- Owner review.
+**Remaining checks.** Measure deep-rough shimmer in Play, GPU time for both roughs and how much of a resting
+ball each rough hides. Windows and packaged rendering still need validation.
 
 ## 50 mm rough — 2026-11-20
 

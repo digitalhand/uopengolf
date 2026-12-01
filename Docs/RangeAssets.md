@@ -19,12 +19,9 @@ Use the Unreal console (**~**) during play:
 | `uopengolf.WindDebug 1` | Shows the wind against the Beaufort scale and the flag's measured droop and flap rate |
 | `uopengolf.GreenStimp 8`–`15` | Green speed as a stimp reading in feet (default 10), from the next shot |
 
-Grass covers a 20 m radius around the tee, clipped to the 34 m fairway strip and the
-range's back edge and excluding the 5 m tee paint. Public clumps contain 16 small triangles, use no collision
-or shadows, and use draw-distance bounds of 7 and 10 m. The toggle is checked every 0.25 s.
-The fairway texture, mowing bands, and physical ground remain when grass is off.
-Cut turf, including the rough, has no world-position displacement; the grass under the trees and
-the jacarandas move in the wind (see [Wind on trees and grass](#wind-on-trees-and-grass)).
+The terrain area holds baked fairway, collar, fringe and rough grass. These meshes have no collision. The fairway
+texture, mowing bands and physical ground remain when grass is off. The first-cut and rough materials use a fixed
+blade offset to trim the cut edges. The grass under the trees and the jacarandas move in the wind.
 
 The flag is simulated cloth: gravity drops it, and the wind flies and flaps it (see the
 [kit README](../Plugins/OpenGolfCourse/Docs/Reference.md#flagstick)). Its pole is 213.36 cm above ground,
@@ -37,7 +34,7 @@ ground and re-tees with the line toward the target. It shows no spin in flight.
 
 The ground is the terrain area's generated surfaces and outer landscapes; each surface plays
 through its physical material (fairway, fringe, green, sand and rough). The flag stands on the
-green 150 yards out (`AUOpenGolfRange::GreenDistanceM`). The green has no mowing stripes; its
+green 400 yards out (`AUOpenGolfRange::HoleDistanceM`). The green has no mowing stripes; its
 mowing contrast is fixed at zero. It plays at stimp 10;
 `uopengolf.GreenStimp` changes the speed from the next shot.
 
@@ -52,9 +49,11 @@ The pole mesh contains no flag faces, and the cloth material has no vertex defor
 
 Open `L_SavannaRange` to see the turf in the level viewport with Play stopped. Training shows the
 [Training turf sample](TurfWorkflow.md#training-turf-sample--2026-11-30) (2026-11-30):
-- **One hue.** Every cut shares one hue.
+- **Palette.** Fairway passes use `#4A6330` and `#41572A`, the first cut uses `#334520`, and primary rough uses
+  `#344721`. See [the full Training palette](TurfWorkflow.md#current-turf-palette).
 - **Fairway.** 3.2 m light and dark mowing passes along the tee-to-pin line.
-- **First cut.** A 1.5 m band of 34 mm grass beside the fairway, coloured close to the rough.
+- **First cut.** A 1.5 m band of 34 mm grass beside the 15 mm fairway. Its 32–36 mm tips and rough-like color
+  give the edge a visible height step. The separate fringe around the green uses 20 mm grass.
 - **Rough.** The [rough kit](TurfWorkflow.md#rough-kit--2026-11-30)'s primary rough: PGA-height tufted rough,
   66–100 mm, rising out of the first cut, with scattered tufts at its mowing height. It has no mow lines; rough
   never does. The kit's deep rough (80–150 mm, with taller tufts) can be placed instead by setting
@@ -71,12 +70,13 @@ Sample controls, run with Play stopped:
 - `--grade on|off` adds or removes a matching colour grade.
 - `--contact-shadows on|off` sets the sun's contact shadows and saves the map.
 
-In Play, use Settings › Environment › Time of day for the late sun.
+In Play, **Settings → Environment → Sunset** uses the same brighter late sun as `--light reference`.
 
 The maintained blades use upward shading normals on both faces, matching the turf's lighting direction. This reduces
 the dark blade edges that flicker as Unreal combines successive frames. The Training sample's rough blades partly
-use their own normals and a light sheen, so blades catch the light one by one. Its shimmer measurements are pending
-(see [Phase status](PhasesStatus.md)). The blade material shares the turf's mowing bands and palette and explicitly
+use their own normals and a light sheen, so blades catch the light one by one. See the
+[Sunset shimmer measurements](PhasesStatus.md#training-turf-approval-and-brighter-sunset--2026-11-30).
+The blade material shares the turf's mowing bands and palette and explicitly
 enables instanced static mesh support.
 
 ## Validate wind and flag movement
@@ -272,4 +272,7 @@ every frame.
 
 Select **Course Environment** in the Outliner. Its profile holds the sun path and morning fog. Enable **Override Starting Settings** to save a different starting time or cloud coverage for the map. **Preview Animation in Editor** needs Realtime and does not save its elapsed time.
 
-During play, open **Settings → Environment** for Morning, Day and Sunset presets, time, cloud coverage and movement. Automatic daylight advances to sunset and holds there. Changes apply immediately for the current visit; **Reset to course defaults** restores the authored settings. Gameplay wind stays in its existing controls.
+During play, open **Settings → Environment** for Morning, Day and Sunset presets, time, cloud coverage and
+movement. Sunset uses the brighter late-day light at 0.8. The time slider and automatic daylight can reach
+twilight, where the automatic cycle holds. Changes apply immediately for the current visit. **Reset to course
+defaults** restores the authored settings. Gameplay wind has its own controls.

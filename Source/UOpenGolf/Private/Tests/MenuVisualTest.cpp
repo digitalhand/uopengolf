@@ -91,7 +91,7 @@ public:
             {
                 auto* Environment = AOpenGolfEnvironment::Find(W);
                 if (!Test->TestNotNull(TEXT("Environment controls have a target"), Environment)) return true;
-                const float Expected = FString(Step.Capture) == TEXT("environment-sunset") ? 1.f : .5f;
+                const float Expected = FString(Step.Capture) == TEXT("environment-sunset") ? .8f : .5f;
                 Test->TestEqual(TEXT("Real menu clicks apply preset and reset"), Environment->GetSettings().Daylight, Expected);
             }
             // The Training HUD names its icons in HUD-styled tooltips; the menu pages have none.

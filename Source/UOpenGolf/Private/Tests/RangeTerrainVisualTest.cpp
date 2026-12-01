@@ -137,7 +137,7 @@ public:
                 {
                     auto Settings = Environment->GetSettings();
                     Settings.CloudSpeed = 0;
-                    Settings.Daylight = View == 3 ? 0.f : (View == 4 ? 1.f : .5f);
+                    Settings.Daylight = View == 3 ? 0.f : (View == 4 ? FOpenGolfEnvironmentSettings::SunsetPresetDaylight : .5f);
                     Settings.CloudCoverage = View == 5 ? 0.f : .35f;
                     Environment->ApplySettings(Settings);
                 }
