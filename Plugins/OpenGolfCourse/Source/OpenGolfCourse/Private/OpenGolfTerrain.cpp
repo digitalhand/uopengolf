@@ -34,11 +34,16 @@ namespace
             Preset->PlacementPattern != EOpenGolfPlacementPattern::RandomSeparated &&
             Preset->PlacementPattern != EOpenGolfPlacementPattern::Tiled)
             return false;
+        if (Preset->bFillVisualFairwayCollar && (Preset->PlacementPattern != EOpenGolfPlacementPattern::Tiled ||
+            Preset->Surface != EOpenFairwaySurface::Rough || Preset->VisualFairwayCollarWidthM <= 0 || Preset->RoughEdgeTaperM > 0))
+            return false;
         if (Preset->PlacementPattern == EOpenGolfPlacementPattern::Tiled)
         {
             if (Preset->Kind != EOpenGolfVegetationKind::GroundCover || Preset->Tiles.IsEmpty() ||
                 !FMath::IsFinite(Preset->MaximumTileTiltDeg) || Preset->MaximumTileTiltDeg < 0 || Preset->MaximumTileTiltDeg > 45 ||
                 !FMath::IsFinite(Preset->TileSinkM) || Preset->TileSinkM < 0 || Preset->TileSinkM > 0.2f ||
+                !FMath::IsFinite(Preset->RoughEdgeTaperM) || Preset->RoughEdgeTaperM < 0 ||
+                !FMath::IsFinite(Preset->VisualFairwayCollarWidthM) || Preset->VisualFairwayCollarWidthM < 0 || Preset->VisualFairwayCollarWidthM > 2 ||
                 !FMath::IsFinite(Preset->BoundaryClearanceM) || Preset->BoundaryClearanceM < 0)
                 return false;
             for (int32 I = 0; I < Preset->Tiles.Num(); ++I)

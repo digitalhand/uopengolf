@@ -43,7 +43,7 @@ class PaletteTest(unittest.TestCase):
     def test_maintained_palettes_match_the_reference_calibration(self):
         # Calibrated against Play captures and the owner's reference screenshots (2026-11-20). A change here moves
         # every cut-turf surface on the range; recalibrate against captures first.
-        # The fairway took the rough's tones, rendering 20% lighter, on 2026-11-26
+        # On November 26 the fairway took the rough's tones at the approved authored lightness
         # (test_fairway_is_the_rough_style_but_lighter).
         self.assertEqual({f: PALETTE[f] for f in MAINTAINED}, {
             'Fairway': {'Mid': '50612E', 'Dry': '646E35', 'Lush': '425429'},

@@ -3,7 +3,7 @@
 ## Playing and performance
 
 The public range is the savanna course: cut turf on the fairway, green and the fringe around it,
-50 mm rough that meets the fairway directly, jacaranda trees and understory, a dimpled and marked golf ball, and a red target
+taller, varied rough that tapers at the fairway, jacaranda trees and understory, a dimpled and marked golf ball, and a red target
 flagstick on the green whose cloth flag flies in the wind. Open the project, press Play, and press
 **H** for a replay shot. The imported `.uasset` files are included; players need
 neither a network connection nor Blender to use them.
@@ -50,23 +50,34 @@ cloth and vegetation animation before Play when the viewport has Realtime enable
 flag at rest is expected. See [Validate wind and flag movement](#validate-wind-and-flag-movement).
 The pole mesh contains no flag faces, and the cloth material has no vertex deformation.
 
-Mowing bands run down the target line: nine 3.78 m bands, one centered on the line and
-the fairway edges on band boundaries, at half contrast between sRGB **#406B1F** and
-**#4D7E20**. The rough is 50 mm cut turf, a dark olive green with no bands
-(see [50 mm rough](TurfWorkflow.md#50-mm-rough--2026-11-20)). The tee uses the turf
-material with both palette colors set to #406B1F, so it keeps the turf texture. These are
-explicit base colors converted to linear RGB, rather than multipliers on the source
-texture; lighting and tone mapping still affect the final on-screen pixels. The
-procedural bands get no mip filtering: their edges widen with the on-screen pixel footprint
-and their contrast fades to the mean as a band narrows toward the horizon. Without this they
-aliased into moire that changed every frame under temporal AA. The bands are world-aligned
-and assume the range sits at the world origin with no yaw. The supplied golf photographs
-were used as visual references only and are not distributed as game assets.
+Open `L_SavannaRange` to see the turf in the level viewport with Play stopped. Training shows the
+[Training turf sample](TurfWorkflow.md#training-turf-sample--2026-11-30) (2026-11-30):
+- **One hue.** Every cut shares one hue.
+- **Fairway.** 3.2 m light and dark mowing passes along the tee-to-pin line.
+- **First cut.** A 1.5 m band of 34 mm grass beside the fairway, coloured close to the rough.
+- **Rough.** The [rough kit](TurfWorkflow.md#rough-kit--2026-11-30)'s primary rough: PGA-height tufted rough,
+  66–100 mm, rising out of the first cut, with scattered tufts at its mowing height. It has no mow lines; rough
+  never does. The kit's deep rough (80–150 mm, with taller tufts) can be placed instead by setting
+  `training_turf.ROUGH = 'Deep'`, then running `--placement` and `--palette`.
+- **Passes.** They switch as you look from the opposite end and fade when you look across the cut or when they span
+  too few pixels on screen. The tee and green have no passes, and green stripe contrast stays zero.
+- **Mowing lines.** Blades are folded where they grow outside their cut, so the lines follow the course outlines.
+- **Contact shadows.** The Training sun casts contact shadows from the grass; they draw the step at the foot of the
+  first cut and the rough.
 
-Both sides of each public blade use upward shading normals, matching the turf's
-lighting direction. This reduces the dark blade edges that flicker as Unreal
-combines successive frames. The blade material shares the turf's mowing bands and palette,
-keeps 0.9 roughness, and explicitly enables instanced static mesh support.
+Sample controls, run with Play stopped:
+- `ApplyTrainingTurf.py --gate off|on` compares the sample with the maintained palette and blade shading.
+- `--light reference|day` sets the reference screenshot's late sun in the editor only.
+- `--grade on|off` adds or removes a matching colour grade.
+- `--contact-shadows on|off` sets the sun's contact shadows and saves the map.
+
+In Play, use Settings › Environment › Time of day for the late sun.
+
+The maintained blades use upward shading normals on both faces, matching the turf's lighting direction. This reduces
+the dark blade edges that flicker as Unreal combines successive frames. The Training sample's rough blades partly
+use their own normals and a light sheen, so blades catch the light one by one. Its shimmer measurements are pending
+(see [Phase status](PhasesStatus.md)). The blade material shares the turf's mowing bands and palette and explicitly
+enables instanced static mesh support.
 
 ## Validate wind and flag movement
 

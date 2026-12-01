@@ -28,13 +28,15 @@ ROUGH_TONES = {'Mid': '435126', 'Dry': '535C2C', 'Lush': '374622'}
 # beside it in RangeTerrain View 6 and View 9; x1.07, calibrated to render 1.2x, was 13% darker than the approved look.
 FAIRWAY_LIGHTNESS = 1.2
 
+# The Training turf sample's one-hue tones live in training_turf.py; it replaces these tones on the Training map while
+# its MPC_TurfMowing.TrainingTurf switch is on.
 
 def _scaled(hex_rgb, factor):
     return ''.join(f'{min(255, round(int(hex_rgb[i:i + 2], 16) * factor)):02X}' for i in (0, 2, 4))
 
 
 PALETTE = {
-    # The rough's tones, rendering 20% lighter (2026-11-26): the former Mid 627240 read as a bright, unrealistic green.
+    # The approved dark olive fairway uses the rough's tones at the authored lightness above.
     'Fairway': {tone: _scaled(color, FAIRWAY_LIGHTNESS) for tone, color in ROUGH_TONES.items()},
     # The fairway's first cut is no longer drawn (2026-11-23): the fairway meets the rough directly. Its tones stay as
     # the green fringe's colour and as a rollback.
@@ -71,12 +73,14 @@ HUE_HLSL = 'return 0.2*A+0.4*B+0.4*Cn;'
 BRIGHT_HLSL = 'return 0.2*Macro+0.8*D;'
 # The mid tone moves towards Dry or Lush, the texture keeps its own grain around that tone, and stripes
 # fade out as their screen footprint grows, so far stripes cannot alias.
-FAMILY_COLOR_HLSL = ('float h=(smoothstep(0.15,0.85,Hue)-0.5)*2*HueAmount;'
-                     'float3 base=h<0?lerp(T,Lush,-h):lerp(T,Dry,h);'
-                     'float3 tex=C*base/max(M,0.001);'
-                     'float stripe=0.5+0.5*sin(P.y/max(Period,1.0)*3.14159265);'
-                     'float band=Contrast*(stripe-0.5)*(1-smoothstep(40.0,200.0,fwidth(P.y)*400.0/max(Period,1.0)));'
-                     'return lerp(base,tex,Detail)*(1+(Bright-0.5)*Strength+band);')
+FAMILY_PATCH_HLSL = '''float h=(smoothstep(0.15,0.85,Hue)-0.5)*2*HueAmount;
+float3 base=h<0?lerp(T,Lush,-h):lerp(T,Dry,h);
+float3 tex=C*base/max(M,0.001);'''
+FAMILY_TONE_HLSL = FAMILY_PATCH_HLSL + '''
+float stripe=0.5+0.5*sin(P.y/max(Period,1.0)*3.14159265);
+float band=Contrast*(stripe-0.5)*(1-smoothstep(40.0,200.0,fwidth(P.y)*400.0/max(Period,1.0)));'''
+FAMILY_COLOR_RETURN_HLSL = 'return lerp(base,tex,Detail)*(1+(Bright-0.5)*Strength+band);'
+FAMILY_COLOR_HLSL = FAMILY_TONE_HLSL + FAMILY_COLOR_RETURN_HLSL
 # Two octaves stretched back towards the full 0..1 range.
 GRASS_PATCH_HLSL = 'return saturate(0.5+(0.6*A+0.4*B-0.5)*1.8);'
 # Dryness varies with world position, never per instance: a tiled square of tufts is one instance.

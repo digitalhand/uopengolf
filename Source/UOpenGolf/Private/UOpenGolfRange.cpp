@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "Hole/OpenGolfCupComponent.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "OpenFairwayBall.h"
 #include "OpenGolfFlagstickComponent.h"
 #include "OpenGolfTerrain.h"
@@ -114,6 +115,7 @@ void AUOpenGolfRange::BeginPlay()
         Cup->PlaceAtFlagstick(Flagstick, Normal);
     }
     OriginalCup = Cup->GetFlagstick() ? Cup->GetCupDescriptor() : FOpenFairwayCup{GetTeeLocation(), FVector::UpVector};
+    ApplyTurfMowing();
     // Captured on the first tick, once the flag stands on the ground and the grass switch is applied.
     InvalidateHoleMap();
 }
@@ -184,9 +186,33 @@ void AUOpenGolfRange::AlignLayoutToTerrain()
 void AUOpenGolfRange::OnConstruction(const FTransform& Transform)
 {
     Super::OnConstruction(Transform);
+    ApplyTurfMowing();
     ApplyWindSettings();
     if (!LayoutActors.IsEmpty())
         RefreshPresentation();
+}
+
+void AUOpenGolfRange::PostRegisterAllComponents()
+{
+    Super::PostRegisterAllComponents();
+    if (GetWorld() && GetWorld()->WorldType == EWorldType::Editor)
+        ApplyTurfMowing();
+}
+
+void AUOpenGolfRange::ApplyTurfMowing()
+{
+    UWorld* World = GetWorld();
+    if (TurfMowing && World && IsValid(Flagstick))
+    {
+        const FVector Direction = (Flagstick->GetComponentLocation() - CourseTee.Get(GetActorLocation())).GetSafeNormal2D();
+        float CollarWidthM = 0;
+        if (IsValid(Terrain))
+            for (const UOpenGolfVegetationPreset* Preset : Terrain->CourseGrassPresets)
+                if (Preset && Preset->Surface == EOpenFairwaySurface::Rough && !Preset->bFillVisualFairwayCollar)
+                    CollarWidthM = FMath::Max(CollarWidthM, Preset->VisualFairwayCollarWidthM);
+        World->GetParameterCollectionInstance(TurfMowing)->SetVectorParameterValue(
+            TEXT("MowingDirection"), FLinearColor(Direction.X, Direction.Y, CollarWidthM, 0));
+    }
 }
 
 void AUOpenGolfRange::RefreshPresentation()

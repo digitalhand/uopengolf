@@ -1,5 +1,12 @@
 # Asset licence additions
 
+## Training mowing and rough edges — 2026-11-30
+
+Training uses directional shade in the Savanna CutTurf materials and taller, varied rough made from the project's
+maintained Blender grass. The new tiles use the existing rough material and textures and taper beside the fairway
+and tee. OpenTeeGolf and the screenshots supplied by the owner served as references. See the
+[Training turf checks](PhasesStatus.md#training-mowing-and-rough-edges--2026-11-30).
+
 ## Hunter Ranch course data — 2026-11-24
 
 The downloadable Hunter Ranch course (`Plugins/HunterRanch`, not part of the base game) is built from:

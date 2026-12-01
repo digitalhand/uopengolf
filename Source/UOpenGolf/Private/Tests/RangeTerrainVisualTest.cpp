@@ -11,6 +11,7 @@
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "Misc/AutomationTest.h"
 #include "RangeTestMap.h"
 #include "OpenGolfTerrain.h"
@@ -22,6 +23,7 @@
 #include "Tests/AutomationEditorCommon.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
+#include "UOpenGolfRange.h"
 #include "UnrealClient.h"
 
 class FCaptureRangeTerrain : public IAutomationLatentCommand
@@ -38,7 +40,7 @@ public:
         Label = FPaths::MakeValidFileName(Label);
         Label += TEXT("-") + FDateTime::UtcNow().ToString(TEXT("%Y%m%d-%H%M%S"));
         FParse::Value(FCommandLine::Get(), TEXT("RangeViewCount="), ViewCount);
-        ViewCount = FMath::Clamp(ViewCount, 1, 10);
+        ViewCount = FParse::Param(FCommandLine::Get(), TEXT("RangeMowingViews")) ? 13 : FMath::Clamp(ViewCount, 1, 10);
         bReviewClouds = FParse::Param(FCommandLine::Get(), TEXT("EnvironmentCloudReview"));
         if (bReviewClouds)
             ViewCount = 6;
@@ -60,6 +62,11 @@ public:
             return false;
         if (!Camera)
         {
+            if (FParse::Param(FCommandLine::Get(), TEXT("RangeLegacyMowing")))
+                for (TActorIterator<AUOpenGolfRange> It(World); It; ++It)
+                    if (It->TurfMowing)
+                        World->GetParameterCollectionInstance(It->TurfMowing)->SetVectorParameterValue(
+                            TEXT("MowingDirection"), FLinearColor(0, 0, 0, 0));
             if (auto* Environment = AOpenGolfEnvironment::Find(World))
             {
                 auto Settings = Environment->GetSettings();
@@ -99,8 +106,12 @@ public:
             return FinishCsvProfile();
         if (Stage == 0)
         {
-            FVector Locations[] = {{-600, 0, 220}, {-600, 0, 220}, {9000, -11000, 8500}, {12100, -1700, 650}, {5700, -4200, 380}, {5700, -4200, 380}, {1600, -1600, 100}, {1600, -1600, 100}, {13300, 3900, 500}, {1600, -1600, 100}};
-            FVector Targets[] = {{10000, 0, 150}, {10000, 0, 150}, {16000, 0, 0}, {13900, 400, 70}, {6200, -4150, 320}, {6200, -4150, 320}, {4000, -1500, 80}, {4000, -1500, 80}, {14600, 2800, 0}, {4000, -1500, 80}};
+            FVector Locations[] = {{-600, 0, 220}, {-600, 0, 220}, {9000, -11000, 8500}, {12100, -1700, 650},
+                {5700, -4200, 380}, {5700, -4200, 380}, {1600, -1600, 100}, {1600, -1600, 100}, {13300, 3900, 500},
+                {1600, -1600, 100}, {5600, -300, 600}, {10400, -300, 600}, {8000, -2700, 600}};
+            FVector Targets[] = {{10000, 0, 150}, {10000, 0, 150}, {16000, 0, 0}, {13900, 400, 70}, {6200, -4150, 320},
+                {6200, -4150, 320}, {4000, -1500, 80}, {4000, -1500, 80}, {14600, 2800, 0}, {4000, -1500, 80},
+                {8000, -300, 0}, {8000, -300, 0}, {8000, -300, 0}};
             if (View == 8)
                 for (TActorIterator<AOpenGolfTerrainArea> It(World); It; ++It)
                 {
@@ -216,6 +227,23 @@ bool FRangeTerrainVisualTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FCaptureRangeTerrain>(this));
     ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>([this]
+    {
+        if (GEditor->PlayWorld)
+            return false;
+        UWorld* World = GEditor->GetEditorWorldContext().World();
+        TActorIterator<AUOpenGolfRange> Range(World);
+        if (Range && Range->TurfMowing)
+        {
+            FLinearColor Direction;
+            auto* Collection = World->GetParameterCollectionInstance(Range->TurfMowing);
+            if (TestTrue(TEXT("Editor mowing direction is available after Play"),
+                    Collection->GetVectorParameterValue(TEXT("MowingDirection"), Direction)))
+                TestTrue(TEXT("Editor mowing remains active after Play"),
+                    FMath::IsNearlyEqual(FVector2D(Direction.R, Direction.G).SizeSquared(), 1.0, 0.001));
+        }
+        return true;
+    }));
     return true;
 }
 #endif

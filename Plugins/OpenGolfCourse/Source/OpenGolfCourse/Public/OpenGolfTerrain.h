@@ -152,6 +152,18 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Tiles", meta = (ClampMin = "0", ClampMax = "0.2", Units = "m", EditCondition = "PlacementPattern == EOpenGolfPlacementPattern::Tiled"))
     float TileSinkM = 0.02f;
 
+    /** Distance over which rough tiles rise to full height beside fairways and tees. Zero keeps full height. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Tiles", meta = (ClampMin = "0", Units = "m", EditCondition = "PlacementPattern == EOpenGolfPlacementPattern::Tiled"))
+    float RoughEdgeTaperM = 0;
+
+    /** Width of the short visual band outside the fairway. The band stops one metre from the green fringe. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Tiles", meta = (ClampMin = "0", ClampMax = "2", Units = "m"))
+    float VisualFairwayCollarWidthM = 0;
+
+    /** Place short tiles inside the fairway collar. Long rough stays outside the same band. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Tiles")
+    bool bFillVisualFairwayCollar = false;
+
     /** Boundary grass: strip footprint, X along the play edge and Y into the rough. Its inner edge sits at BoundaryClearanceM. */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Boundary", meta = (Units = "m"))
     FVector2D EdgeStripSizeM = FVector2D(1, 0.25);

@@ -1,5 +1,164 @@
 # Phase status
 
+## Rough kit: primary and deep roughs, no rough mow lines · 2026-11-30
+
+The owner reviewed the Training turf sample and asked for four changes:
+- save its rough as a deep rough;
+- remove the rough's mow lines, and never add mow lines to rough;
+- replace the rough on Training with a PGA-standard primary rough of the same quality;
+- make both roughs reusable on future courses.
+
+Details, heights, commands and rollback are in [Rough kit](TurfWorkflow.md#rough-kit--2026-11-30). The changes were
+applied to `L_SavannaRange` in the running UE 5.8.4 Development editor on Linux through Unreal MCP, and the map was
+saved.
+
+**Python and import checks.**
+- Python tests passed: 73 in Blender, 124 in Savanna and 148 in OpenGolfCourse. The content naming scan reported 0
+  problems.
+- The new tests pin the deep rough's meshes to the saved rough by fingerprint. They check that:
+  - the primary rough's measured tips are 66–100 mm;
+  - its tufts stay at mowing height;
+  - no rough mowing parameter exists.
+- The Blender `--rooted` export wrote 56 meshes. All 56 were imported, and the root checks passed for all five rooted
+  families.
+- The rough material, surface material and blade material now carry only the fairway's mowing parameters.
+
+**Placement.**
+- 170,352 instances: fairway 67,517, fringe 5,638, first cut 50,520, primary rough 38,912 and primary tufts 7,765.
+  These are the same counts as the deep rough, as expected for identical placement settings.
+- Shader pixel instructions after the stripe removal: surface 1356, rough ground 1623, blades 1073 (1386, 1653 and
+  1103 with the rough mow lines).
+
+**Captures.** Day-light editor captures are in `Saved/Automation/TrainingTurf`:
+- `RoughDeep` shows the deep rough without mow lines;
+- `RoughPrimary` and `RoughPrimaryPass1`–`3` show the primary rough and its calibration passes;
+- `DeepVsPrimary.jpg` compares the two.
+
+At the primary rough's `lightness` of 0.93, the Across view reads fairway 0.219, first cut 0.186 and rough 0.179. That
+keeps the first cut between the rough and the fairway, nearer the rough. Fairway ÷ rough is 1.22 (Across) and 1.26
+(EdgeClose); the hue is 84–86°.
+
+**Open.**
+- The Training-named copies of the deep rough are still on disk. Their retire step refused, correctly, because the
+  20:43 generated placement folder still refers to them and stays loaded until the editor restarts.
+- Not measured:
+  - shimmer and slow pan;
+  - GPU time;
+  - ball visibility in each rough;
+  - Unreal `Range.Terrain` and `Content.Naming`;
+  - Windows and packaged builds;
+  - owner review.
+
+## Training turf sample · 2026-11-30
+
+The owner asked for a Training sample of more realistic turf before committing to it, following a reference
+screenshot from OpenTeeGolf. The sample replaces the first Training attempt:
+- a one-hue palette;
+- a raised 1.5 m first cut, coloured close to the rough;
+- tall tufted rough, drawn to 60 m, with tufts to 150 m (mown in lines until the
+  [rough kit](#rough-kit-primary-and-deep-roughs-no-rough-mow-lines--2026-11-30) removed them);
+- crisp mowing lines from blades folded by where they grow;
+- contact shadows from the Training sun.
+
+Details, commands and rollback are in [Training turf sample](TurfWorkflow.md#training-turf-sample--2026-11-30). It was
+applied to `L_SavannaRange` in the running UE 5.8.4 Development editor on Linux (Vulkan SM6) through Unreal MCP, and
+the map was saved. The editor's unsaved collar preview from an earlier session was discarded first, at the owner's
+request.
+
+**Python and import checks.**
+- Python tests passed: 71 in Blender, 114 in Savanna and 148 in OpenGolfCourse. The content naming scan reported 0
+  problems.
+- The Blender export wrote 36 meshes.
+- After import, every vertex plus its stored offset landed on its blade's root in all three families, so the axis
+  and UV flips are correct.
+
+**Placement.**
+- Course grass placed 170,352 instances: fairway 67,517, fringe 5,638, first cut 50,520, rough 38,912 and tufts
+  7,765.
+- Shader pixel instructions rose: surface 1284 → 1386, rough ground 1534 → 1653, blades 956 → 1103.
+
+**Captures.** These are editor-viewport captures, 1660 × 795 at FOV 90, under the range's day light, with Play stopped.
+They are in `Saved/Automation/TrainingTurf/SampleBefore`, `SampleAfterDay` and `SampleAfterReferenceLight`;
+`SampleAfterDay/Comparison.jpg` puts them beside the reference.
+
+| | Before | Sample | Reference |
+| --- | --- | --- | --- |
+| Hue | 70–75° | 81–87° | 83° |
+| Linear R/G | 0.74–0.81 | 0.53–0.63 | 0.55 |
+| Fairway ÷ rough lightness | 0.98–1.07 | 1.30 | about 1.2 |
+
+The first cut renders at lightness 0.186, between the rough (0.171) and the fairway (0.222).
+
+**Not verified.**
+- Stationary and slow-pan shimmer in Play with `UOpenGolf.Visual.RangeTerrain` and `grass_stability.py`. The run needs
+  the rendered test with its command-line views in a single editor, so it waits for the owner's go-ahead.
+- GPU time.
+- `UOpenGolf.Range.Terrain` and `UOpenGolf.Content.Naming` in Unreal.
+- How much of a resting ball the rough hides.
+- Packaged rendering, Windows and owner review.
+
+**Highest risk.** The sample departs from the established blade stability treatment, for the Training families only:
+per-blade normals and sheen on the rough; a static vertex offset, which runs Nanite's programmable raster for the
+sample's blades; contact shadows; and longer draw distances. Lower `BladeNormalUp` and `Specular` first if the rough
+shimmers. Then reduce the contact-shadow length.
+
+## Training mowing and rough edges · 2026-11-30
+
+Training uses matching mowing direction on the ground and grass blades. The shaded passes swap when viewed from
+the opposite end and fade when viewed across the cut. `RangeSettings` sets the direction from tee to pin in the
+editor and in Play. Shaded fairway passes are 3.2 m wide and darken by up to 20%. The tee has no mowing passes
+(an earlier note described 1 m tee passes; the materials have none). The fairway base is sRGB `#50612E` and the rough
+base is `#435126`. Green `StripeContrast` is zero. See the [full turf palette](TurfWorkflow.md#current-turf-palette).
+
+Training's `RoughTraining` tiles keep the original blades' roots and add variation in length and lean. The
+existing rough material shades the taller blades. The 1.2 m taper applies beside the fairway and tee.
+
+The Blender export, 173 Python checks, content naming scan and Linux UE 5.8.4 DebugGame build passed. Training
+saved with all 16 rough tile assets and a 36 m draw distance. The before-and-after placement check matched all
+110,520 baked tiles, including 38,585 rough tiles, by position, rotation and scale.
+The saved fairway, rough blade and green material instances match their palette entries. Green stripe contrast is zero.
+
+MCP captures with Play stopped are under `Saved/Automation/TrainingTurf/AfterLive` (`Tee.png`, `FairwayEdge.png`
+and `LowRough.png`). The running Development editor used a session-only mowing direction for this capture because
+it was open before the native preview change. The earlier editor captures in `Before` used a different viewport size.
+Automatic preview after reopening and Play shimmer and GPU timings are pending.
+
+### Earlier mowing and taper measurements
+
+The grass bake shortens rough tiles nearest the fairway and tee edges toward 45% of their full height, then
+returns them to full height at 1.2 m. A before-and-after placement check matched all 110,520 turf tiles by
+mesh, position and rotation. It found 12,072 shortened rough tiles, with a minimum height of 45.7%.
+
+`UOpenGolf.Visual.RangeTerrain` passed on Linux with the UE 5.8.4 Development editor, Vulkan SM6 and an RTX 3060.
+All three runs used the same 1455 × 470 Play viewport and project TSR settings, with cloud motion stopped.
+Each stationary view used 20 frames. The stationary figures below are the share of pixels in the lower 40%
+that changed by more than 3/255 between frames, averaged over the sequence with `grass_stability.py --profile terrain`.
+
+| Measurement | Before | Mowing only | Mowing and rough taper |
+| --- | ---: | ---: | ---: |
+| Tee, grass on / off | 0.015% / 0.001% | 0.018% / 0.001% | 0.016% / 0.001% |
+| Edge, grass on / off | 0.012% / 0.000% | 0.011% / 0.001% | 0.012% / 0.001% |
+| Close grass, on / off | 0.170% / 0.011% | 0.156% / 0.011% | 0.166% / 0.011% |
+| Worst band at tee, grass on | 5.622% | 5.705% | 5.540% |
+| Worst band at edge, grass on | 5.498% | 5.712% | 5.735% |
+| Worst band close up, grass on | 4.033% | 3.820% | 3.955% |
+| Slow pan, lower 40%, change over 16/255 | 3.49% | 3.45% | 3.62% |
+| Median GPU time at tee | 8.78 ms | 8.78 ms | 8.83 ms |
+| Median GPU time close up | 10.08 ms | 10.07 ms | 10.27 ms |
+| Median GPU time on the slow pan | 10.23 ms | 10.11 ms | 10.11 ms |
+
+The along, reverse and cross-fairway captures showed the expected change in band shade. The close view showed a
+subtle taper with continuous grass cover. The pan figure includes pixel changes from the moving camera. The GPU
+figures come from one run per setup on this machine. Owner review of the look in Training is pending.
+
+Reports are under `Saved/Automation/MowingBaseline`, `DirectionalMowing` and `DirectionalMowingRoughEdge`.
+Captures are under `Saved/Automation/RangeTerrainReview` with the same labels. The Development editor build
+and 106 Savanna Python tests passed. Unreal reports under `Saved/Automation` also passed for tiled grass
+(`20261130-172104-L2RE7E`), saved terrain (`20261130-172239-yDRohS`), content naming (`20261130-172133-ZRov9n`)
+and course assets (`20261130-172351-rRaQBd`). The unattended grass bake saved before its editor exited with a
+shutdown fault. A fresh editor loaded the saved map for the final rendered test. Map and turf backups are in
+`Saved/TerrainBackups` and `Saved/TurfAssetBackups`.
+
 ## Rounded shot tracer, course tracers and pause-menu exits · 2026-11-30
 
 ### What changed
