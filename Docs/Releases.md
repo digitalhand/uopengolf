@@ -61,6 +61,18 @@ Packaging and the startup check do not measure rendered FPS.
 The optional ModelContextProtocol, AllToolsets and Terminal editor plugins are not
 required on runners. They remain enabled for editor use when installed locally.
 
+Release runners package DLSS Quality and DLAA for supported NVIDIA RTX hardware. Keep
+NVIDIA's downloads outside the checkout and set the corresponding variable in the runner's `.env`.
+
+- Windows uses `UOPENGOLF_DLSS_UNREAL_PLUGIN` with NVIDIA's UE 5.8 DLSS 4.5 plugin
+  archive version 8.9.0. For a local build, run
+  `python -B Assets/Scripts/install_windows_dlss.py <archive>` before building.
+- Linux uses `UOPENGOLF_DLSS_SDK` with the extracted NVIDIA DLSS SDK 310.9.16
+  directory containing `include`, `lib` and `LICENSE.txt`. Set this variable before
+  building locally to include the native Vulkan backend.
+- Branch builds and local builds can use TSR without these dependencies. Check both
+  packages on RTX hardware before publishing a release with DLSS.
+
 ### Public repository safety
 
 This repository is public, so anyone can open a pull request. A self-hosted runner runs

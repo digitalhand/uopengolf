@@ -2,6 +2,7 @@
 #pragma once
 #include "Widgets/SCompoundWidget.h"
 #include "OpenGolfSettings.h"
+#include "OpenGolfGameUserSettings.h"
 #include "UI/Menu/DisplayOptions.h"
 #include "UI/Common/MenuStyle.h"
 #include "Styling/SlateTypes.h"
@@ -48,6 +49,12 @@ private:
         FIntPoint Resolution;
         int32 Mode = 1, VSync = 0, FPS = 60, Scale = 100;
         int32 Quality[10] = {};
+        FOpenGolfVideoFeatures Features;
+        EOpenGolfUpscaling ActiveUpscaling = EOpenGolfUpscaling::TSR;
+        bool bHDR = false;
+        bool bSeparateHDRUI = false;
+        int32 HDRPeakNits = 0, HDRSceneNits = 203, HDRUINits = 203;
+        bool HasSameHDR(const FVideo& Other) const;
         bool operator==(const FVideo& Other) const;
         bool operator!=(const FVideo& Other) const { return !(*this == Other); }
     };
@@ -92,6 +99,7 @@ private:
     void BuildHome(TSharedRef<SVerticalBox> Body);
     void BuildEnvironment(TSharedRef<SVerticalBox> Rows);
     void BuildSettings(TSharedRef<SVerticalBox> Body);
+    void BuildVideoFeatures(TSharedRef<SVerticalBox> Rows);
     void AddChoice(TSharedRef<SVerticalBox> Rows, const FString& Label, const FString& Help,
         TArray<FString> Labels, TArray<int32> Values, TFunction<int32()> Get, TFunction<void(int32)> Set, bool Enabled = true);
     void AddPreference(TSharedRef<SVerticalBox> Rows, const TCHAR* Label, const TCHAR* Help,

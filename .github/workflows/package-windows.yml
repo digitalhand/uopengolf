@@ -74,6 +74,17 @@ jobs:
           $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
           & $python -B Assets\Scripts\project_version.py stamp $env:VERSION
           exit $LASTEXITCODE
+      - name: Install NVIDIA DLSS
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:UOPENGOLF_DLSS_UNREAL_PLUGIN) {
+              if ($env:GITHUB_REF_TYPE -eq 'tag') { throw 'Set UOPENGOLF_DLSS_UNREAL_PLUGIN to the NVIDIA UE 5.8 DLSS 8.9.0 archive.' }
+              return
+          }
+          $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
+          $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
+          & $python -B Assets\Scripts\install_windows_dlss.py $env:UOPENGOLF_DLSS_UNREAL_PLUGIN
+          exit $LASTEXITCODE
       - name: Package and start check
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File Assets\Scripts\ue.ps1 Package
@@ -83,6 +94,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $name = "UOpenGolf-$env:VERSION-Windows-x64"
           $root = (Resolve-Path -LiteralPath 'Packaged').Path
+          if ($env:UOPENGOLF_DLSS_UNREAL_PLUGIN -and
+              -not (Get-ChildItem -LiteralPath (Join-Path $root 'Windows') -Recurse -File -Filter 'nvngx_dlss.dll' | Select-Object -First 1)) {
+              throw 'The Windows package is missing the NVIDIA DLSS runtime.'
+          }
           $dist = Join-Path $root 'dist'
           Move-Item -LiteralPath (Join-Path $root 'Windows') -Destination (Join-Path $root $name)
           # The start check leaves its log and this machine's config in Saved\.

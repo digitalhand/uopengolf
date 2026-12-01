@@ -68,6 +68,19 @@ jobs:
           python3 -B Assets/Scripts/check_package_runner.py
       - name: Stamp version
         run: python3 -B Assets/Scripts/project_version.py stamp "$VERSION"
+      - name: Check NVIDIA DLSS SDK
+        run: |
+          if [[ -z "${UOPENGOLF_DLSS_SDK:-}" ]]; then
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              echo 'Set UOPENGOLF_DLSS_SDK to the NVIDIA DLSS SDK 310.9.16 directory.' >&2
+              exit 1
+            fi
+          else
+            test -f "$UOPENGOLF_DLSS_SDK/include/nvsdk_ngx_helpers_vk.h"
+            test -f "$UOPENGOLF_DLSS_SDK/lib/Linux_x86_64/libnvsdk_ngx.a"
+            test -f "$UOPENGOLF_DLSS_SDK/lib/Linux_x86_64/rel/libnvidia-ngx-dlss.so.310.9.16"
+            test -f "$UOPENGOLF_DLSS_SDK/LICENSE.txt"
+          fi
       - name: Package and start check
         # UE_ROOT comes from the runner's .env file.
         run: bash Assets/Scripts/ue.sh package
@@ -75,6 +88,9 @@ jobs:
         run: |
           name="UOpenGolf-$VERSION-Linux-x64"
           root="$PWD/Packaged"
+          if [[ -n "${UOPENGOLF_DLSS_SDK:-}" ]]; then
+            test -f "$root/Linux/UOpenGolf/Binaries/Linux/libnvidia-ngx-dlss.so"
+          fi
           mv "$root/Linux" "$root/$name"
           # The start check leaves its log and this machine's config in Saved/.
           rm -rf -- "$root/$name/UOpenGolf/Saved" "$root/$name/Engine/Saved"
