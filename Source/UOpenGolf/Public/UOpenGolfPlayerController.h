@@ -84,7 +84,7 @@ public:
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Replay")
     int32 GetSelectedReplayShot() const { return SelectedReplayIndex; }
 
-    /** Makes H hit the custom shot. Its values last until the map reloads (Main menu, or quitting). */
+    /** Makes H hit the custom shot. Its values last until the map reloads (Exit training, or quitting). */
     void SelectCustomShot() { bCustomShotSelected = true; }
     bool IsCustomShotSelected() const { return bCustomShotSelected; }
     const FOpenGolfCustomShot& GetCustomShot() const { return CustomShot; }

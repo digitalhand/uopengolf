@@ -1,5 +1,67 @@
 # Phase status
 
+## Rounded shot tracer, course tracers and pause-menu exits · 2026-11-30
+
+### What changed
+
+- **The tracer is drawn round.** Ground and obstacle contacts used to leave jagged ribbons. Causes found:
+  - The samples came from the ball as shown, once per frame. Where a bounce corner fell depended on frame timing, and
+    fast-forward spaced samples metres apart.
+  - Bounces, rollout hops, deflections and ground-recovery snaps were drawn as raw corners and spikes.
+  - The ribbon is centred on the ball and is wider than it at a distance. Seen from the side, it sank into the turf
+    at a contact and was cut along the terrain's triangles.
+
+  The fixes:
+  - **Sampling.** The physics ball now calls `OnSimulationStep` before each 120 Hz step, and the game ball samples
+    there, at least 25 cm apart. The ribbon's end follows the ball as shown.
+  - **Rounding.** `ShotTrailPath` (new, game module) smooths with 8 neighbour-averaging passes, then splits any
+    corner sharper than 10°. Only the changed end is recomputed each frame. Both settings are editable:
+    `TrailRoundingPasses` and `TrailMaxTurnDeg`.
+  - **Lift.** The ribbon's lower edge is kept no lower than the ball's.
+- **Course rounds keep no tracers.** The tracer fades as the ball slows and is gone at rest, with no orange
+  previous-shot ribbons. Training's tracers are cleared when a round starts, so they no longer follow onto the course
+  or to the next hole. Training still keeps the last two. Settings › Ball tracer now says so.
+- **Pause menu.** **Main menu** became **Exit game** in a course round and **Exit training** in Training. The
+  question reads "Exit game?" or "Exit training?" and says the main menu opens.
+
+### Verified
+
+On Linux with UE 5.8.4:
+
+- The Development **game** target builds with no warnings, also after the last edit. It compiles the runtime code; the
+  tests are editor-only, so it does not compile them.
+- The rounding was prototyped in Python before the C++ was written, with the same arithmetic. These are prototype
+  figures, not engine results:
+  - a 70° bounce sampled every 25 cm is drawn with turns of at most 8.0°, and stays above the contact;
+  - 120° and 170° deflections come out at 8–10° per point;
+  - a 100 m radius flight arc sampled every 50 cm moves by at most 5 mm;
+  - a 10 cm single-sample spike shrinks to 1.96 cm;
+  - over 600 random frames, the per-frame tail update matches a full recompute exactly.
+
+### Not yet run
+
+- **The editor build**, Development and `-DisableAdaptiveUnity`. The owner's Development editor and a multiplayer
+  `-game` client were running, and an editor build would replace that editor's modules.
+- **The tests.** They were written before the code but have not been run, so neither the RED nor the GREEN result
+  has been observed:
+  - new: `UOpenGolf.Trail.Rounding`, `UOpenGolf.Range.CourseShotTrail`, `UOpenGolf.Menu.PauseExitLabels`;
+  - extended: `UOpenGolf.Range.ShotTrail` (a fourth shot at 8x world speed, with sample gaps under 1 m and
+    no drawn turn over 10°), `UOpenGolf.Range.ObstacleContact` (drawn round through each contact) and
+    `UOpenGolf.Visual.CourseBrowser` (the round's pause menu shows Exit game);
+  - to re-run because the code they cover changed: `UOpenGolf.Range.FastForward`, `.HolePlay`, `.FlightParity`,
+    `.RecordedContactParity`, `UOpenGolf.Menu.ReturnToMainMenu` and the physics plugin suites.
+- **Rendered evidence.** No before or after `UOpenGolf.Visual.ShotTrail` capture or `trail_us` timing exists. In flight
+  at 60 fps the ribbon has about twice as many points as before. A slow camera orbit around a resting history tracer,
+  checking the lift for flicker, is also pending. No material, texture or grass asset changed, so no shimmer suite
+  applies.
+- **The 60x item** in the auto fast-forward entry below ("the tracer's coarser points at 60x"). The new sampling
+  addresses it, but it has not been seen in a real round.
+- **The owner's checks** after the DebugGame rebuild:
+  - a course hole shows no tracer once the ball stops, and none on the next hole;
+  - the pause menus read Exit game and Exit training;
+  - bounces and tree deflections look round from behind and from the side.
+- **Windows** is not built.
+
 ## Auto fast-forward, Settings › Game, saving as you change and a 360° aim · 2026-11-30
 
 ### Auto fast-forward

@@ -17,8 +17,9 @@ struct FScorecardPresentation
 };
 
 /**
- * The course round's scorecard in the menu's colours: one panel with the course, view tabs (Scorecard, Player stats
- * and, after the last hole, Round rankings) and the selected view. The panel keeps one height on every tab.
+ * The course round's scorecard in the menu's colours: one panel with the course, view tabs (Scorecard, Stats and,
+ * after the last hole, Round rankings) and the selected view. Stats is laid out like the card, a row per golfer. The
+ * panel keeps one height on every tab.
  */
 class SCourseScorecard : public SCompoundWidget
 {
@@ -48,6 +49,10 @@ public:
     static const FName TabTag;
     /** Front 9 and Back 9 on the Scorecard view, on a narrow window when the round has both. */
     static const FName NineTag;
+    /** The scroll box that holds the selected view, below the tabs. */
+    static const FName BodyTag;
+    /** The table of the Scorecard and Stats views: the names and the columns beside them. */
+    static const FName TableTag;
 
 private:
     void Rebuild();
@@ -58,6 +63,8 @@ private:
     TSharedRef<SWidget> BuildBody();
     TSharedRef<SWidget> BuildNine(int32 First, int32 Last);
     TSharedRef<SWidget> Cell(int32 Row, int32 Column, const TArray<int32>& Holes) const;
+    /** A row's name in the card's name column: a golfer's (Row from 0, accented on their turn) or a heading. */
+    TSharedRef<SWidget> NameCell(int32 Row, const FString& Name, float Height, const FLinearColor& Base) const;
     TSharedRef<SWidget> Mark(int32 Strokes, OpenGolfPlay::EScoreMark Kind) const;
     TSharedRef<SWidget> BuildStats() const;
     TSharedRef<SWidget> BuildRankings() const;

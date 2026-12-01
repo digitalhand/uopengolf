@@ -249,8 +249,14 @@ materials, with editable Blender sources (see the
 material in `Content/UOpenGolf/Effects/`. The ball subclass
 normalizes the visual mesh's actual bounds to a 42.67 mm diameter and owns a
 collision-free procedural ribbon with a translucent material. It samples the
-simulated path and fades during rollout; launch/reset clears the ribbon. CPU buffers
-are reused, topology is recreated only when sample count changes, and camera-facing
+simulated path on the physics steps (`OnSimulationStep`, at least 25 cm apart) and ends at
+the ball as shown. Contacts turn the samples sharply, so the ribbon is drawn along a rounded
+copy (`ShotTrailPath`): neighbour-averaging passes, then any corner still sharper than
+10 degrees is split until it isn't. Only the changed end of the path is recomputed each frame. The
+ribbon's lower edge is kept no lower than the ball's, so it never sinks into the turf at a
+contact. The ribbon fades during rollout; launch/reset clears it. In Training the finished
+shot stays as a history tracer; a course round keeps none. Vertex buffers
+are reused, topology is recreated only when the drawn point count changes, and camera-facing
 vertices update an existing section otherwise. Unchanged geometry, opacity and
 visibility updates are skipped. The inherited debug tracer is disabled on the game ball. Ground collision comes from the terrain's
 generated surface meshes and outer landscapes, which reach beyond the ball's 1,000 m safety envelope.
@@ -464,7 +470,7 @@ The Environment settings page uses the plugin's shared settings API. Changes aff
 
 ### Reusing the course scorecard
 
-The game mode owns one `OpenGolfPlay::FCourseCard` for a course round. Seat indices identify golfers for the lifetime of that round. For each selected hole, call `StartHole` with its course number, par and tee location. Count the stroke with the active seat’s `FOpenGolfHoleRound`, then call `RecordLie` with launch and rest positions in Unreal centimetres. Apply any penalty or gimmie before asking `NextPlayer` for the next seat. An empty next seat (`INDEX_NONE`) ends the group hole. A future format can choose a different turn order and still use `Figures`, `ScoreMark` (a hole's circle or square) and the `SCourseScorecard` widget. Pass the widget a card, the selected hole numbers and pars, the current hole, and the final-round flag.
+The game mode owns one `OpenGolfPlay::FCourseCard` for a course round. Seat indices identify golfers for the lifetime of that round. For each selected hole, call `StartHole` with its course number, par and tee location. Count the stroke with the active seat’s `FOpenGolfHoleRound`, then call `RecordLie` with launch and rest positions in Unreal centimetres. Apply any penalty or gimmie before asking `NextPlayer` for the next seat: after the tee shots it names the farthest ball off the green, and once every unfinished ball is on the green, the farthest putt. An empty next seat (`INDEX_NONE`) ends the group hole. A future format can choose a different turn order and still use `Figures`, `ScoreMark` (a hole's circle or square) and the `SCourseScorecard` widget. Pass the widget a card, the selected hole numbers and pars, the current hole, and the final-round flag.
 
 The group itself is `FOpenGolfRoundSetup::Players`, one `FOpenGolfRoundPlayer` per seat: the name, a QR-joined account's profile id and https picture, and `bAccount` for the seat of the account signed in on this computer. The URL options carry only the round's choices, so the Club House hands the group to `UGolfCourseSubsystem::TravelRoster` before level travel. The card's seats follow the group's, so `FCourseCard::Active` is also an index into `Players`; `AUOpenGolfGameMode::GetActiveGolfer` returns that golfer for the HUD's `SPlayerBadge`. A round started without a group (the Course Designer, the command line, tests) gets one golfer: the signed-in account, or a guest.
 

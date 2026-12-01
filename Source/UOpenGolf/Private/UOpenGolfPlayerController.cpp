@@ -47,7 +47,7 @@
 
 namespace
 {
-    /** Level URL option: the map was reloaded by "Main menu", so open the main menu. */
+    /** Level URL option: the map was reloaded by Exit game or Exit training, so open the main menu. */
     const TCHAR* ReturnToMainMenuOption = TEXT("MainMenu");
 
     UTrainingWindSubsystem* GetTrainingWind(const APlayerController& Controller)

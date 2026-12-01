@@ -9,6 +9,8 @@
 #include "Misc/AutomationTest.h"
 #include "RangeTestMap.h"
 #include "OpenFairwayBall.h"
+#include "ShotTrailPath.h"
+#include "UOpenGolfBall.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfRange.h"
@@ -70,6 +72,17 @@ public:
             Along, Result.CarryM, OpenCarryM, bGround ? Rest.Z - Below.ImpactPoint.Z : -1.0, *StaticEnum<EOpenFairwaySurface>()->GetNameStringByValue(static_cast<int64>(Result.Surface))));
         Test->TestTrue(TEXT("The shot ends at rest, not by a safety stop"), Result.TerminationReason == EOpenFairwayShotTermination::Rest);
         Test->TestTrue(TEXT("The ball rests on the ground"), bGround && FMath::Abs(Rest.Z - Below.ImpactPoint.Z - OpenFairway::GolfPhysics::Radius * 100) < 2.0);
+        if (const auto* Presented = Cast<AUOpenGolfBall>(Ball))
+        {
+            // The finished shot's tracer: its samples turn sharply at the contacts, the drawn path never does.
+            const TConstArrayView<FVector> Drawn = Presented->GetHistoryTrailPath(0);
+            const float SampleTurnDeg = ShotTrailPath::MaxTurnDeg(Presented->GetHistoryTrailSamples(0));
+            const float DrawnTurnDeg = ShotTrailPath::MaxTurnDeg(Drawn);
+            Test->AddInfo(FString::Printf(TEXT("%s tracer: sharpest sample turn %.1f deg, drawn %.2f deg over %d points."), Names[Case],
+                SampleTurnDeg, DrawnTurnDeg, Drawn.Num()));
+            Test->TestTrue(TEXT("The shot leaves a tracer"), Drawn.Num() > 2);
+            Test->TestTrue(TEXT("The tracer is drawn round through the contacts"), DrawnTurnDeg <= Presented->TrailMaxTurnDeg + 0.01f);
+        }
         if (Case == 0)
         {
             Test->TestTrue(TEXT("A line drive into a trunk stops short of it"), Along < ObstacleDistanceM - 1.0);

@@ -224,6 +224,9 @@ namespace
                     Finish(*Mode);
                 break;
             case EStep::ResumeRound:
+                // A round's pause menu leaves with Exit game; Training's reads Exit training (UOpenGolf.Menu.PauseExitLabels).
+                Test.TestTrue(TEXT("The course pause menu offers Exit game"), RenderedPlay::FindButton(Root, TEXT("Exit game")).IsValid());
+                Test.TestFalse(TEXT("The course pause menu has no Exit training"), RenderedPlay::FindButton(Root, TEXT("Exit training")).IsValid());
                 if (!Click(TEXT("Resume round")))
                     return true;
                 break;

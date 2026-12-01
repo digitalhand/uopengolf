@@ -210,13 +210,13 @@ Course details sit beside the settings on wide windows and follow them in the sa
 
 The bottom bar stays visible while you scroll. It shows the selected holes, par and distance. **Reset** restores the starting choices and keeps the wind. **Start round** begins play.
 
-- Everyone tees off in roster order. The farthest unfinished ball plays next. While anyone is off the green, the first golfer on the green can finish. Once everyone is on the green, the farthest ball plays first.
+- Everyone tees off in roster order. After that, a golfer off the green plays before anyone on it, farthest first, so a golfer short of the green keeps hitting until they reach it. Once every unfinished ball is on the green, the farthest putts first. The fringe counts as off the green.
 - Wait for the previous ball to stop before swinging. In a group, the game rejects a swing while the ball is moving, so it never counts for anyone; swing again once it stops. Playing alone, a swing while the ball moves interrupts that shot and counts as your next shot from where the ball was.
 - When a golfer still has strokes to play, their result stays on screen for 2 seconds. In a group, a swing during this pause starts the next turn immediately, from that golfer’s tee or last lie. After a penalty, the ball returns to the spot where the shot was hit.
 - When a golfer holes out or receives a gimmie, wait for the 5-second result banner to finish. The game rejects swings during the banner. Play then passes to the next unfinished golfer. Once everyone finishes, the next selected hole starts or the final scorecard opens.
-- **Ctrl+T** opens the scorecard during play. Its tabs are **Scorecard**, **Player stats** and, after the last hole, **Round rankings**; the panel keeps one height on every tab.
+- **Ctrl+T** opens the scorecard during play. Its tabs are **Scorecard**, **Stats** and, after the last hole, **Round rankings**; the panel keeps one height on every tab.
   - **Scorecard** marks each hole's strokes the usual way: a circle for a birdie, two circles for an eagle or better, a square for a bogey and two squares for a double bogey or worse. **OUT**, **IN** and **Total** give the strokes and the score to par for the front nine, the back nine and the round. On a narrow window one nine's holes show at a time (**Front 9**, **Back 9**), and OUT, IN and Total stay in view.
-  - **Player stats** is a table with a row for each figure (score, longest and average drive, fairways hit, longest made putt, putts) and a column for each golfer. It gives the figures only, not the hole each came from.
+  - **Stats** is laid out like the scorecard: a row for each golfer and a column for each figure (longest and average drive, fairways hit, longest made putt, putts). Average drive adds the number of drives and fairways hit adds the percentage, on a second line. The score is the scorecard's **Total**. It gives the figures only, not the hole each came from.
   - **Round rankings** compares total strokes, longest and average legal first drives on par 4s and 5s, fairways hit, longest made putt, and fewest putts, also without hole numbers. Gimmies count toward putt totals.
 - Rounds are played in daylight.
 - Holes play in order of their numbers. With nothing ticked, **Start round** waits and the page says why. The
@@ -389,7 +389,9 @@ Play sessions or application restarts**; failed recordings still in memory are l
 The home page, and the pause menu that **Escape** opens during Training, share a top bar:
 **UOPEN GOLF**, an account icon and a settings cog. The cog opens **Settings** from either the
 menu or the training HUD. While signed out the account icon signs in (it opens Settings › Player);
-while signed in it is the logout icon. The launch monitor's connection status is in
+while signed in it is the logout icon. The pause menu's **Exit training** (**Exit game** in a course
+round) asks first, then ends the session and opens the main menu; **Exit to desktop** quits.
+The launch monitor's connection status is in
 **Settings › Launch Monitor**.
 
 While signed out, the home page also shows the sign-in QR code under **Exit**, so you can sign
@@ -487,4 +489,4 @@ launch monitor can report is limited to it. **Straight shot** restores the defau
 you like, so the same shot can be repeated exactly. Keys typed into a field stay there:
 H, P and the other play keys only act once you leave the field, and Tab moves to the next
 field. Choosing a preset from the dropdown goes back to the presets; the custom values are
-kept until you return to the main menu or quit. Custom shots are not recorded, like the presets.
+kept until you leave with **Exit training** or quit. Custom shots are not recorded, like the presets.

@@ -65,7 +65,7 @@ private:
      * only way into Settings.
      */
     TSharedRef<SWidget> BuildTopBar();
-    /** Display confirmation, Reset All, return to main menu and exit. */
+    /** Display confirmation, Reset All, Exit game or Exit training (back to the main menu) and exit to desktop. */
     void BuildDialog(TSharedRef<SVerticalBox> Body);
     /** Settings › Player › Shot history: club averages, then one club's shots, under this menu's page header. */
     void BuildShots(TSharedRef<SVerticalBox> Body);

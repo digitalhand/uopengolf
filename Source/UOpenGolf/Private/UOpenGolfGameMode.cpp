@@ -182,6 +182,9 @@ void AUOpenGolfGameMode::StartPlay()
     {
         Ball->OnBallAtRest.AddDynamic(this, &ThisClass::HandleBallAtRest);
         Ball->PoleRadiusCm = UOpenGolfFlagstickComponent::PoleDiameterCm * 0.5f;
+        // Training keeps the last shots' tracers; a course round shows only the shot in play.
+        if (auto* PresentedBall = Cast<AUOpenGolfBall>(Ball))
+            PresentedBall->SetKeepsShotHistory(!IsCourseRound());
     }
     if (!IsCourseRound()) CreateTrainingSession();
     ActiveHole().Start(GetPar());
@@ -336,6 +339,8 @@ bool AUOpenGolfGameMode::SetPlayMode(EOpenGolfPlayMode Mode, const UGolfCourseDe
     }
     PlayMode = Mode;
     if (!IsCourseRound()) CreateTrainingSession();
+    if (auto* PresentedBall = Cast<AUOpenGolfBall>(Ball))
+        PresentedBall->SetKeepsShotHistory(!IsCourseRound());
     Course = Mode == EOpenGolfPlayMode::Hole ? InCourse : nullptr;
     OpenGolfPlay::FOpenGolfRoundSetup Defaults = Course ? RoundConditions::Defaults(*Course, GolfSettings::Get()) : OpenGolfPlay::FOpenGolfRoundSetup();
     if (Course && !Setup)

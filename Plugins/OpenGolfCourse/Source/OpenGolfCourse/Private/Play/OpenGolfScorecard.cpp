@@ -26,7 +26,6 @@ namespace OpenGolfPlay
     void FCourseCard::StartHole(int32 Number, int32 Par, FVector Tee)
     {
         Active = 0;
-        GreenSequence = 0;
         for (FPlayerCard& Player : Players)
         {
             FScoredHole& Hole = Player.Holes.Add(Number);
@@ -40,13 +39,9 @@ namespace OpenGolfPlay
     {
         FScoredHole& Hole = Players[Active].Holes.FindChecked(Number);
         Hole.Lie = bPenalty ? Start : End;
-        if (!bPenalty && Surface == EOpenFairwaySurface::Green)
-        {
-            if (Hole.GreenArrival == INDEX_NONE)
-                Hole.GreenArrival = ++GreenSequence;
-        }
-        else if (!bPenalty || !bFromGreen)
-            Hole.GreenArrival = INDEX_NONE;
+        // A penalty puts the ball back where it was hit: still on the green when it was putted from there.
+        if (!bPenalty || !bFromGreen)
+            Hole.bOnGreen = !bPenalty && Surface == EOpenFairwaySurface::Green;
         if (Hole.Score.Strokes == 1 && (Hole.Score.Par == 4 || Hole.Score.Par == 5))
         {
             Hole.bDriveAttempt = true;
@@ -60,9 +55,9 @@ namespace OpenGolfPlay
 
     int32 FCourseCard::NextPlayer(int32 Number, FVector Cup) const
     {
-        int32 Away = INDEX_NONE, Green = INDEX_NONE, FirstArrival = MAX_int32;
+        int32 Away = INDEX_NONE;
+        bool bAwayOnGreen = false;
         double Farthest = -1;
-        bool bOffGreen = false;
         for (int32 I = 0; I < Players.Num(); ++I)
         {
             const FScoredHole& Hole = Players[I].Holes.FindChecked(Number);
@@ -70,21 +65,18 @@ namespace OpenGolfPlay
                 continue;
             if (!Hole.Score.Strokes)
                 return I;
+            // Any ball off the green outranks every ball on it; within either, the farther ball plays.
             const double Distance = FVector::DistSquared2D(Hole.Lie, Cup);
-            if (Distance > Farthest)
+            const bool bOutranks = Away == INDEX_NONE || (bAwayOnGreen && !Hole.bOnGreen) ||
+                (bAwayOnGreen == Hole.bOnGreen && Distance > Farthest);
+            if (bOutranks)
             {
-                Farthest = Distance;
                 Away = I;
-            }
-            if (Hole.GreenArrival == INDEX_NONE)
-                bOffGreen = true;
-            else if (Hole.GreenArrival < FirstArrival)
-            {
-                FirstArrival = Hole.GreenArrival;
-                Green = I;
+                bAwayOnGreen = Hole.bOnGreen;
+                Farthest = Distance;
             }
         }
-        return bOffGreen && Green != INDEX_NONE ? Green : Away;
+        return Away;
     }
 
     FRoundFigures FCourseCard::Figures(const FPlayerCard& Player, int32 First, int32 Last)

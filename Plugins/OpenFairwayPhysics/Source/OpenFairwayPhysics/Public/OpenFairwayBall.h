@@ -266,6 +266,12 @@ public:
 protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    /**
+     * Presentation hook, called before each fixed step of a moving ball with the simulated centre (cm) the step starts
+     * from. The ball is always shown at or past that point, so a path drawn through these locations never runs ahead
+     * of it, and it samples the flight at the simulation's rate whatever the frame rate or time dilation.
+     */
+    virtual void OnSimulationStep(const FVector& SimulatedLocation) {}
 
     UPROPERTY(VisibleAnywhere, Category = "OpenFairway")
     TObjectPtr<UStaticMeshComponent> BallMesh;

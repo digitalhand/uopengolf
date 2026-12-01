@@ -19,6 +19,8 @@ using namespace OpenGolfPlay;
 
 const FName SCourseScorecard::TabTag(TEXT("ScorecardTab"));
 const FName SCourseScorecard::NineTag(TEXT("ScorecardNine"));
+const FName SCourseScorecard::BodyTag(TEXT("ScorecardBody"));
+const FName SCourseScorecard::TableTag(TEXT("ScorecardTable"));
 
 namespace ScorecardDetail
 {
@@ -41,22 +43,25 @@ namespace ScorecardDetail
     /** Below this width (at 100% text) the actions wrap and one nine shows at a time. */
     constexpr float CompactWidth = 1350.f;
     constexpr int32 CourseSize = 26;
-    /** Row heights before the text size: the HOLE, PAR and YARDS rows and the table headers, a golfer's scores, a stat. */
+    /** Row heights before the text size: the HOLE, PAR and YARDS rows and the Stats headings, and a golfer's row. */
     constexpr float CourseRowHeight = 33.f;
     constexpr float GolferRowHeight = 58.f;
-    constexpr float StatRowHeight = 40.f;
     constexpr int32 CourseRows = 3;
-    /** The card's padding above and below, and room for its sideways scroll bar. */
+    /** The tables' padding above and below, and room for their sideways scroll bar. */
     constexpr float CardPadding = 12.f;
     constexpr float ScrollBarRoom = 16.f;
-    constexpr float StatsPaddingTop = 8.f;
-    constexpr float StatsPaddingBottom = 16.f;
     constexpr float MinBodyHeight = 140.f;
-    /** A golfer's column in Player stats is at most this wide (before the text size), so one golfer is not stretched. */
-    constexpr float MaxStatColumnWidth = 280.f;
+    /** The strip left of the names that marks the golfer whose turn it is. */
+    constexpr float AccentWidth = 4.f;
+    /** A Stats column shrinks to this width (before the text size); below it the columns scroll sideways. */
+    constexpr float MinStatColumnWidth = 136.f;
 
     FLinearColor White(float Alpha) { return FLinearColor(1.f, 1.f, 1.f, Alpha); }
     const FSlateBrush* Fill() { return FCoreStyle::Get().GetBrush("WhiteBrush"); }
+    /** The name column of the card and of Stats, after the text size. */
+    float NameColumnWidth(bool bCompact, float Scale) { return (bCompact ? 140.f : 168.f) * Scale; }
+    /** A golfer's row, every other one lightly tinted. */
+    FLinearColor GolferTint(int32 Row) { return Row % 2 ? White(0.025f) : FLinearColor::Transparent; }
 
     TSharedRef<SWidget> Type(const FString& Text, int32 Size, const FLinearColor& Color, bool bBold = false)
     {
@@ -67,6 +72,13 @@ namespace ScorecardDetail
     TSharedRef<SWidget> Tinted(const FLinearColor& Color, const TSharedRef<SWidget>& Content)
     {
         return SNew(SBorder).BorderImage(Fill()).BorderBackgroundColor(Color).Padding(0)[Content];
+    }
+    /** A table cell of a fixed size on its row's tint: centred, or left-aligned with a margin for a name. */
+    TSharedRef<SWidget> CellBox(const TSharedRef<SWidget>& Child, float Width, float Height, const FLinearColor& Color, bool bLeft)
+    {
+        return SNew(SBox).WidthOverride(Width).HeightOverride(Height)
+            [SNew(SBorder).BorderImage(Fill()).BorderBackgroundColor(Color).Padding(FMargin(bLeft ? 10.f : 0.f, 0.f))
+                .HAlign(bLeft ? HAlign_Left : HAlign_Center).VAlign(VAlign_Center)[Child]];
     }
 
     enum class EFigure
@@ -88,31 +100,44 @@ namespace ScorecardDetail
         {EFigure::Standings, TEXT("Final standings"), true}, {EFigure::Drive, TEXT("Longest drive"), false},
         {EFigure::Average, TEXT("Average drive"), false}, {EFigure::Fairways, TEXT("Fairways hit"), false},
         {EFigure::Putt, TEXT("Longest made putt"), false}, {EFigure::Putts, TEXT("Fewest putts"), true}};
+    /** Stats' columns, left to right. The score has none: the card's Total gives it. */
+    struct FStatColumn
+    {
+        EFigure Kind;
+        const TCHAR* Heading;
+    };
+    constexpr FStatColumn StatColumns[] = {
+        {EFigure::Drive, TEXT("Longest drive")}, {EFigure::Average, TEXT("Average drive")}, {EFigure::Fairways, TEXT("Fairways hit")},
+        {EFigure::Putt, TEXT("Longest made putt")}, {EFigure::Putts, TEXT("Putts")}};
     struct FEntry
     {
         TOptional<double> Value;
-        FString Text;
+        /** The figure, and what qualifies it (the drives counted, the fairway rate, the score to par); Detail may be empty. */
+        FString Main, Detail;
+        /** On one line, as Round rankings shows it. */
+        FString Text() const { return Detail.IsEmpty() ? Main : Main + TEXT(" · ") + Detail; }
     };
     FEntry Entry(EFigure Kind, const FRoundFigures& F)
     {
         TOptional<double> Distance;
-        FString Unit;
+        FString Unit, Detail;
         switch (Kind)
         {
         case EFigure::Standings:
-            return {double(F.Strokes), FString::Printf(TEXT("%d strokes · %s"), F.Strokes, *FOpenGolfHoleRound::ScoreToPar(F.Strokes, F.Par))};
+            return {double(F.Strokes), FString::Printf(TEXT("%d strokes"), F.Strokes), FOpenGolfHoleRound::ScoreToPar(F.Strokes, F.Par)};
         case EFigure::Putts:
-            return {double(F.Putts), FString::FromInt(F.Putts)};
+            return {double(F.Putts), FString::FromInt(F.Putts), FString()};
         case EFigure::Fairways:
             if (F.Opportunities)
             {
                 const double Rate = 100.0 * F.Fairways / F.Opportunities;
-                return {Rate, FString::Printf(TEXT("%d/%d · %.0f%%"), F.Fairways, F.Opportunities, Rate)};
+                return {Rate, FString::Printf(TEXT("%d/%d"), F.Fairways, F.Opportunities), FString::Printf(TEXT("%.0f%%"), Rate)};
             }
             break;
         case EFigure::Average:
             Distance = F.AverageDrive();
-            Unit = FString::Printf(TEXT("yd · %d drives"), F.Drives);
+            Unit = TEXT("yd");
+            Detail = FString::Printf(TEXT("%d %s"), F.Drives, F.Drives == 1 ? TEXT("drive") : TEXT("drives"));
             break;
         case EFigure::Drive:
             Distance = F.LongDrive;
@@ -124,10 +149,22 @@ namespace ScorecardDetail
             break;
         }
         if (!Distance)
-            return {{}, TEXT("—")};
+            return {{}, TEXT("—"), FString()};
         // The figure alone, without the hole it came from.
         const double Rounded = FMath::RoundToDouble(*Distance * 10) / 10;
-        return {Rounded, FString::Printf(TEXT("%.1f %s"), Rounded, *Unit)};
+        return {Rounded, FString::Printf(TEXT("%.1f %s"), Rounded, *Unit), Detail};
+    }
+
+    /** A Stats cell, as the card's totals: the figure, and under it what qualifies it; a dash when there is none. */
+    TSharedRef<SWidget> FigureCell(const FEntry& Figure, const FOpenGolfAccountStyle& Style)
+    {
+        if (!Figure.Value)
+            return Type(Figure.Main, 16, Style.LabelColor);
+        const TSharedRef<SVerticalBox> Stack = SNew(SVerticalBox);
+        Stack->AddSlot().AutoHeight().HAlign(HAlign_Center)[Type(Figure.Main, 17, Style.TextColor, true)];
+        if (!Figure.Detail.IsEmpty())
+            Stack->AddSlot().AutoHeight().HAlign(HAlign_Center)[Type(Figure.Detail, 12, Style.LabelColor)];
+        return Stack;
     }
 
     struct FRanked
@@ -275,7 +312,7 @@ void SCourseScorecard::Rebuild()
     Panel->AddSlot().AutoHeight()[Line()];
     Panel->AddSlot().AutoHeight().Padding(PanelPadding, 12)[BuildTabs()];
     Panel->AddSlot().AutoHeight()[Line()];
-    Panel->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(BodyHeight())[SNew(SScrollBox) + SScrollBox::Slot()[Body.ToSharedRef()]]];
+    Panel->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(BodyHeight())[SNew(SScrollBox).Tag(BodyTag) + SScrollBox::Slot()[Body.ToSharedRef()]]];
     // clang-format off
     ChildSlot
     [
@@ -292,14 +329,12 @@ void SCourseScorecard::Rebuild()
 float SCourseScorecard::BodyHeight() const
 {
     using namespace ScorecardDetail;
-    // Tall enough for the card or the stats table, whichever is taller, within the window; Rankings scrolls inside it.
+    // Tall enough for the card, within the window. Stats has the same golfer rows under one heading row instead of the
+    // card's three course rows, so it fits wherever the card does; Rankings scrolls inside it.
     const float Scale = TextScale();
     const float CardHeight = (CourseRows * CourseRowHeight + Card.Players.Num() * GolferRowHeight) * Scale + 2 * CardPadding + ScrollBarRoom;
-    // Qualified: the menu's own Categories share this unity build.
-    const float StatRows = static_cast<float>(UE_ARRAY_COUNT(ScorecardDetail::Categories));
-    const float StatsHeight = (CourseRowHeight + StatRows * StatRowHeight) * Scale + StatsPaddingTop + StatsPaddingBottom;
     const float Limit = FMath::Max(MinBodyHeight, AvailableHeight * (bCompact ? .50f : .59f));
-    return FMath::Clamp(FMath::Max(CardHeight, StatsHeight), MinBodyHeight, Limit);
+    return FMath::Clamp(CardHeight, MinBodyHeight, Limit);
 }
 
 void SCourseScorecard::RefreshBody()
@@ -347,7 +382,7 @@ TSharedRef<SWidget> SCourseScorecard::BuildHeader()
 
 TSharedRef<SWidget> SCourseScorecard::BuildTabs()
 {
-    TArray<FText> Views = {FText::FromString(TEXT("Scorecard")), FText::FromString(TEXT("Player stats"))};
+    TArray<FText> Views = {FText::FromString(TEXT("Scorecard")), FText::FromString(TEXT("Stats"))};
     if (bFinal)
         Views.Add(FText::FromString(TEXT("Round rankings")));
     // Only the view below the tabs is rebuilt on a pick, so the tabs keep keyboard and gamepad focus.
@@ -379,7 +414,7 @@ TSharedRef<SWidget> SCourseScorecard::BuildBody()
 {
     using namespace ScorecardDetail;
     if (View == EView::Stats)
-        return SNew(SBox).HAlign(HAlign_Left).Padding(FMargin(PanelPadding, StatsPaddingTop, PanelPadding, StatsPaddingBottom))[BuildStats()];
+        return SNew(SBox).Padding(FMargin(PanelPadding, CardPadding))[BuildStats()];
     if (View == EView::Rankings)
         return SNew(SBox).Padding(FMargin(PanelPadding, 4, PanelPadding, 16))[BuildRankings()];
     // A narrow window shows one nine at a time.
@@ -396,43 +431,28 @@ TSharedRef<SWidget> SCourseScorecard::BuildNine(int32 First, int32 Last)
     Holes.Sort();
     const FColumns Shown = Columns(Holes, First, Last, bCompact, bHasFront, bHasBack);
     const float Scale = TextScale();
-    const float NameWidth = (bCompact ? 140.f : 168.f) * Scale;
     const float TotalWidth = 64.f * Scale;
-    const float Room = PanelWidth - 2 * PanelPadding - 4.f - NameWidth - Shown.Pinned.Num() * TotalWidth;
+    const float Room = PanelWidth - 2 * PanelPadding - AccentWidth - NameColumnWidth(bCompact, Scale) - Shown.Pinned.Num() * TotalWidth;
     const float Width = FMath::Clamp(Room / FMath::Max(1, Shown.Scrolled.Num()), 44.f * Scale, 140.f * Scale);
     const TSharedRef<SVerticalBox> Names = SNew(SVerticalBox), Grid = SNew(SVerticalBox), Totals = SNew(SVerticalBox);
     for (int32 Row = HoleRow; Row < Card.Players.Num(); ++Row)
     {
         const float Height = (Row < 0 ? CourseRowHeight : GolferRowHeight) * Scale;
-        const FLinearColor Base = Row == HoleRow ? White(0.07f) : Row < 0 ? White(0.03f) : Row % 2 ? White(0.025f) : FLinearColor::Transparent;
+        const FLinearColor Base = Row == HoleRow ? White(0.07f) : Row < 0 ? White(0.03f) : GolferTint(Row);
         const FLinearColor Summary = Style.AccentColor.CopyWithNewOpacity(Row == HoleRow ? 0.16f : 0.08f);
-        const auto Box = [Height](const TSharedRef<SWidget>& Child, float BoxWidth, const FLinearColor& Color, bool bLeft)
-        {
-            return SNew(SBox).WidthOverride(BoxWidth).HeightOverride(Height)
-                [SNew(SBorder).BorderImage(Fill()).BorderBackgroundColor(Color).Padding(FMargin(bLeft ? 10.f : 0.f, 0.f))
-                    .HAlign(bLeft ? HAlign_Left : HAlign_Center).VAlign(VAlign_Center)[Child]];
-        };
-        const bool bPlayer = Row >= 0;
         const FString Name = Row == HoleRow ? TEXT("HOLE") : Row == ParRow ? TEXT("PAR") : Row == DistanceRow ? TEXT("YARDS") : Card.Players[Row].Name;
-        // Mid-round, the accent marks the golfer whose turn it is.
-        const bool bTurn = !bFinal && bPlayer && Row == Card.Active;
-        Names->AddSlot().AutoHeight()
-        [
-            SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(4.f)[Tinted(bTurn ? Style.AccentColor : Base, SNullWidget::NullWidget)]]
-            + SHorizontalBox::Slot().AutoWidth()[Box(Type(Name, bPlayer ? 15 : 13, bPlayer ? Style.TextColor : Style.LabelColor, true), NameWidth, Base, true)]
-        ];
+        Names->AddSlot().AutoHeight()[NameCell(Row, Name, Height, Base)];
         const TSharedRef<SHorizontalBox> Cells = SNew(SHorizontalBox), Pinned = SNew(SHorizontalBox);
         for (const int32 Column : Shown.Scrolled)
-            Cells->AddSlot().AutoWidth()[Box(Cell(Row, Column, Holes), Width, Column < 0 ? Summary : Base, false)];
+            Cells->AddSlot().AutoWidth()[CellBox(Cell(Row, Column, Holes), Width, Height, Column < 0 ? Summary : Base, false)];
         for (const int32 Column : Shown.Pinned)
-            Pinned->AddSlot().AutoWidth()[Box(Cell(Row, Column, Holes), TotalWidth, Summary, false)];
+            Pinned->AddSlot().AutoWidth()[CellBox(Cell(Row, Column, Holes), TotalWidth, Height, Summary, false)];
         Grid->AddSlot().AutoHeight()[Cells];
         Totals->AddSlot().AutoHeight()[Pinned];
     }
     // The holes scroll sideways when they do not fit; otherwise the totals sit right after them.
     const TSharedRef<SWidget> Holed = SNew(SScrollBox).Orientation(Orient_Horizontal) + SScrollBox::Slot()[Grid];
-    const TSharedRef<SHorizontalBox> Board = SNew(SHorizontalBox);
+    const TSharedRef<SHorizontalBox> Board = SNew(SHorizontalBox).Tag(TableTag);
     Board->AddSlot().AutoWidth()[Names];
     if (Shown.Scrolled.Num() * Width <= Room)
         Board->AddSlot().AutoWidth()[Holed];
@@ -440,6 +460,18 @@ TSharedRef<SWidget> SCourseScorecard::BuildNine(int32 First, int32 Last)
         Board->AddSlot().FillWidth(1)[Holed];
     Board->AddSlot().AutoWidth()[Totals];
     return Board;
+}
+
+TSharedRef<SWidget> SCourseScorecard::NameCell(int32 Row, const FString& Name, float Height, const FLinearColor& Base) const
+{
+    using namespace ScorecardDetail;
+    const bool bPlayer = Row >= 0;
+    // Mid-round, the accent marks the golfer whose turn it is.
+    const bool bTurn = !bFinal && bPlayer && Row == Card.Active;
+    const TSharedRef<SWidget> Label = Type(Name, bPlayer ? 15 : 13, bPlayer ? Style.TextColor : Style.LabelColor, true);
+    return SNew(SHorizontalBox)
+        + SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(AccentWidth)[Tinted(bTurn ? Style.AccentColor : Base, SNullWidget::NullWidget)]]
+        + SHorizontalBox::Slot().AutoWidth()[CellBox(Label, NameColumnWidth(bCompact, TextScale()), Height, Base, true)];
 }
 
 TSharedRef<SWidget> SCourseScorecard::Cell(int32 Row, int32 Column, const TArray<int32>& Holes) const
@@ -494,36 +526,38 @@ TSharedRef<SWidget> SCourseScorecard::Mark(int32 Strokes, EScoreMark Kind) const
 TSharedRef<SWidget> SCourseScorecard::BuildStats() const
 {
     using namespace ScorecardDetail;
+    // Laid out as the card: the same name column and golfer rows under one heading row, and a column per figure sharing
+    // the rest of the card's width. Below the narrowest column the figures scroll sideways, as the card's holes do.
     const float Scale = TextScale();
-    const float LabelWidth = (bCompact ? 180.f : 220.f) * Scale;
-    TArray<FRoundFigures> Golfers;
-    for (const FPlayerCard& Player : Card.Players)
-        Golfers.Add(FCourseCard::Figures(Player));
-    // A row per stat and a column per golfer, tinted like the card.
-    const auto TableRow = [Scale](float Height, const FLinearColor& Color, const TSharedRef<SWidget>& Content)
+    // Qualified: the menu's own names share this unity build.
+    const int32 Count = static_cast<int32>(UE_ARRAY_COUNT(ScorecardDetail::StatColumns));
+    const float Room = PanelWidth - 2 * PanelPadding - AccentWidth - NameColumnWidth(bCompact, Scale);
+    const bool bFits = Room / Count >= MinStatColumnWidth * Scale;
+    const float Width = bFits ? Room / Count : MinStatColumnWidth * Scale;
+    const TSharedRef<SVerticalBox> Names = SNew(SVerticalBox), Grid = SNew(SVerticalBox);
+    for (int32 Row = -1; Row < Card.Players.Num(); ++Row)
     {
-        return SNew(SBox).HeightOverride(Height * Scale)
-            [SNew(SBorder).BorderImage(Fill()).BorderBackgroundColor(Color).Padding(FMargin(10.f, 0.f)).VAlign(VAlign_Center)[Content]];
-    };
-    const TSharedRef<SVerticalBox> Table = SNew(SVerticalBox);
-    const TSharedRef<SHorizontalBox> Names = SNew(SHorizontalBox);
-    Names->AddSlot().AutoWidth()[SNew(SBox).WidthOverride(LabelWidth)];
-    for (const FPlayerCard& Player : Card.Players)
-        Names->AddSlot().FillWidth(1).Padding(8, 0)[Type(Player.Name, 15, Style.TextColor, true)];
-    Table->AddSlot().AutoHeight()[TableRow(CourseRowHeight, White(0.07f), Names)];
-    const int32 StatCount = static_cast<int32>(UE_ARRAY_COUNT(ScorecardDetail::Categories));
-    for (int32 Index = 0; Index < StatCount; ++Index)
-    {
-        const FCategory& Category = ScorecardDetail::Categories[Index];
-        const FString Label = Category.Kind == EFigure::Standings ? TEXT("Score") : Category.Kind == EFigure::Putts ? TEXT("Putts") : Category.Name;
+        const bool bHeading = Row < 0;
+        const float Height = (bHeading ? CourseRowHeight : GolferRowHeight) * Scale;
+        const FLinearColor Base = bHeading ? White(0.07f) : GolferTint(Row);
+        Names->AddSlot().AutoHeight()[NameCell(Row, bHeading ? FString() : Card.Players[Row].Name, Height, Base)];
+        const FRoundFigures Figures = bHeading ? FRoundFigures() : FCourseCard::Figures(Card.Players[Row]);
         const TSharedRef<SHorizontalBox> Cells = SNew(SHorizontalBox);
-        Cells->AddSlot().AutoWidth()[SNew(SBox).WidthOverride(LabelWidth)[Type(Label, MenuStyle::NavSize, Style.LabelColor)]];
-        for (const FRoundFigures& Figures : Golfers)
-            Cells->AddSlot().FillWidth(1).Padding(8, 0)[Type(Entry(Category.Kind, Figures).Text, MenuStyle::NavSize, Style.TextColor, true)];
-        Table->AddSlot().AutoHeight()[TableRow(StatRowHeight, Index % 2 ? White(0.025f) : FLinearColor::Transparent, Cells)];
+        for (const FStatColumn& Column : ScorecardDetail::StatColumns)
+        {
+            const TSharedRef<SWidget> Content = bHeading ? Type(Column.Heading, 14, Style.TextColor, true) : FigureCell(Entry(Column.Kind, Figures), Style);
+            Cells->AddSlot().AutoWidth()[CellBox(Content, Width, Height, Base, false)];
+        }
+        Grid->AddSlot().AutoHeight()[Cells];
     }
-    const float Width = FMath::Min(PanelWidth - 2 * PanelPadding, LabelWidth + 20.f + Golfers.Num() * MaxStatColumnWidth * Scale);
-    return SNew(SBox).WidthOverride(Width)[Table];
+    const TSharedRef<SWidget> Figured = SNew(SScrollBox).Orientation(Orient_Horizontal) + SScrollBox::Slot()[Grid];
+    const TSharedRef<SHorizontalBox> Table = SNew(SHorizontalBox).Tag(TableTag);
+    Table->AddSlot().AutoWidth()[Names];
+    if (bFits)
+        Table->AddSlot().AutoWidth()[Figured];
+    else
+        Table->AddSlot().FillWidth(1)[Figured];
+    return Table;
 }
 
 TSharedRef<SWidget> SCourseScorecard::BuildRankings() const
@@ -548,7 +582,7 @@ TSharedRef<SWidget> SCourseScorecard::BuildRankings() const
                 + SHorizontalBox::Slot().AutoWidth()
                 [ SNew(SBox).WidthOverride(32.f * Scale)[Type(Place, MenuStyle::NavSize, Row.Rank == 1 ? Style.AccentColor : Style.LabelColor, true)] ]
                 + SHorizontalBox::Slot().FillWidth(1).Padding(0, 0, 12, 0)[Type(Row.Name, MenuStyle::NavSize, Style.TextColor)]
-                + SHorizontalBox::Slot().AutoWidth()[Type(Row.Figure.Text, MenuStyle::NavSize, Style.TextColor, true)]
+                + SHorizontalBox::Slot().AutoWidth()[Type(Row.Figure.Text(), MenuStyle::NavSize, Style.TextColor, true)]
             ];
             // clang-format on
         }

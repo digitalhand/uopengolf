@@ -9,12 +9,51 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+
+namespace CourseScorecardVisualTestDetail
+{
+    struct FWindowCase
+    {
+        int32 Golfers;
+        FIntPoint Size;
+        int32 TextPercent;
+        /** The card shows one nine at a time. */
+        bool bNarrow;
+        /** The holes (and the Stats columns) scroll sideways, so the tables are wider than the panel. */
+        bool bSideways;
+    };
+    /**
+     * Four golfers on a small window with large text and on a full HD window; two golfers, the usual group, on a short
+     * window that the card just fits.
+     */
+    const FWindowCase Cases[] = {
+        {4, FIntPoint(800, 600), 150, true, true}, {4, FIntPoint(1920, 1080), 100, false, false}, {2, FIntPoint(1280, 600), 100, true, false}};
+    const TCHAR* const ViewNames[] = {TEXT("Card"), TEXT("Stats"), TEXT("Rankings")};
+    /** Stats' column headings, left to right. */
+    const TCHAR* const StatHeadings[] = {TEXT("Longest drive"), TEXT("Average drive"), TEXT("Fairways hit"), TEXT("Longest made putt"), TEXT("Putts")};
+
+    /** How far the scorecard's view scrolls down: 0 when it fits, negative when the view's scroll box is missing. */
+    float BodyOverflow(const TSharedRef<SWidget>& Card)
+    {
+        const TSharedPtr<SScrollBox> Body = StaticCastSharedPtr<SScrollBox>(RenderedPlay::WithTag(Card, SCourseScorecard::BodyTag));
+        return Body ? Body->GetScrollOffsetOfEnd() : -1.f;
+    }
+
+    /** The desired width of the view's table (the card's board or the Stats table); negative when there is none. */
+    float TableWidth(const TSharedRef<SWidget>& Card)
+    {
+        const TSharedPtr<SWidget> Table = RenderedPlay::WithTag(Card, SCourseScorecard::TableTag);
+        return Table ? static_cast<float>(Table->GetDesiredSize().X) : -1.f;
+    }
+} // namespace CourseScorecardVisualTestDetail
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCourseScorecardVisualTest, "UOpenGolf.Visual.CourseScorecard",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
 bool FCourseScorecardVisualTest::RunTest(const FString&)
 {
     using namespace OpenGolfPlay;
+    using namespace CourseScorecardVisualTestDetail;
     FCourseCard Round;
     Round.Start({TEXT("Alexandra Morrison"), TEXT("Benjamin Chen-Williams"), TEXT("Christopher Fernandes"), TEXT("Dominique Anderson")});
     TMap<int32, int32> Pars;
@@ -34,26 +73,28 @@ bool FCourseScorecardVisualTest::RunTest(const FString&)
             Hole.MadePuttFeet = 5 + N + I;
         }
     }
-    const TCHAR* const ViewNames[] = {TEXT("Card"), TEXT("Stats"), TEXT("Rankings")};
     const auto Original = GolfSettings::Get();
     FWidgetRenderer* Renderer = new FWidgetRenderer(true);
-    for (FIntPoint Size : {FIntPoint(800, 600), FIntPoint(1920, 1080)})
+    for (const FWindowCase& Case : Cases)
     {
+        const FIntPoint Size = Case.Size;
+        const FString Window = FString::Printf(TEXT("%dx%d with %d golfers"), Size.X, Size.Y, Case.Golfers);
+        FCourseCard Group = Round;
+        Group.Players.SetNum(Case.Golfers);
         auto Prefs = Original;
-        Prefs.TextPercent = Size.X == 800 ? 150 : 100;
+        Prefs.TextPercent = Case.TextPercent;
         GolfSettings::Commit(Prefs, nullptr);
         FScorecardPresentation Info;
         Info.Course = TEXT("Hunter Ranch");
         Info.Replay = FSimpleDelegate::CreateLambda([] {});
         Info.Courses = FSimpleDelegate::CreateLambda([] {});
-        auto Card = SNew(SCourseScorecard, Round, Pars, 18, true).Presentation(Info);
+        auto Card = SNew(SCourseScorecard, Group, Pars, 18, true).Presentation(Info);
         // The card fills the window, as it fills the game's viewport.
         auto Frame = SNew(SBorder).Padding(16).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(HudStyle::LaunchTileColor())
             [SNew(SBox).WidthOverride(static_cast<float>(Size.X - 32)).HeightOverride(static_cast<float>(Size.Y - 32))[Card]];
         // A first draw lays the card out for this window (wide, or narrow with one nine at a time).
         Renderer->DrawWidget(Frame, FVector2D(Size));
-        const bool bNarrow = Size.X == 800;
-        TOptional<float> CardHeight;
+        TOptional<float> CardHeight, CardOverflow, CardWidth;
         for (int32 View = 0; View < static_cast<int32>(UE_ARRAY_COUNT(ViewNames)); ++View)
         {
             if (View > 0)
@@ -71,38 +112,52 @@ bool FCourseScorecardVisualTest::RunTest(const FString&)
             const float Height = Card->GetDesiredSize().Y;
             if (!CardHeight)
                 CardHeight = Height;
-            TestEqual(FString::Printf(TEXT("%s keeps the panel's height at %d px"), ViewNames[View], Size.X), Height, *CardHeight, 0.5f);
+            TestEqual(FString::Printf(TEXT("%s keeps the panel's height at %s"), ViewNames[View], *Window), Height, *CardHeight, 0.5f);
+            const float Overflow = BodyOverflow(Card);
+            TestTrue(TEXT("The view sits in the body's scroll box"), Overflow >= 0.f);
             TestFalse(TEXT("No round settings on the card"), RenderedPlay::HasText(Card, TEXT("Round settings")));
             TestFalse(TEXT("No Next hole"), RenderedPlay::HasText(Card, TEXT("Next hole")));
+            TestTrue(TEXT("The second tab is Stats"), RenderedPlay::HasText(Card, TEXT("Stats")));
+            TestFalse(TEXT("No Player stats tab"), RenderedPlay::HasText(Card, TEXT("Player stats")));
             if (View == 0)
             {
+                CardOverflow = Overflow;
+                CardWidth = TableWidth(Card);
                 // Each nine's total and the round's, even where only one nine's holes fit.
                 TestTrue(TEXT("OUT"), RenderedPlay::HasText(Card, TEXT("OUT")));
                 TestTrue(TEXT("IN"), RenderedPlay::HasText(Card, TEXT("IN")));
                 TestTrue(TEXT("Total"), RenderedPlay::HasText(Card, TEXT("Total")));
-                TestEqual(TEXT("A narrow window shows one nine"), RenderedPlay::HasText(Card, TEXT("1")) && RenderedPlay::HasText(Card, TEXT("18")), !bNarrow);
+                TestEqual(TEXT("A narrow window shows one nine"), RenderedPlay::HasText(Card, TEXT("1")) && RenderedPlay::HasText(Card, TEXT("18")), !Case.bNarrow);
             }
             if (View > 0)
             {
-                // Player stats and Round rankings give the figures only, not the hole each came from.
+                // Stats and Round rankings give the figures only, not the hole each came from.
                 TestTrue(FString::Printf(TEXT("%s shows the longest drive"), ViewNames[View]), RenderedPlay::HasText(Card, TEXT(" yd"), true));
                 TestFalse(FString::Printf(TEXT("%s names no holes"), ViewNames[View]), RenderedPlay::HasText(Card, TEXT("hole "), true));
             }
             if (View == 1)
             {
-                for (const FPlayerCard& Player : Round.Players)
-                    TestTrue(FString::Printf(TEXT("Player stats has a column for %s"), *Player.Name), RenderedPlay::HasText(Card, Player.Name));
-                TestTrue(TEXT("A row per stat"), RenderedPlay::HasText(Card, TEXT("Score")) && RenderedPlay::HasText(Card, TEXT("Longest drive")) &&
-                    RenderedPlay::HasText(Card, TEXT("Putts")));
+                // Laid out as the card: a row per golfer, a column per figure, and no score (the card's Total gives it).
+                for (const FPlayerCard& Player : Group.Players)
+                    TestTrue(FString::Printf(TEXT("Stats has a row for %s"), *Player.Name), RenderedPlay::HasText(Card, Player.Name));
+                for (const TCHAR* const Heading : StatHeadings)
+                    TestTrue(FString::Printf(TEXT("Stats has a %s column"), Heading), RenderedPlay::HasText(Card, Heading));
+                TestFalse(TEXT("Stats has no Score row"), RenderedPlay::HasText(Card, TEXT("Score")));
+                // Wherever the card fits, Stats fits too: no vertical scroll bar.
+                if (CardOverflow && *CardOverflow < 0.5f)
+                    TestTrue(FString::Printf(TEXT("Stats fits without scrolling at %s"), *Window), Overflow < 0.5f);
+                // The table spans the card's width, with the same name column.
+                if (!Case.bSideways && CardWidth)
+                    TestEqual(FString::Printf(TEXT("Stats is as wide as the card at %s"), *Window), TableWidth(Card), *CardWidth, 1.0f);
             }
             TArray<FColor> Pixels;
             if (TestTrue(TEXT("Read the scorecard pixels"), Target && Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels)))
                 RenderedPlay::SavePng(*this, Size, Pixels, FString::Printf(TEXT("Scorecard/%s-%d.png"), ViewNames[View], Size.X));
         }
     }
-    // Mid-round the card offers Player stats; Round rankings waits for the last hole.
+    // Mid-round the card offers Stats; Round rankings waits for the last hole.
     const auto MidRound = SNew(SCourseScorecard, Round, Pars, 9, false);
-    TestTrue(TEXT("Player stats mid-round"), RenderedPlay::WithTag(MidRound, SChoiceChips::ChipName(SCourseScorecard::TabTag, 1)).IsValid());
+    TestTrue(TEXT("Stats mid-round"), RenderedPlay::WithTag(MidRound, SChoiceChips::ChipName(SCourseScorecard::TabTag, 1)).IsValid());
     TestFalse(TEXT("No rankings mid-round"), RenderedPlay::WithTag(MidRound, SChoiceChips::ChipName(SCourseScorecard::TabTag, 2)).IsValid());
     BeginCleanup(Renderer);
     GolfSettings::Commit(Original, nullptr);

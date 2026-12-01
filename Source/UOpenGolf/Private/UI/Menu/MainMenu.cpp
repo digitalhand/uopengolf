@@ -37,8 +37,9 @@ namespace
 {
     /** Null when the project settings class is not configured; render resolutions are then not offered. */
     UOpenGolfGameUserSettings* RenderSettings() { return Cast<UOpenGolfGameUserSettings>(EngineSettings()); }
-    // Confirmation dialogs, identified by their titles.
-    const TCHAR* MainMenuDialog = TEXT("Return to the main menu?");
+    // Confirmation dialogs, identified by their titles. Leaving a round or Training goes back to the main menu.
+    const TCHAR* ExitGameDialog = TEXT("Exit game?");
+    const TCHAR* ExitTrainingDialog = TEXT("Exit training?");
 }
 const TCHAR* const SMainMenu::UpdateDialog = TEXT("Update");
 bool SMainMenu::FVideo::operator==(const FVideo& Other) const
@@ -389,9 +390,9 @@ void SMainMenu::BuildDialog(TSharedRef<SVerticalBox> Body)
         AddMenuButton(Body,TEXT("Reset"),[this]{Dialog.Empty();ResetAll();},true);
         AddMenuButton(Body,TEXT("Cancel"),[this]{Dialog.Empty();Rebuild();});
     }
-    else if(Dialog==MainMenuDialog)
+    else if(Dialog==ExitGameDialog || Dialog==ExitTrainingDialog)
     {
-        Body->AddSlot().AutoHeight().Padding(0,0,0,16)[Text(Controller.IsValid() && Controller->IsCourseRound() ? TEXT("Your course round will end.") : TEXT("Your training session will end. Recorded shots are saved and the launch monitor stays connected."),MenuStyle::BodySize,true)];
+        Body->AddSlot().AutoHeight().Padding(0,0,0,16)[Text(Dialog==ExitGameDialog ? TEXT("Your course round will end and the main menu opens.") : TEXT("Your training session will end and the main menu opens. Recorded shots are saved and the launch monitor stays connected."),MenuStyle::BodySize,true)];
         AddMenuButton(Body,TEXT("Yes"),[this]{if(Controller.IsValid())Controller->ReturnToMainMenu();},true);
         AddMenuButton(Body,TEXT("Cancel"),[this]{Dialog.Empty();Rebuild();});
     }
@@ -424,7 +425,7 @@ void SMainMenu::BuildHome(TSharedRef<SVerticalBox> Body)
     if(bStarted)
     {
         AddMenuButton(Body,bCourse ? TEXT("Resume round") : TEXT("Resume training"),[this]{Resume();},true);
-        AddMenuButton(Body,TEXT("Main menu"),[this]{Dialog=MainMenuDialog;Rebuild();});
+        AddMenuButton(Body,bCourse ? TEXT("Exit game") : TEXT("Exit training"),[this,bCourse]{Dialog=bCourse ? ExitGameDialog : ExitTrainingDialog;Rebuild();});
         AddMenuButton(Body,TEXT("Exit to desktop"),[this]{Dialog=ExitDialog;Rebuild();});
     }
     else

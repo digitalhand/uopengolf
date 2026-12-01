@@ -9,7 +9,8 @@ namespace OpenGolfPlay
     {
         FOpenGolfHoleRound Score;
         FVector Lie = FVector::ZeroVector;
-        int32 GreenArrival = INDEX_NONE;
+        /** The ball rests on the green (not the fringe); a penalty from the green keeps it there. */
+        bool bOnGreen = false;
         bool bDriveAttempt = false;
         bool bFairway = false;
         TOptional<double> DriveYards;
@@ -58,10 +59,12 @@ namespace OpenGolfPlay
         /** Call once after counting the stroke and before applying penalties or a conceded putt. */
         void RecordLie(int32 Number, FVector Start, FVector End, FVector Cup, EOpenFairwaySurface Surface,
             bool bFromGreen, bool bHoled, bool bPenalty, bool bMeasured);
+        /**
+         * The seat that plays next on hole Number: anyone yet to tee off, in roster order; then the balls off the green,
+         * farthest from the cup first, so a golfer short of the green plays on until they reach it; once every unfinished
+         * ball is on the green, the farthest putt. Equal distances go to the lower seat. INDEX_NONE once everyone has holed.
+         */
         int32 NextPlayer(int32 Number, FVector Cup) const;
         static FRoundFigures Figures(const FPlayerCard& Player, int32 First = 1, int32 Last = MAX_int32);
-
-    private:
-        int32 GreenSequence = 0;
     };
 } // namespace OpenGolfPlay

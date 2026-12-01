@@ -21,9 +21,10 @@ bool FOpenGolfScorecardTest::RunTest(const FString&)
         Card.RecordLie(12, Tee, Cup - FVector((I + 1) * 100, 0, 0), Cup,
             I == 0 ? EOpenFairwaySurface::Green : EOpenFairwaySurface::Fairway, false, false, false, true);
     }
-    TestEqual(TEXT("First green has priority"), Card.NextPlayer(12, Cup), 0);
-    for (int32 I = 1; I < 4; ++I)
+    // A is on the green; B, C and D are short of it. The balls off the green play first, the farthest each time.
+    for (const int32 I : {3, 2, 1})
     {
+        TestEqual(TEXT("Off the green plays before the green, farthest first"), Card.NextPlayer(12, Cup), I);
         Card.Active = I;
         auto& Hole = Card.Players[I].Holes[12];
         Hole.Score.RecordStroke(false, false);
@@ -43,6 +44,29 @@ bool FOpenGolfScorecardTest::RunTest(const FString&)
         TestTrue(TEXT("The made putt is measured"), Stats.LongPutt.IsSet());
     }
     TestEqual(TEXT("Hole complete"), Card.NextPlayer(12, Cup), INDEX_NONE);
+
+    // Two golfers: one reaches the green from the tee and waits while the other, though nearer the cup, plays on.
+    FCourseCard Pair;
+    Pair.Start({TEXT("A"), TEXT("B")});
+    Pair.StartHole(3, 4, Tee);
+    const auto Play = [&Pair, Cup](int32 Seat, FVector End, EOpenFairwaySurface Surface, bool bFromGreen, bool bPenalty)
+    {
+        Pair.Active = Seat;
+        FScoredHole& Hole = Pair.Players[Seat].Holes[3];
+        const FVector Start = Hole.Lie;
+        Hole.Score.RecordStroke(bFromGreen, false);
+        Pair.RecordLie(3, Start, End, Cup, Surface, bFromGreen, false, bPenalty, true);
+    };
+    Play(0, Cup - FVector(1500, 0, 0), EOpenFairwaySurface::Green, false, false);
+    Play(1, Cup - FVector(800, 0, 0), EOpenFairwaySurface::Rough, false, false);
+    TestEqual(TEXT("A ball off the green plays before a farther ball on it"), Pair.NextPlayer(3, Cup), 1);
+    Play(1, Cup - FVector(300, 0, 0), EOpenFairwaySurface::Fringe, false, false);
+    TestEqual(TEXT("The fringe is off the green: the same golfer plays again"), Pair.NextPlayer(3, Cup), 1);
+    Play(1, Cup - FVector(200, 0, 0), EOpenFairwaySurface::Green, false, false);
+    TestEqual(TEXT("Both on the green: the farther ball putts"), Pair.NextPlayer(3, Cup), 0);
+    Play(0, Cup + FVector(0, 2000, 0), EOpenFairwaySurface::Rough, true, true);
+    TestEqual(TEXT("A penalty from the green replays from it: still the farther putt"), Pair.NextPlayer(3, Cup), 0);
+    TestTrue(TEXT("The penalty puts the ball back where it was putted from"), Pair.Players[0].Holes[3].Lie.Equals(Cup - FVector(1500, 0, 0)));
 
     // Scorecard marks: a circle for a birdie, two for an eagle or better; a square for a bogey, two for a double bogey or worse.
     TestEqual(TEXT("Albatross"), ScoreMark(2, 5), EScoreMark::DoubleCircle);
