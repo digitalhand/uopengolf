@@ -69,9 +69,9 @@ namespace CourseDesigner
                 TArray<FVector2f> Path;
                 for (const auto& P : SurfaceRegion.OutlineM) Path.Emplace(Pixel(G, P));
                 Path.Add(Path[0]);
-                FLinearColor Ink(0.28, 0.57, 0.34);
-                if (SurfaceRegion.Surface->Surface == EOpenFairwaySurface::Sand) Ink = FLinearColor(0.9, 0.76, 0.50);
-                if (SurfaceRegion.Surface->Surface == EOpenFairwaySurface::Green) Ink = FLinearColor(0.66, 0.9, 0.37);
+                FLinearColor Ink(0.28f, 0.57f, 0.34f);
+                if (SurfaceRegion.Surface->Surface == EOpenFairwaySurface::Sand) Ink = FLinearColor(0.9f, 0.76f, 0.50f);
+                if (SurfaceRegion.Surface->Surface == EOpenFairwaySurface::Green) Ink = FLinearColor(0.66f, 0.9f, 0.37f);
                 Line(Path, Ink, 1);
             }
             const auto& H = Course->Layout[Hole];

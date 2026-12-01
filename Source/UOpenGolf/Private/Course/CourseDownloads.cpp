@@ -39,7 +39,7 @@ namespace
     bool ParsePack(const TSharedPtr<FJsonObject>& Json, FCoursePack& Out)
     {
         FString Target;
-        const TArray<TSharedPtr<FJsonValue>>* Files;
+        const TArray<TSharedPtr<FJsonValue>>* Files = nullptr;
         if (!Json || !Json->TryGetStringField(TEXT("platform"), Target) || Target != Platform() ||
             !Json->TryGetStringField(TEXT("id"), Out.Id) || !Token(Out.Id) ||
             !Json->TryGetStringField(TEXT("version"), Out.Version) || !Token(Out.Version) ||
@@ -286,7 +286,7 @@ void UCourseDownloads::Refresh()
     Request->OnProcessRequestComplete().BindWeakLambda(this, [this](FHttpRequestPtr, FHttpResponsePtr Response, bool Ok)
     {
         TSharedPtr<FJsonObject> Json;
-        const TArray<TSharedPtr<FJsonValue>>* Entries;
+        const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
         if (!Ok || !Response || Response->GetResponseCode() != 200 || !ReadJson(Response->GetContentAsString(), Json) ||
             !Json->TryGetArrayField(TEXT("courses"), Entries))
         {
