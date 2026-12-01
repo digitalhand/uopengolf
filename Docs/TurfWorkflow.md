@@ -4,11 +4,45 @@ Read this before changing the maintained turf. The current editable source is
 `<art root>/CutTurf/CutTurf.blend`. Do not start a new grass project or regenerate the source
 just to inspect it. All grass in this workflow is original project artwork.
 
-## Current state — 2026-10-27
+## Current turf palette
 
-Since 2026-11-26 the fairway has the rough's colours and style, rendering 20% lighter, and feathered round patches of
-both families can be painted by hand along edges. See
-[Round clumps and rough-style fairway](#round-clumps-and-rough-style-fairway--2026-11-26).
+Training uses the following sRGB material colors with `MPC_TurfMowing.TrainingTurf` enabled. The fairway has
+two mowing-pass colors. The other cuts use one base color with texture and local color variation.
+Lighting and exposure change how these colors appear in a screenshot.
+
+| Training surface | Authored sRGB | Reference screenshot swatch |
+| --- | --- | --- |
+| Fairway, light pass | `#4A6330` | `#657817` |
+| Fairway, dark pass | `#41572A` | `#4F6317` |
+| Fairway collar (first cut) | `#334520` | `#34441C` |
+| Primary rough | `#344721` | `#202A0A` |
+| Deep rough | `#364A22` | |
+| Green fringe | `#42592B` | |
+| Green | `#4A6330` | |
+| Tee | `#4E6933` | |
+
+The rough and fairway collar share the same hue. The collar uses the rough's dry and lush patch pattern with its
+own blade and ground grain. The primary rough ground uses a 0.93 linear lightness multiplier against the deep
+rough's base. These values come from [training_turf.py](../Plugins/OpenGolfSavanna/Scripts/training_turf.py).
+Keep mowing passes on the fairway only. The tee, green, green fringe, fairway collar and rough have no passes.
+
+The maintained palette (sample off) is below. Its fairway base color is dark olive **`#50612E`**. Use these sRGB hex
+values when authoring maintained turf. Unreal blends the patch colors into the base and applies scene lighting and
+exposure to the viewport image.
+
+| Surface | Base | Dry patches | Lush patches |
+| --- | --- | --- | --- |
+| Fairway | `#50612E` | `#646E35` | `#425429` |
+| Rough | `#435126` | `#535C2C` | `#374622` |
+| Tee | `#667843` | `#707C42` | `#576E3A` |
+| Green | `#607140` | `#69753F` | `#556A39` |
+| Green fringe | `#5F6F37` | `#717837` | `#4D612E` |
+
+The fairway and rough blade gradient uses `#1F2609` at the roots and `#5A6630` at the tips. The generator defines
+these values in [turf_palette.py](../Plugins/OpenGolfSavanna/Scripts/turf_palette.py). Feathered round patches can
+be painted by hand along edges. See [Round clumps and rough-style fairway](#round-clumps-and-rough-style-fairway--2026-11-26).
+
+## Shared ground and blade shading
 
 The first pass was rejected as sparse and regular. The second, denser pass then showed a colour
 disc around the camera, jagged mowing edges and a square tee inside a round grass clearance
@@ -30,9 +64,214 @@ The current revision fixes those and is applied to the public range:
   - Blades draw to 10 m, with tone variation fading out between 4 and 7 m. (The removed first cut drew to 14 m.)
   - There is no vertex motion.
 
-Nominal mowing heights remain 15 mm fairway and 20 mm collar; the 30 mm first-cut family is no longer
-placed. The green uses a 4 mm blade family for texture baking only. Owner visual acceptance is pending. The rough band is
-the 50 mm `Rough` family described in [50 mm rough](#50-mm-rough--2026-11-20).
+The maintained fairway is 15 mm and the green fringe is 20 mm. The green uses a 4 mm blade family for texture
+baking. Training adds a separate 34 mm fairway collar beside the fairway. The shared 50 mm rough is described below.
+
+## Training turf sample — 2026-11-30
+
+The owner found the first Training attempt wrong against a reference screenshot (an OpenTeeGolf tee view):
+- the collar (the fairway's first cut) did not read as raised, and its colour was not close to the rough;
+- the rough was short, flat and olive rather than tall, rich green and mown in lines;
+- the edges between fairway, first cut and rough were soft and jagged.
+
+The sample changes Training only. The techniques and starting numbers were studied from OpenTeeGolf's Unreal turf
+(GPL-3.0). No OpenTeeGolf code, meshes or textures are used, and no new third-party asset was added.
+
+### What the sample does
+
+- **One hue.** Every cut has the same linear R/G (0.55) and B/G (0.24) and differs only in lightness
+  (`training_turf.GREEN`). The tee is the lightest cut, then the green, the fairway's light and dark passes, the
+  fringe, the first cut and the rough.
+  - These are albedos. The tall rough and the side-lit first-cut blades render lighter than their albedo.
+  - The first cut is therefore authored a little below the rough, so that it renders between the rough and the
+    fairway, closer to the rough.
+- **First cut.** A 1.5 m band of 34 mm blades (`FirstCutTraining`) follows the fairway. Individual tips range
+  from 32 to 36 mm. It stops 1 m from the green fringe, like the ground's first-cut layer. The collar plays as rough.
+- **Rough.** Training places the [rough kit](#rough-kit--2026-11-30)'s PGA-height primary rough. The kit's deep
+  rough is the sample's first rough, which the owner saved on 2026-11-30. Both are tufted rather than an even carpet:
+  - about 7,000 blades per m², 3.5–7.5 mm wide;
+  - about half the blades in tufts about 10 cm across;
+  - the blades stand upright and bend near the tip.
+
+  They replace 20,000 thinner, drooping blades per m², which read as a mat. The rough rises from 35% of its height at
+  the first cut to full height 0.9 m further out. It draws to 60 m (36 m before). Scattered tufts (about 1.5 per m²)
+  draw to 150 m.
+- **Crisp mowing lines.** Each sample mesh stores its blades' roots:
+  - UV1 holds the offset from each vertex to its blade's root, in centimetres and Unreal's axes.
+  - UV2.x holds the vertex's height above that root.
+  - `M_CutTurfBlades` samples the course field at the root, with the ground's edge wobble and ±2.5 cm of per-blade
+    jitter.
+  - A blade that grows outside its cut is folded onto its root. This is a fixed vertex offset that never changes over
+    time.
+  - The lines therefore follow the field's smooth outlines, not the 6.25–12.5 cm placement squares. The tiles overlap
+    each line, and the fold cuts the line.
+  - The fold is behind the `UseBladeMowing` static switch, so the maintained blade instances compile with no vertex
+    offset. The rough's rise is per blade and replaces the per-tile `RoughEdgeTaperM`.
+- **Raised step.** The Training sun casts screen-space contact shadows: length 0.04 of the screen, with full intensity
+  from the grass, which casts no shadow maps. These shadows draw the shade at the foot of the first cut and the rough.
+  Without them, the 34 mm step did not read in a low sun.
+- **Blades catch light.** For the rough families only:
+  - `BladeNormalUp` 0.72 blends each blade's own normal, turned to the viewer, with the straight-up normal;
+  - specular is 0.12 and roughness 0.78;
+  - the root shade lightens to 55% instead of the near-black thatch;
+  - blades vary yellower or bluer one by one, and 3% are dry straw;
+  - blade tone keeps its variation to 42–58 m.
+
+  The first cut uses `BladeNormalUp` 0.85. The fairway and fringe keep straight-up normals.
+- **No mow lines in the rough.** Never add mow lines to rough, on any course. The owner judged them unusual and
+  unrealistic (2026-11-30), and they were removed: no stripe passes, contrast or mowing pattern on rough blades or
+  rough ground. Only the fairway is mown in passes. `test_turf_roughs.py` fails if a rough mowing parameter returns.
+- **Far rough.** Beyond 40 m the rough darkens towards 78% at 120 m, so rough beyond its blades reads as shaded grass.
+
+### Run it
+
+With the Training map open and Play stopped:
+
+```text
+blender --background --python Plugins/OpenGolfSavanna/Scripts/blender/ExportCutTurf.py -- --rooted
+py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --materials
+py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --meshes
+py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --placement
+py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --gate on
+py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --contact-shadows on
+```
+
+- **Export.** `--rooted` exports every rooted family: both kit roughs, their tufts and the first cut. It backs up
+  `CutTurf.blend` (`CutTurf-<time>-before-rooted.blend`) and writes
+  `Saved/AssetImport/OpenGolfSavanna/CutTurf/Rooted`.
+- **`--meshes`.** Checks that every vertex plus its stored offset lands on its blade's root after import. A wrong axis
+  or V flip fails the step.
+- **`--palette`.** Re-applies tones and blade settings after an edit to `training_turf.py` or `turf_roughs.py`. It
+  needs no rebuild.
+- **`--placement`.** Places the rough that `training_turf.ROUGH` names (`Primary` or `Deep`). To switch, set
+  `ROUGH`, then run `--placement` and `--palette`.
+- **Markers.** Each step logs `OPEN_GOLF_TRAINING_TURF_<STEP>_COMPLETE`.
+
+To inspect the turf in the reference screenshot's late sun, run `--light reference`. This sets Daylight to 0.8 in
+the editor. `--light day` restores daylight at 0.5. In Play, **Settings → Environment → Sunset** uses the same
+0.8 setting. The optional `--grade on|off` control adds or removes a post-process volume with saturation 1.1,
+contrast 1.1 and white balance 6900 K.
+
+`--gate off` brings back the maintained palette, straight-up normals and unmowed blades over the sample's placement.
+A full rollback restores `Saved/TurfAssetBackups/20261201-042410-before-training-sample` and
+`CutTurf-20261201-042410-before-training-sample.blend`.
+
+### Results — 2026-11-30
+
+The captures are 1660 × 795 editor-viewport captures (FOV 90) under the range's day light. The table gives sRGB
+means of fixed boxes (`Saved/Automation/TrainingTurf/SampleBefore` and `SampleAfterDay`). The reference values come
+from the owner's screenshot, which was taken in a warmer, lower sun.
+
+| | Before | Sample | Reference |
+| --- | --- | --- | --- |
+| Rough and fairway hue | 70–75° | 81–87° | 83° |
+| Linear R/G | 0.74–0.81 | 0.53–0.63 | 0.55 |
+| Fairway ÷ rough lightness | 0.98–1.07 | 1.30 | about 1.2 |
+| First cut lightness (Across view) | — | 0.186, between rough 0.171 and fairway 0.222 | between, nearer the rough |
+
+These results are for the deep rough, still mown in lines. The [rough kit](#rough-kit--2026-11-30) section has the
+results without lines and for the primary rough.
+
+`SampleAfterDay/Comparison.jpg` shows the reference beside the before and after views.
+`SampleAfterReferenceLight` repeats the views in the matched light.
+
+See [Phase status](PhasesStatus.md#training-turf-approval-and-brighter-sunset--2026-11-30) for owner approval,
+stationary Play captures and the remaining checks.
+
+Shimmer and GPU time have the most risk. The sample adds:
+- per-blade normals and sheen;
+- the vertex offset, which runs Nanite's programmable raster for the sample's blades;
+- contact shadows;
+- 60 m rough;
+- 150 m tufts.
+
+Shader pixel instructions rose: surface 1284 → 1386, rough ground 1534 → 1653, blades 956 → 1103.
+
+## Rough kit — 2026-11-30
+
+Two reusable roughs for any course (`Plugins/OpenGolfSavanna/Scripts/turf_roughs.py`). Both have the same quality:
+- tufted blades;
+- the rooted mowing fold;
+- the same blade look: partial normals, sheen, hue variation and 3% dry blades;
+- scattered tufts.
+
+Blades draw to 60 m and tufts to 150 m. The heights are measured blade-tip heights; drooping blades stand a little
+lower than their length.
+
+| Rough | Blades | Tufts | Real-world band |
+| --- | --- | --- | --- |
+| **Primary** (`RoughPrimary`, `RoughPrimaryTuft`) | 66–100 mm (2.6–3.9 in), median about 82 mm | 74–103 mm, placed at ×1.0–1.1 | PGA Tour primary rough, 3–4 in |
+| **Deep** (`RoughDeep`, `RoughDeepTuft`) | 80–150 mm (3.2–5.9 in), median about 115 mm | 117–215 mm, placed at ×1.1–1.45 | deep or championship rough, 4–6 in |
+
+**Deep rough.** The deep rough is the Training sample's first rough, which the owner saved on 2026-11-30. It was
+called `RoughTraining` and `RoughTuftTraining`.
+- Its meshes are identical: `blender/test_turf_rules.py` pins every tile and tuft by fingerprint.
+- Its look and placement settings are unchanged.
+- Only its mow lines are gone.
+
+**Primary rough.** The primary rough has the deep rough's structure, at mown height:
+- blades 4.8 mm wide;
+- droop 0.3;
+- tufts no taller than its mowing height.
+
+Mown rough never shows tall tufts.
+
+**Assets.** All are under `/OpenGolfSavanna/CutTurf`:
+- meshes in `Meshes/<family>`;
+- blade instances `MI_Turf<family>Blades`;
+- presets `DA_TurfRough{Primary,Deep}Grass` and `DA_TurfRough{Primary,Deep}TuftGrass`.
+
+Hunter Ranch depends on OpenGolfSavanna, so a downloadable course can use them.
+
+**Never mow lines on rough.** Neither rough, nor any rough added later, is mown in lines.
+
+**Choosing a rough on Training.** `training_turf.ROUGH` names the rough Training places; it is `Primary` now. Both
+roughs' meshes, instances and presets are built and kept configured. To switch:
+1. Set `ROUGH`.
+2. Run `--placement`.
+3. Run `--palette`.
+
+**Lightness.** Each rough has a `lightness` factor on the shared rough tone. The deep rough is the calibrated
+reference, at 1.0. The primary rough uses 0.93.
+
+At 1.0 the primary rough rendered at the first cut's lightness (0.184 against 0.186, Across view), losing the
+fairway → first cut → rough order. The calibration passes in `Saved/Automation/TrainingTurf`:
+
+| Primary `lightness` | Across: fairway / first cut / rough | Fairway ÷ rough (Across, EdgeClose) | Near rough at eye height | Captures |
+| --- | --- | --- | --- | --- |
+| 1.00 | 0.222 / 0.186 / 0.184 | 1.21, 1.22 | 0.137 | `RoughPrimaryPass1` |
+| 0.87 | 0.219 / 0.186 / 0.173 | 1.26, 1.30 | 0.122 | `RoughPrimaryPass2` |
+| **0.93** (applied) | 0.219 / 0.186 / 0.179 | 1.22, 1.26 | 0.129 | `RoughPrimaryPass3`, `RoughPrimary` |
+| Deep rough, 1.00 | 0.223 / 0.186 / 0.171 | 1.31, 1.32 | 0.140 | `RoughDeep` |
+
+Hue stays at 84–86°, against the reference's 83°.
+
+`RoughDeep` shows the deep rough without mow lines, and `DeepVsPrimary.jpg` compares both roughs view by view.
+
+**Using a rough on another course.**
+- `turf_roughs.presets(rough, first_cut_width_m, band_m)` gives that course's preset settings.
+- The blade instances read one course's field (`CourseField`, `FieldBoundsM`, origin, forward, `TeeBoxM`). Another
+  course therefore needs its own child instances bound to its own field.
+- The fold and the one-hue tones act only while `MPC_TurfMowing.TrainingTurf` is on. That gate, and what it means
+  course-wide, must be settled before the kit goes to Hunter Ranch.
+
+**Leftovers to remove.** The Training-named copies (`Meshes/RoughTraining`, `Meshes/RoughTuftTraining`,
+`MI_TurfRough{,Tuft}TrainingBlades` and `DA_TurfRough{,Tuft}TrainingGrass`) are still on disk.
+- `ApplyTrainingTurf.py --retire-training-rough` deletes them once nothing refers to them, and backs them up first.
+- On 2026-11-30 it refused, correctly. The 20:43 generated placement folder still refers to them, and that folder
+  stays loaded until the editor restarts.
+- After a restart:
+  1. Remove the unreferenced generated folders (`generated_folders.py`).
+  2. Run the retire step.
+
+**Backup and rollback.** Restore `Saved/TurfAssetBackups/20261201-052034-before-rough-kit` and
+`CutTurf-20261201-052034-before-rough-kit.blend`. The backup holds:
+- the map and the live generated folder;
+- the CutTurf materials and presets;
+- the Training-named rough and first-cut meshes.
+
+**Remaining checks.** Measure deep-rough shimmer in Play, GPU time for both roughs and how much of a resting
+ball each rough hides. Windows and packaged rendering still need validation.
 
 ## 50 mm rough — 2026-11-20
 
@@ -123,7 +362,7 @@ Each family's tones moved by the hue, saturation and lightness difference betwee
 passes. One cause found and fixed: `FixTurfTransitions.py` now reloads `turf_palette` first; without that, an editor
 that had already loaded the palette applied the old colours.
 
-New Mid tones:
+Mid tones from the November 20 calibration, before the current fairway and fringe palette:
 
 | Family | Mid |
 | --- | --- |
@@ -273,8 +512,8 @@ Owner decisions:
   the existing blade heights (15 mm fairway, 50 mm rough). After the first sample they became irregular, feathered
   patches, following the owner's reference: lobed outlines whose edges break up, so overlapping patches show no edge.
 - Hand placement with Foliage Mode, using saved foliage types that every course shares.
-- The fairway takes the rough's colours and style at its own height, rendering 20% lighter than the rough. The green
-  is unchanged.
+- The fairway takes the rough's colours and style at its own height. The owner approved a 1.2 multiplier in the
+  authored palette.
 - No backup copies of the replaced fairway assets; the generator's Git history is the way back.
 - On the training range the fairway interior keeps the seamless square tiles, stopping 15 cm inside every play edge,
   and the owner paints the edges with the patches. The rough keeps its square tiles until the owner approves.
@@ -319,7 +558,7 @@ generator).
 ### Fairway in the rough's style
 
 - **Palette.** `PALETTE['Fairway']` is the rough's tones scaled by `FAIRWAY_LIGHTNESS`, which keeps their hue and
-  saturation: Mid `50612E`, Dry `646E35`, Lush `425429` (rough Mid `435126`; the former fairway Mid was `627240`).
+  saturation: Mid `50612E`, Dry `646E35`, Lush `425429` (rough Mid `435126`).
   - **Approved factor.** The owner approved authored ×1.2 as seen on the training map. It renders 1.34–1.35× the
     rough's lightness beside it (RangeTerrain View 6 and View 9). A ×1.07 calibration toward 1.2× rendered was tried
     and rendered the fairway 13% darker than the approved look, so ×1.2 stays.

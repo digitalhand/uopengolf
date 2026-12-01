@@ -59,10 +59,10 @@ void SMainMenu::BuildEnvironment(TSharedRef<SVerticalBox> Rows)
                 .OnMouseCaptureEnd_Lambda(CommitSlider)
                 .OnControllerCaptureEnd_Lambda(CommitSlider));
     };
-    Slider(TEXT("Time of day"), TEXT("Morning to sunset."), &FOpenGolfEnvironmentSettings::Daylight, 1);
+    Slider(TEXT("Time of day"), TEXT("Morning through twilight."), &FOpenGolfEnvironmentSettings::Daylight, 1);
     Slider(TEXT("Cloud coverage"), TEXT("Clear to cloudy."), &FOpenGolfEnvironmentSettings::CloudCoverage, 1);
     Slider(TEXT("Cloud movement"), TEXT("Still to faster drifting clouds."), &FOpenGolfEnvironmentSettings::CloudSpeed, 5);
-    AddChoice(Rows, TEXT("Automatic daylight"), TEXT("Advances to sunset, then holds."), {TEXT("Off"), TEXT("On")}, {0, 1}, [Environment]
+    AddChoice(Rows, TEXT("Automatic daylight"), TEXT("Advances to twilight, then holds."), {TEXT("Off"), TEXT("On")}, {0, 1}, [Environment]
         { return Environment.IsValid() && Environment->GetSettings().bAutomaticTime ? 1 : 0; }, [Environment](int32 Value)
         {
             if (auto* Actor = Environment.Get())
@@ -71,7 +71,7 @@ void SMainMenu::BuildEnvironment(TSharedRef<SVerticalBox> Rows)
                 Settings.bAutomaticTime = Value != 0;
                 Actor->ApplySettings(Settings);
             } });
-    AddChoice(Rows, TEXT("Daylight duration"), TEXT("Real minutes from morning to sunset."), {TEXT("15 minutes"), TEXT("30 minutes"), TEXT("60 minutes"), TEXT("120 minutes")}, {15, 30, 60, 120}, [Environment]
+    AddChoice(Rows, TEXT("Daylight duration"), TEXT("Real minutes from morning to twilight."), {TEXT("15 minutes"), TEXT("30 minutes"), TEXT("60 minutes"), TEXT("120 minutes")}, {15, 30, 60, 120}, [Environment]
         { return Environment.IsValid() ? FMath::RoundToInt(Environment->GetSettings().DurationMinutes) : 60; }, [Environment](int32 Value)
         {
             if (auto* Actor = Environment.Get())

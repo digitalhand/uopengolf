@@ -5,8 +5,10 @@ from pathlib import Path
 
 import unreal as ue
 import course_assets as a
+import BuildTerrainAssets as terrain
 import turf_field as field
 import turf_palette as palette
+import training_turf as training
 
 MATERIALS = '/OpenGolfSavanna/CutTurf/Materials/'
 # The fairway's first cut was removed on 2026-11-23; its MI_TurfFirstCut* instances and presets stay on disk as a
@@ -19,6 +21,10 @@ BLADE_FADE = {'FadeStartCm': 400, 'FadeEndCm': 700, 'FadeJitterCm': 100}
 # Base-to-tip gradient along BladeHeight red. These defaults leave a blade's colour unchanged.
 BLADE_GRADIENT = {'BladeThatchTint': (1, 1, 1, 1), 'BladeTipTint': (1, 1, 1, 1), 'BladeTipAmount': 0,
                   'BladeBaseEnd': .35, 'BladeTipStart': .6}
+# The Training turf sample's blade settings (training_turf.BLADES). These defaults keep the maintained blades as they
+# were: straight-up normals, no per-blade hue or dry blades, never mowed. They act only while the sample is on.
+BLADE_SAMPLE = {'BladeNormalUp': 1.0, 'BladeHueVariation': 0.0, 'BladeDryShare': 0.0, 'BladeZone': 0.0,
+                'BladeEdgeJitterM': training.EDGE_JITTER_M}
 
 
 def _rough_style_blades(family, fade):
@@ -32,7 +38,8 @@ def _rough_style_blades(family, fade):
 # Per-family overrides of BLADE_FADE and BLADE_GRADIENT. The 50 mm rough reads farther than the short cuts; the
 # fairway takes the rough's gradient (2026-11-26) but keeps the short cuts' fade for its 15 mm blades.
 FAMILY_BLADES = {'Rough': _rough_style_blades('Rough', {'FadeStartCm': 800, 'FadeEndCm': 1400, 'FadeJitterCm': 200}),
-                 'Fairway': _rough_style_blades('Fairway', BLADE_FADE)}
+                 'Fairway': _rough_style_blades('Fairway', BLADE_FADE),
+                 **training.BLADES}
 
 
 def surface_color(material):
@@ -62,24 +69,124 @@ def blade_color(material):
                 for pin, name in (('Th', 'BladeThatchTint'), ('Tip', 'BladeTipTint'))}
     gradient.update({pin: (a.scalar(material, name, BLADE_GRADIENT[name], 'Blade'), '')
                      for pin, name in (('TA', 'BladeTipAmount'), ('BE', 'BladeBaseEnd'), ('TS', 'BladeTipStart'))})
-    # The gradient fades with the per-blade tone, so far blades still match the ground.
+    gradient.update({pin: (a.scalar(material, name, BLADE_SAMPLE[name], 'Blade'), '')
+                     for pin, name in (('HV', 'BladeHueVariation'), ('DS', 'BladeDryShare'))})
+    # The gradient fades with the per-blade tone, so far blades still match the ground. With the Training sample on,
+    # blades also turn yellower or bluer one by one and a few are dry straw.
     return a.custom(material, 'TurfBladeColor',
                     'float variation=lerp(0.90,1.10,V.g)*lerp(0.98,1.02,V.b);'
                     'float3 g=lerp(Th,1.0,smoothstep(0.0,max(BE,0.001),V.r));'
                     'g=lerp(g,Tip,TA*smoothstep(TS,1.0,V.r));'
-                    'return C*lerp(variation*g,1.0,F);',
-                    {'C': (color, ''), 'V': (vertices, ''), 'F': (fade, ''), **gradient},
+                    'float on=Training.x>0.0?1.0:0.0;'
+                    'float3 hue=lerp(float3(1.08,1.02,0.78),float3(0.9,1.0,1.15),frac(V.g*7.31+V.b*3.17));'
+                    'float3 tint=lerp(1.0,hue,HV*on);'
+                    'float dry=on*step(1.0-DS,frac(V.g*13.7+V.b*5.3));'
+                    'tint=lerp(tint,float3(1.5,1.3,0.7),0.75*dry);'
+                    'return C*lerp(variation*g*tint,1.0,F);',
+                    {'C': (color, ''), 'V': (vertices, ''), 'F': (fade, ''), 'Training': field.training_gate(material),
+                     **gradient},
                     ue.CustomMaterialOutputType.CMOT_FLOAT3)
 
 
+def blade_normal(material):
+    """World-space upward normals on both faces (the shimmer treatment). With the Training sample on, BladeNormalUp
+    below 1 blends in each blade's own normal, turned towards the viewer, so blades catch the light one by one."""
+    return a.custom(material, 'TurfBladeNormal',
+                    'float3 up=float3(0,0,1);'
+                    'float k=Training.x>0.0?saturate(K):1.0;'
+                    'if (k>=0.999) return up;'
+                    'return normalize(lerp(normalize(N)*S,up,k));',
+                    {'N': (a.node(material, ue.MaterialExpressionVertexNormalWS, 'TurfBladeGeometryNormal'), ''),
+                     'S': (a.node(material, ue.MaterialExpressionTwoSidedSign, 'TurfBladeSide'), ''),
+                     'K': (a.scalar(material, 'BladeNormalUp', BLADE_SAMPLE['BladeNormalUp'], 'Blade'), ''),
+                     'Training': field.training_gate(material)},
+                    ue.CustomMaterialOutputType.CMOT_FLOAT3)
+
+
+# Mowing by where a blade grows (Training sample): the course field at the blade's root decides its cut, with the
+# ground's own edge wobble and a small per-blade jitter, so the line follows the field's smooth outlines. A blade
+# outside its zone folds onto its root; the rough rises from Training.w of its height to full height over Training.z
+# metres beyond the first cut (or the fringe). The offset never changes over time.
+BLADE_MOWING_HLSL = '''if (Training.x<=0.0 || Zone<0.5) return float3(0,0,0);
+float4 d=(S-0.5)*2*R;
+d.xyz+=(N-0.5)*Wob;
+float j=Jit*clamp((V.g-0.535)/0.415,-1.0,1.0);
+float dx=d.x+j, dz=d.z+j;
+float W=Training.y;
+float2 q=(Root.xy-O.xy)/100.0; float2 L=float2(dot(q,F.xy),dot(q,float2(-F.y,F.x)));
+float2 t=abs(L-TeeBox.xy)-TeeBox.zw;
+float tb=(TeeBox.z>0&&TeeBox.w>0)?length(max(t,0))+min(max(t.x,t.y),0):100.0;
+bool maintained=dz<0.0||d.w<0.0||tb<0.0;
+bool fairway=dx<0.0&&!maintained;
+bool firstCut=!maintained&&dx>=0.0&&max(dx-W,1.0-dz)<0.0;
+bool rough=!maintained&&!fairway&&!firstCut;
+float k=1.0;
+if (Zone<1.5) k=fairway?1.0:0.0;
+else if (Zone<2.5) k=firstCut?1.0:0.0;
+else if (!rough) k=0.0;
+else
+{
+    float e=min(min(dz<1.0?dx:dx-W,dz),tb);
+    k=lerp(Training.w,1.0,smoothstep(0.0,max(Training.z,0.01),e));
+}
+return (1.0-k)*Off;'''
+
+
+def blade_mowing(material):
+    """The Training sample's mowing fold, behind the UseBladeMowing static switch: the maintained blade instances
+    compile with no vertex offset at all. Each mowed mesh stores its blade roots in UV1 and UV2 (ExportCutTurf.py)."""
+    position = a.node(material, ue.MaterialExpressionWorldPosition, 'TurfWorldPosition')
+    root_xy = a.node(material, ue.MaterialExpressionTextureCoordinate, 'BladeRootUV', coordinate_index=1)
+    root_z = a.node(material, ue.MaterialExpressionTextureCoordinate, 'BladeRootHeightUV', coordinate_index=2)
+    local = a.custom(material, 'BladeRootLocal', 'return float3(R.x,R.y,-H.x);',
+                     {'R': (root_xy, ''), 'H': (root_z, '')}, ue.CustomMaterialOutputType.CMOT_FLOAT3)
+    offset = a.node(material, ue.MaterialExpressionTransform, 'BladeRootWorld',
+                    transform_source_type=ue.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL,
+                    transform_type=ue.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+    a.connect(local, offset, '')
+    root = a.custom(material, 'BladeRootPosition', 'return P+O;', {'P': (position, ''), 'O': (offset, '')},
+                    ue.CustomMaterialOutputType.CMOT_FLOAT3)
+    inputs = field.field_inputs(material, position)
+    uv = a.custom(material, 'BladeRootFieldUV',
+                  'float2 q=(P.xy-O.xy)/100.0; float2 L=float2(dot(q,F.xy),dot(q,float2(-F.y,F.x)));'
+                  'return saturate((L-B.xy)/max(B.zw,0.001));',
+                  {'P': (root, ''), 'O': inputs['O'], 'F': inputs['F'],
+                   'B': (a.vector(material, 'FieldBoundsM', (0, 0, 1, 1), field.GROUP), 'RGBA')},
+                  ue.CustomMaterialOutputType.CMOT_FLOAT2)
+    texture = field.field_texture()
+    baked = texture.get_path_name().split('.')[0] == field.FIELD_PATH
+    sample = a.node(material, ue.MaterialExpressionTextureSampleParameter2D, 'BladeRootField',
+                    parameter_name='CourseField', texture=texture,
+                    sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR if baked
+                    else ue.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    a.connect(uv, sample, 'UVs')
+    wobble = a.custom(material, 'BladeRootWobble', terrain.value_noise(70, seed=3), {'P': (root, '')},
+                      ue.CustomMaterialOutputType.CMOT_FLOAT1)
+    mowing = a.custom(material, 'BladeMowing', BLADE_MOWING_HLSL,
+                      {'S': (sample, 'RGBA'), 'R': inputs['R'], 'N': (wobble, ''), 'Wob': inputs['Wob'],
+                       'V': (a.node(material, ue.MaterialExpressionVertexColor, 'BladeVertexColor'), ''),
+                       'Jit': (a.scalar(material, 'BladeEdgeJitterM', BLADE_SAMPLE['BladeEdgeJitterM'], 'Blade'), ''),
+                       'Root': (root, ''), 'O': inputs['O'], 'F': inputs['F'], 'TeeBox': inputs['TeeBox'],
+                       'Zone': (a.scalar(material, 'BladeZone', BLADE_SAMPLE['BladeZone'], 'Blade'), ''),
+                       'Training': field.training_gate(material), 'Off': (offset, '')},
+                      ue.CustomMaterialOutputType.CMOT_FLOAT3)
+    switch = a.node(material, ue.MaterialExpressionStaticSwitchParameter, 'Param.UseBladeMowing',
+                    parameter_name='UseBladeMowing', default_value=False, group='Blade')
+    still = a.node(material, ue.MaterialExpressionConstant3Vector, 'BladeNoOffset', constant=ue.LinearColor(0, 0, 0, 0))
+    a.connect(mowing, switch, 'True')
+    a.connect(still, switch, 'False')
+    return switch
+
+
 def build_blade_material(material):
-    """Rebuilt from an empty graph: upward world normals on both faces, high roughness, no vertex motion."""
+    """Rebuilt from an empty graph: upward world normals on both faces, high roughness and no vertex offset for the
+    maintained blades; the Training sample's instances switch on per-blade normals and the static mowing fold."""
     a.MAT.delete_all_material_expressions(material)
     for key, value in {'two_sided': True, 'tangent_space_normal': False, 'used_with_instanced_static_meshes': True}.items():
         material.set_editor_property(key, value)
     a.output(material, blade_color(material), ue.MaterialProperty.MP_BASE_COLOR)
-    a.output(material, a.node(material, ue.MaterialExpressionConstant3Vector, 'Up', constant=ue.LinearColor(0, 0, 1, 1)),
-             ue.MaterialProperty.MP_NORMAL)
+    a.output(material, blade_normal(material), ue.MaterialProperty.MP_NORMAL)
+    a.output(material, blade_mowing(material), ue.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     a.output(material, a.scalar(material, 'Roughness', .94, 'Turf'), ue.MaterialProperty.MP_ROUGHNESS)
     a.output(material, a.scalar(material, 'Specular', .08, 'Turf'), ue.MaterialProperty.MP_SPECULAR)
     return a.finish_material(material)
@@ -102,9 +209,20 @@ def field_settings(area, info):
             'TeeBoxM': (center.x, center.y, half.x, half.y)}
 
 
+def configure_training(instance):
+    """The Training sample's one-hue tones and far rough shade, on any turf instance."""
+    for name, rgb in training.TONES.items():
+        _set_vector(instance, 'Training' + name, (*rgb, 1))
+    for name, value in training.FAR_ROUGH.items():
+        a.MAT.set_material_instance_scalar_parameter_value(instance, name, value)
+
+
 def configure(instance, profiles, settings):
+    configure_training(instance)
     for family, values in profiles.items():
         for name in field.SCALARS:
+            if family != 'Fairway' and name in ('StripeContrast', 'StripePeriodCm'):
+                continue
             a.MAT.set_material_instance_scalar_parameter_value(instance, family + name, values[name])
         for name in field.VECTORS:
             _set_vector(instance, family + name, values[name])
@@ -128,6 +246,7 @@ def configure_field(instance, settings):
 
 def _instances():
     names = [f'MI_Turf{f}' for f in GROUND_FAMILIES] + [f'MI_Turf{f}Blades' for f in BLADE_FAMILIES] + ['MI_TurfRough']
+    names += [name for name in training.INSTANCES.values() if a.LIB.does_asset_exist(MATERIALS + name)]
     for name in names:
         instance = ue.load_asset(MATERIALS + name)
         if not instance:
@@ -153,11 +272,16 @@ def configure_all(area, source):
         configure(instance, profiles, settings)
         if name.endswith('Blades'):
             family = name[len('MI_Turf'):-len('Blades')]
-            for key, value in {**BLADE_FADE, **BLADE_GRADIENT, **FAMILY_BLADES.get(family, {})}.items():
-                if isinstance(value, tuple):
-                    _set_vector(instance, key, value)
-                else:
-                    a.MAT.set_material_instance_scalar_parameter_value(instance, key, value)
-            a.MAT.update_material_instance(instance)
-            a.save(instance)
+            configure_blade(instance, family)
     return names
+
+
+def configure_blade(instance, family):
+    for key, value in {**BLADE_FADE, **BLADE_GRADIENT, **BLADE_SAMPLE, **FAMILY_BLADES.get(family, {})}.items():
+        if isinstance(value, tuple):
+            _set_vector(instance, key, value)
+        else:
+            a.MAT.set_material_instance_scalar_parameter_value(instance, key, value)
+    a.MAT.set_material_instance_static_switch_parameter_value(instance, 'UseBladeMowing', family in training.MOWED)
+    a.MAT.update_material_instance(instance)
+    return a.save(instance)

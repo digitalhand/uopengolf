@@ -46,6 +46,8 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
     const double CosTilt = FMath::Cos(FMath::DegreesToRadians(P.MaximumTileTiltDeg));
     const double CosSlope = FMath::Cos(FMath::DegreesToRadians(P.MaximumSlopeDeg));
     const double Yaw = FMath::DegreesToRadians(TerrainYawDeg);
+    const bool bTaperRough = P.Surface == EOpenFairwaySurface::Rough && P.RoughEdgeTaperM > 0;
+    const bool bVisualCollar = P.Surface == EOpenFairwaySurface::Rough && P.VisualFairwayCollarWidthM > 0;
     // A banded preset only looks near play; boxes reject far cells before any outline is measured.
     TArray<FBox2D> Play;
     for (const auto& Region : Regions)
@@ -115,6 +117,16 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
         }
         if (!Judge(FitBeyond(TeeBoxDistance(Center), Clearance, Reach)))
             return;
+        double CollarDistance = 0;
+        if (bVisualCollar)
+        {
+            const double FairwayEdge = DistanceFromSurface(Center, EOpenFairwaySurface::Fairway) - P.VisualFairwayCollarWidthM;
+            const double ApproachEdge = 1.0 - DistanceFromSurface(Center, EOpenFairwaySurface::Fringe);
+            CollarDistance = FMath::Max(FairwayEdge, ApproachEdge);
+            const double FillDistance = P.bFillVisualFairwayCollar ? -CollarDistance : CollarDistance;
+            if (!Judge(FitBeyond(FillDistance, 0, Reach)) || (bSmallest && P.bFillVisualFairwayCollar && FillDistance == 0))
+                return;
+        }
         if (!bSplit && !bSmallest)
         {
             // Curved ground: a rigid tile would float at its corners, so smaller tiles follow it.
@@ -133,8 +145,18 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
         if (!Ground(Center, Position, Normal) || Normal.Z < CosSlope)
             return;
         auto& Point = OutPoints.Emplace_GetRef();
+        double HeightScale = 1;
+        if (bTaperRough)
+        {
+            const double FairwayEdge = bVisualCollar ? CollarDistance : DistanceFromSurface(Center, EOpenFairwaySurface::Fairway);
+            const double TeeScale = FMath::Lerp(0.45, 1.0, FMath::SmoothStep(0.0, double(P.RoughEdgeTaperM), TeeBoxDistance(Center)));
+            const double FairwayScale = FMath::Lerp(bVisualCollar ? 0.50 : 0.45, 1.0,
+                FMath::SmoothStep(0.0, double(P.RoughEdgeTaperM), FairwayEdge));
+            HeightScale = FMath::Min(FairwayScale, TeeScale);
+        }
         // Quarter turns keep the square on the grid; the terrain's yaw keeps the grid on the terrain.
-        Point.Transform = FTransform(GroundRotation(Normal, Yaw + HALF_PI * Random.RandHelper(4)), Position - Normal * P.TileSinkM * 100);
+        Point.Transform = FTransform(GroundRotation(Normal, Yaw + HALF_PI * Random.RandHelper(4)),
+            Position - Normal * P.TileSinkM * 100, FVector(1, 1, HeightScale));
         Point.Seed = Random.RandHelper(MAX_int32);
         Point.Tile = Level;
         bOverBudget = OutPoints.Num() > MaxScatterPoints;

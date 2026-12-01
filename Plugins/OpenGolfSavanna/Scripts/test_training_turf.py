@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: MIT
+import sys
+from pathlib import Path
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'blender'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'OpenGolfCourse/Scripts'))
+import asset_naming  # noqa: E402
+import training_turf as training  # noqa: E402
+import turf_roughs as roughs  # noqa: E402
+from turf_rules import FOOTPRINTS, ROOTED_FAMILIES, TUFTS  # noqa: E402
+
+
+class TrainingTurfTest(unittest.TestCase):
+    def test_every_cut_shares_one_hue(self):
+        hues = [training.hls(name)[0] for name in training.CUTS]
+        self.assertLess(max(hues) - min(hues), 2, hues)
+        for name, (r, g, b) in training.TONES.items():
+            self.assertAlmostEqual(r / g, training.HUE['RG'], msg=name)
+            self.assertAlmostEqual(b / g, training.HUE['BG'], msg=name)
+
+    def test_cuts_differ_by_lightness_with_the_first_cut_near_the_rough(self):
+        g = training.GREEN
+        fairway = (g['FairwayLight'] + g['FairwayDark']) / 2
+        self.assertGreaterEqual(g['Green'], fairway)
+        # Albedos: the first cut renders lighter than its albedo (side-lit blades), so it is authored near the rough,
+        # even a little below it, to render between the rough and the fairway and closer to the rough, as the owner
+        # described the collar. The rendered order is checked on captures (Docs/TurfWorkflow.md).
+        self.assertGreater(fairway, g['FirstCut'])
+        self.assertTrue(.8 * g['Rough'] <= g['FirstCut'] <= 1.2 * g['Rough'])
+        # Authored, not rendered: the tall rough renders lighter than its albedo, so this ratio stays above the
+        # rendered 1.2 the reference shows (measured on captures, Docs/TurfWorkflow.md).
+        self.assertTrue(1.1 <= fairway / g['Rough'] <= 1.8)
+        self.assertGreater(g['FairwayLight'], g['FairwayDark'])
+
+    def test_tones_are_green_not_olive(self):
+        # The reference renders rough and fairway at about 83 degrees; the earlier Training tones were olive (73-75).
+        for name in training.CUTS:
+            hue, _, saturation = training.hls(name)
+            self.assertTrue(80 <= hue <= 100, f'{name} hue {hue:.0f}')
+            self.assertTrue(.3 <= saturation <= .7, f'{name} saturation {saturation:.2f}')
+        self.assertEqual(len(training.hex_tone('Rough')), 6)
+
+    def test_the_rough_rises_inside_the_field_range(self):
+        self.assertTrue(training.check())
+        self.assertLessEqual(training.FIRST_CUT_WIDTH_M + training.ROUGH_RISE_M, training.FIELD_FAIRWAY_RANGE_M)
+        self.assertEqual(training.GATE_ON[0], 1)
+        self.assertEqual(training.GATE_OFF[0], 0)
+        self.assertEqual(training.GATE_ON[1:], training.GATE_OFF[1:])
+
+    def test_mowed_families_have_rooted_meshes_and_never_stop_mowing(self):
+        self.assertEqual(set(training.MOWED), set(ROOTED_FAMILIES))
+        for name, preset in training.PRESETS.items():
+            with self.subTest(preset=name):
+                self.assertTrue(name.startswith('DA_Turf') and name.endswith('Grass'))
+                if preset['family'] in training.MOWED:
+                    self.assertTrue(preset['wind_motion'])
+                    self.assertEqual(preset['wind_motion_disable_distance_m'], 0)
+                    self.assertEqual(preset['rough_edge_taper_m'], 0)
+                    self.assertIn(training.BLADES[preset['family']]['BladeZone'], training.ZONES.values())
+        for rough in roughs.ROUGHS.values():
+            self.assertIn(rough.tuft, TUFTS)
+            self.assertIn(rough.blade, FOOTPRINTS)
+        self.assertIn('FirstCutTraining', FOOTPRINTS)
+
+    def test_placement_overlaps_each_mowing_line(self):
+        first_cut = training.PRESETS['DA_TurfFirstCutTrainingGrass']
+        rough_name, tuft_name = roughs.preset_names(training.ROUGH)
+        rough = training.PRESETS[rough_name]
+        fairway = training.PRESETS['DA_TurfFairwayTrainingGrass']
+        # The first cut reaches past its outer line and the rough covers the band, so the fold, not the tiles, cuts.
+        self.assertGreater(first_cut['maximum_distance_from_play_m'], training.FIRST_CUT_WIDTH_M)
+        self.assertNotIn('minimum_distance_from_play_m', rough)
+        self.assertEqual(fairway['boundary_clearance_m'], 0)
+        self.assertEqual(rough['cull_distance_m'], 60)
+        self.assertEqual(training.PRESETS[tuft_name]['cull_distance_m'], 150)
+        self.assertEqual(training.SAMPLE_PRESETS[:2], ('DA_TurfFairwayTrainingGrass', 'DA_TurfCollarGrass'))
+        self.assertTrue(set(training.SAMPLE_PRESETS) - {'DA_TurfCollarGrass'} <= set(training.PRESETS))
+
+    def test_rough_blades_catch_light_but_short_cuts_stay_upright(self):
+        rough = training.BLADES[roughs.ROUGHS[training.ROUGH].blade]
+        first_cut = training.BLADES['FirstCutTraining']
+        self.assertLess(rough['BladeNormalUp'], first_cut['BladeNormalUp'])
+        self.assertGreater(rough['Specular'], first_cut['Specular'])
+        self.assertLessEqual(rough['Roughness'], first_cut['Roughness'])
+        # The self-shade lightens the root instead of the near-black thatch the flat carpet used.
+        self.assertGreaterEqual(rough['BladeThatchTint'][1], .5)
+        self.assertGreater(rough['FadeStartCm'], 1400)
+
+    def test_training_places_the_primary_rough_and_keeps_both(self):
+        self.assertEqual(training.ROUGH, 'Primary')
+        placed = set(training.SAMPLE_PRESETS)
+        self.assertTrue(set(roughs.preset_names('Primary')) <= placed)
+        self.assertFalse(set(roughs.preset_names('Deep')) & placed)
+        for key in roughs.ROUGHS:
+            self.assertTrue(set(roughs.preset_names(key)) <= set(training.PRESETS), key)
+        for family in roughs.FAMILIES:
+            self.assertEqual(training.INSTANCES[family], roughs.INSTANCES[family])
+            self.assertIn(family, training.MOWED)
+        lightness = roughs.ROUGHS[training.ROUGH].lightness
+        self.assertAlmostEqual(training.TONES['Rough'][1], training.GREEN['Rough'] * lightness)
+        self.assertFalse(hasattr(training, 'ROUGH' + '_MOWING'))
+        self.assertEqual(training.rough_preset(), '/OpenGolfSavanna/CutTurf/Presets/DA_TurfRoughPrimaryGrass')
+
+    def test_source_uses_no_forbidden_words(self):
+        text = Path(training.__file__).read_text().lower()
+        for word in asset_naming.FORBIDDEN_WORDS:
+            self.assertNotIn(word, text)
+
+
+if __name__ == '__main__':
+    unittest.main()

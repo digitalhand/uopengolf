@@ -71,7 +71,7 @@ bool FEnvironmentActorTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Clouds drift with a fixed sun"), Environment->GetCloudOffset() > 0);
     TestEqual(TEXT("Cloud motion does not advance sun"), Environment->GetSettings().Daylight, .1f);
     Environment->SelectPreset(EOpenGolfDaylightPreset::Sunset);
-    TestEqual(TEXT("Sunset preset"), Environment->GetSettings().Daylight, 1.f);
+    TestEqual(TEXT("Sunset preset uses the brighter late-day light"), Environment->GetSettings().Daylight, .8f);
     Environment->ResetToCourseDefaults();
     TestEqual(TEXT("Reset restores authored starting time"), Environment->GetSettings().Daylight, .5f);
     auto* Profile = NewObject<UOpenGolfEnvironmentProfile>(Environment);

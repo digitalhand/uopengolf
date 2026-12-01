@@ -7,8 +7,9 @@ import statistics
 import sys
 import unittest
 from PIL import Image, ImageDraw
-from turf_rules import (CIRCLE_SINK, CIRCLES, FOOTPRINTS, PATCH_FEATHER, PATCH_LOBE, SURFACES, blades, circle_blades,
-                        circle_mesh_name, mesh_data)
+from turf_rules import (CIRCLE_SINK, CIRCLES, FOOTPRINTS, PATCH_FEATHER, PATCH_LOBE, ROOTED_FAMILIES,
+                        ROOTED_SURFACES, ROUGH_TUFTS, ROUGHS, SURFACES, TUFT_SINK, TUFTS, blades, circle_blades,
+                        circle_mesh_name, mesh_data, mesh_roots, root_offsets, tuft_layout)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'OpenGolfCourse/Scripts'))
 import asset_naming  # noqa: E402
@@ -34,11 +35,126 @@ def fingerprint(family):
     return hashlib.sha256(json.dumps(data, separators=(',', ':')).encode()).hexdigest()
 
 
+# The deep rough the owner saved on 2026-11-30 (then RoughTraining and RoughTuftTraining): every tile and tuft variant,
+# roots included. A change here means the saved rough would no longer regenerate as approved.
+DEEP_ROUGH_FINGERPRINTS = {
+    'RoughDeep': 'b842fcae82462d59c2ff49ab391fd0fe9039993211c9e0482bc51e87ce60a3d7',
+    'RoughDeepTuft': '00ca41ea14b350e1b2434cb7f1d1f2e88d9715b6f560706e8220c46562cd43b6',
+}
+
+
+def rooted_fingerprint(family):
+    shape = 'tuft' if family in TUFTS else 'square'
+    items = FOOTPRINTS[family] if shape == 'square' else [((d, d), label) for d, label in TUFTS[family]]
+    data = []
+    for size, _ in items:
+        for seed in range(1731, 1735):
+            vertices, faces, uvs, colors = mesh_data(family, size, seed, shape=shape)
+            roots = mesh_roots(family, size, seed, shape=shape)
+            data.append([[round(x, 6) for p in vertices for x in p], faces, [round(x, 6) for p in uvs for x in p],
+                         [round(x, 6) for p in colors for x in p], [round(x, 6) for p in roots for x in p]])
+    return hashlib.sha256(json.dumps(data, separators=(',', ':')).encode()).hexdigest()
+
+
+def blade_heights(family):
+    ribbons = [r for seed in range(1731, 1735) for r in blades(family, (.5, .5), seed)]
+    return ribbons, sorted(max(v[2] for v in r) for r in ribbons)
+
+
 def centreline(ribbon):
     return [tuple((ribbon[i][k] + ribbon[i + 1][k]) / 2 for k in range(3)) for i in range(0, len(ribbon), 2)]
 
 
 class TurfRulesTest(unittest.TestCase):
+    def test_the_saved_deep_rough_regenerates_unchanged(self):
+        for family, expected in DEEP_ROUGH_FINGERPRINTS.items():
+            with self.subTest(family=family):
+                self.assertEqual(rooted_fingerprint(family), expected)
+
+    def test_deep_rough_is_tufted_tall_and_upright(self):
+        # The saved deep rough (2026-11-30): about 7,000 blades per square metre, 3.5-7.5 mm wide, 8-15 cm tall, about
+        # half in tufts with gaps between, upright with the bend near the tip.
+        ribbons, heights = blade_heights('RoughDeep')
+        density = len(ribbons) / (4 * .25)
+        self.assertTrue(5500 <= density <= 8500, density)
+        self.assertGreaterEqual(heights[0], .075)
+        self.assertLessEqual(heights[-1], .15)
+        self.assertTrue(.10 <= heights[len(heights) // 2] <= .125, heights[len(heights) // 2])
+        widths = [math.dist(r[0], r[1]) / .8 for r in ribbons]  # a curved blade's root row spans 0.8 of its width
+        self.assertGreaterEqual(min(widths), .0034)
+        self.assertLessEqual(max(widths), .0076)
+        for r in ribbons[:400]:
+            line = centreline(r)
+            reach = math.dist(line[0][:2], line[-1][:2])
+            self.assertLess(reach, .75 * line[-1][2], 'a rough blade lies down instead of standing')
+
+    def test_primary_rough_is_pga_height_with_the_deep_roughs_structure(self):
+        # PGA Tour primary rough is mown to about 3-4 inches: 65-100 mm here, median about 82 mm (3.25 in).
+        ribbons, heights = blade_heights('RoughPrimary')
+        deep, _ = blade_heights('RoughDeep')
+        self.assertGreaterEqual(heights[0], .064)
+        self.assertLessEqual(heights[-1], .101)
+        self.assertTrue(.078 <= heights[len(heights) // 2] <= .088, heights[len(heights) // 2])
+        self.assertTrue(.9 <= len(ribbons) / len(deep) <= 1.1, 'the primary rough keeps the deep rough\'s density')
+        widths = [math.dist(r[0], r[1]) / .8 for r in ribbons]
+        self.assertGreaterEqual(min(widths), .003)
+        self.assertLessEqual(max(widths), .0072)
+        for r in ribbons[:400]:
+            line = centreline(r)
+            self.assertLess(math.dist(line[0][:2], line[-1][:2]), .75 * line[-1][2])
+
+    def test_roughs_are_bunched_into_tufts(self):
+        # Blade counts in 4 cm cells vary far more than evenly scattered roots would (Poisson): dense tufts with
+        # thinner grass between them, not an even carpet.
+        for family in ROUGHS:
+            roots = [root(r) for r in blades(family, (.5, .5), 1731)]
+            counts = [0] * 144
+            for x, y in roots:
+                counts[min(11, int((x + .25) / (.5 / 12))) * 12 + min(11, int((y + .25) / (.5 / 12)))] += 1
+            mean = statistics.mean(counts)
+            with self.subTest(family=family):
+                self.assertGreater(statistics.pstdev(counts) / mean, 1.4 / math.sqrt(mean))
+
+    def test_tufts_lean_outwards_at_their_roughs_height(self):
+        self.assertEqual(TUFTS, {family: ((.18, 'Tuft'),) for family in ROUGH_TUFTS})
+        bands = {'RoughDeepTuft': (.11, .22), 'RoughPrimaryTuft': (.07, .105)}
+        for family, (low, high) in bands.items():
+            for seed in range(1731, 1735):
+                ribbons = [b.vertices for b in tuft_layout(family, .18, seed)]
+                self.assertTrue(45 <= len(ribbons) <= 80)
+                heights = [max(v[2] for v in r) for r in ribbons]
+                self.assertGreaterEqual(min(heights), low, family)
+                self.assertLessEqual(max(heights), high, family)
+                outward = sum(math.hypot(*centreline(r)[-1][:2]) > math.hypot(*root(r)) for r in ribbons)
+                self.assertGreater(outward / len(ribbons), .8)
+            vertices = mesh_data(family, (.18, .18), 1731, shape='tuft')[0]
+            self.assertAlmostEqual(min(v[2] for v in vertices), -TUFT_SINK)
+
+    def test_rooted_meshes_record_each_blades_root(self):
+        self.assertEqual(set(ROOTED_FAMILIES), set(ROOTED_SURFACES))
+        self.assertEqual(set(ROOTED_FAMILIES), {*ROUGHS, *ROUGH_TUFTS, 'FirstCutTraining'})
+        cases = [('RoughPrimary', (.125, .125), 'square'), ('RoughDeep', (.125, .125), 'square'),
+                 ('FirstCutTraining', (.0625, .0625), 'square'), ('RoughPrimaryTuft', (.18, .18), 'tuft'),
+                 ('RoughDeepTuft', (.18, .18), 'tuft')]
+        for family, size, shape in cases:
+            vertices, faces = mesh_data(family, size, 1731, shape=shape)[:2]
+            roots = mesh_roots(family, size, 1731, shape=shape)
+            self.assertEqual(len(roots), len(vertices))
+            for face in faces:
+                self.assertEqual(len({roots[i] for i in face}), 1, f'{family}: a face spans two blades')
+            # Each blade's root is the midpoint of its two lowest vertices, at the sunk root height.
+            for i in range(0, len(vertices), 2):
+                if vertices[i][2] == min(v[2] for v in vertices[i:i + 2]) and roots[i] != roots[i - 1 if i else 1]:
+                    mid = tuple((vertices[i][k] + vertices[i + 1][k]) / 2 for k in range(3))
+                    self.assertLess(math.dist(mid, roots[i]), 1e-9)
+            offsets = root_offsets(vertices, roots)
+            for (x, y, z), (dx, dy, dz), (rx, ry, rz) in zip(vertices, offsets, roots):
+                # Unreal flips Blender's Y on import: the offset is stored for Unreal's axes, in centimetres.
+                self.assertAlmostEqual(x + dx / 100, rx)
+                self.assertAlmostEqual(-y + dy / 100, -ry)
+                self.assertAlmostEqual(z - dz / 100, rz)
+                self.assertGreaterEqual(dz, -1e-9)
+
     def test_roots_stay_in_the_tile_and_tips_overlap_without_flattening(self):
         for family, spec in SURFACES.items():
             size=(.0625,.0625)
@@ -123,7 +239,9 @@ class TurfRulesTest(unittest.TestCase):
         self.assertGreaterEqual(sorted(tips)[len(tips)//10],.85)
 
     def test_footprints_halve_for_tiled_placement(self):
-        self.assertTrue(set(FOOTPRINTS)<=set(SURFACES))
+        self.assertEqual(set(FOOTPRINTS) - set(SURFACES), {*ROUGHS, 'FirstCutTraining'})
+        for family in ROUGHS:
+            self.assertEqual(FOOTPRINTS[family], FOOTPRINTS['Rough'])
         self.assertNotIn('Green',FOOTPRINTS)
         for family,footprints in FOOTPRINTS.items():
             squares=[size[0] for size,label in footprints if size[0]==size[1]]
@@ -133,6 +251,12 @@ class TurfRulesTest(unittest.TestCase):
         self.assertNotIn('Edge',[label for _,label in FOOTPRINTS['Rough']])
         for family in ('Fairway','FirstCut','Collar'):
             self.assertEqual([label for _,label in FOOTPRINTS[family]],['50cm','25cm','125mm','625mm','Edge'])
+
+    def test_training_collar_blades_stay_between_fairway_and_tapered_rough(self):
+        heights = [max(v[2] for v in blade) for seed in range(1731, 1735)
+                   for blade in blades('FirstCutTraining', (.25, .25), seed)]
+        self.assertTrue(all(.032 <= height <= .036 for height in heights))
+        self.assertAlmostEqual(sum(heights) / len(heights), .034, places=3)
 
 
 def root(ribbon):

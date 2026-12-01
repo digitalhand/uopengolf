@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "OpenGolfTerrain.h"
 #include "OpenFairwayBall.h"
 #include "OpenFairwayPhysicalMaterial.h"
@@ -27,6 +28,17 @@ bool FRangeTerrainContactTest::RunTest(const FString& Parameters)
         Area = *It;
     if (!TestNotNull(TEXT("Saved range has a terrain area"), Area))
         return false;
+    TActorIterator<AUOpenGolfRange> Range(World);
+    if (TestTrue(TEXT("Saved range has an assigned mowing collection"), Range && Range->TurfMowing))
+    {
+        FLinearColor Direction;
+        const FVector Expected = (Range->GetCupLocation() - Range->GetTeeLocation()).GetSafeNormal2D();
+        auto* Collection = World->GetParameterCollectionInstance(Range->TurfMowing);
+        if (TestTrue(TEXT("Mowing direction is available before Play"),
+                Collection->GetVectorParameterValue(TEXT("MowingDirection"), Direction)))
+            TestTrue(TEXT("Editor mowing follows the tee-to-pin line"),
+                FVector(Direction.R, Direction.G, 0).Equals(Expected, 0.001));
+    }
     FVector2D BunkerCenter = FVector2D::ZeroVector;
     if (!TestTrue(TEXT("Saved range has a bunker probe inside its sand outline"), Area->Definition && FindRangeBunkerCenter(*Area->Definition, BunkerCenter)))
         return false;

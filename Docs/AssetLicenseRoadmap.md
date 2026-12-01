@@ -1,5 +1,13 @@
 # Asset licence additions
 
+## Training mowing and rough edges — 2026-11-30
+
+Training uses directional shade on the fairway and a separate 34 mm fairway collar. The primary and deep rough
+tiles and tufts come from the project's maintained Blender grass. OpenTeeGolf and the screenshots supplied by
+the owner served as visual references. All meshes, textures and material code in this change are project work.
+See [the Training palette and workflow](TurfWorkflow.md#current-turf-palette) and the
+[Training turf checks](PhasesStatus.md#training-turf-approval-and-brighter-sunset--2026-11-30).
+
 ## Hunter Ranch course data — 2026-11-24
 
 The downloadable Hunter Ranch course (`Plugins/HunterRanch`, not part of the base game) is built from:

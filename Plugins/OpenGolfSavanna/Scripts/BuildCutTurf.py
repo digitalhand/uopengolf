@@ -102,6 +102,8 @@ def family_meshes(family):
 
 
 def vegetation(family, meshes):
+    """A maintained family's tiled preset. The Training sample's presets come from training_turf.PRESETS
+    (ApplyTrainingTurf.py)."""
     preset = terrain.create_data('DA_Turf'+family+'Grass', ue.OpenGolfVegetationPreset, 'CutTurf/Presets')
     settings = {'kind': ue.OpenGolfVegetationKind.GROUND_COVER, 'placement_pattern': ue.OpenGolfPlacementPattern.TILED,
                 'surface': getattr(ue.OpenFairwaySurface, SURFACE[family]), 'meshes': [],

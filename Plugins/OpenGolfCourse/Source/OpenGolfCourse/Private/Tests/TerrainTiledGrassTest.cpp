@@ -152,6 +152,80 @@ bool FTerrainTiledGrassTest::RunTest(const FString& Parameters)
         bFollowsTerrain &= FMath::Fmod(FMath::Fmod(Point.Transform.Rotator().Yaw - 30, 90.0) + 90.001, 90.0) < 0.01;
     TestTrue(TEXT("The grid turns with the terrain"), bFollowsTerrain);
 
+    {
+        P->RoughEdgeTaperM = 1.2f;
+        TArray<FOpenGolfScatterPoint> Tapered;
+        TestTrue(TEXT("Tapered fill succeeds"), D->Scatter(*P, nullptr, FlatGround, Tapered, Error));
+        bool bKeptPlacement = Tapered.Num() == First.Num();
+        bool bCorrectHeights = bKeptPlacement, bNearFairway = false, bNearTee = false, bFullHeight = false;
+        for (int32 I = 0; I < FMath::Min(First.Num(), Tapered.Num()); ++I)
+        {
+            const auto& Before = First[I];
+            const auto& After = Tapered[I];
+            const FVector2D Center = FVector2D(Before.Transform.GetLocation()) / 100;
+            const double FromFairway = D->DistanceFromSurface(Center, EOpenFairwaySurface::Fairway);
+            const double FromTee = D->TeeBoxDistance(Center);
+            const double Scale = After.Transform.GetScale3D().Z;
+            bKeptPlacement &= After.Transform.GetLocation().Equals(Before.Transform.GetLocation()) &&
+                After.Transform.GetRotation().Equals(Before.Transform.GetRotation()) &&
+                FVector2D(After.Transform.GetScale3D()).Equals(FVector2D(1, 1)) && After.Tile == Before.Tile && After.Seed == Before.Seed;
+            const double Distance = FMath::Min(FromFairway, FromTee);
+            bCorrectHeights &= Scale >= 0.45 && Scale <= 1.0 && (Distance >= 1.2 ? Scale == 1.0 : Scale < 1.0);
+            bNearFairway |= FromFairway < 0.5 && Scale < 0.66;
+            bNearTee |= FromTee < 0.5 && Scale < 0.66;
+            bFullHeight |= Distance > 1.2 && Scale == 1;
+        }
+        TestTrue(TEXT("Only tile height changes"), bKeptPlacement);
+        TestTrue(TEXT("Fairway and tee edges taper into full-height rough"), bCorrectHeights && bNearFairway && bNearTee && bFullHeight);
+        P->RoughEdgeTaperM = -1;
+        TestFalse(TEXT("Negative taper is rejected"), D->Scatter(*P, nullptr, FlatGround, Tapered, Error));
+        P->RoughEdgeTaperM = 0;
+    }
+
+    {
+        P->RoughEdgeTaperM = 1.2f;
+        P->VisualFairwayCollarWidthM = 2;
+        auto* Fringe = NewObject<UOpenGolfSurfacePreset>();
+        Fringe->Surface = EOpenFairwaySurface::Fringe;
+        FOpenGolfTerrainRegion& Region = D->Regions.AddDefaulted_GetRef();
+        Region.Surface = Fringe;
+        Region.OutlineM = {{7.2, -2}, {10, -2}, {10, 2}, {7.2, 2}};
+        TArray<FOpenGolfScatterPoint> Collared;
+        TestTrue(TEXT("Rough placement with a visual collar succeeds"), D->Scatter(*P, nullptr, FlatGround, Collared, Error));
+        bool bOutsideCollar = !Collared.IsEmpty(), bApproachHasRough = false, bTaperedAtCollar = false;
+        for (const auto& Point : Collared)
+        {
+            const FVector2D Center = FVector2D(Point.Transform.GetLocation()) / 100;
+            const double FairwayDistance = D->DistanceFromSurface(Center, EOpenFairwaySurface::Fairway);
+            const double FringeDistance = D->DistanceFromSurface(Center, EOpenFairwaySurface::Fringe);
+            bOutsideCollar &= FairwayDistance >= 2 || FringeDistance <= 1;
+            bApproachHasRough |= Center.X > 6 && Center.X < 7.2 && FMath::Abs(Center.Y) < 1;
+            bTaperedAtCollar |= FairwayDistance > 2 && FairwayDistance < 2.6 && FringeDistance > 2 &&
+                Point.Transform.GetScale3D().Z >= 0.50 && Point.Transform.GetScale3D().Z < 0.75;
+        }
+        TestTrue(TEXT("Tall rough stays outside the visual collar"), bOutsideCollar);
+        TestTrue(TEXT("The gap next to the green fringe keeps rough blades"), bApproachHasRough);
+        TestTrue(TEXT("Rough tapers at the new outer edge"), bTaperedAtCollar);
+        TestTrue(TEXT("The visual collar still plays as rough"), D->SurfaceAt(FVector2D(0, 5))->Surface == EOpenFairwaySurface::Rough);
+        P->RoughEdgeTaperM = 0;
+        P->bFillVisualFairwayCollar = true;
+        TArray<FOpenGolfScatterPoint> ShortTiles;
+        TestTrue(TEXT("Short collar placement succeeds"), D->Scatter(*P, nullptr, FlatGround, ShortTiles, Error));
+        bool bShortGrassFillsCollar = !ShortTiles.IsEmpty();
+        for (const auto& Point : ShortTiles)
+        {
+            const FVector2D Center = FVector2D(Point.Transform.GetLocation()) / 100;
+            const double FairwayDistance = D->DistanceFromSurface(Center, EOpenFairwaySurface::Fairway);
+            const double FringeDistance = D->DistanceFromSurface(Center, EOpenFairwaySurface::Fringe);
+            bShortGrassFillsCollar &= FairwayDistance > 0 && FairwayDistance < 2 && FringeDistance > 1 &&
+                Point.Transform.GetScale3D().Equals(FVector::OneVector);
+        }
+        TestTrue(TEXT("Short blades fill the collar and preserve the gap before the fringe"), bShortGrassFillsCollar);
+        D->Regions.Pop();
+        P->bFillVisualFairwayCollar = false;
+        P->VisualFairwayCollarWidthM = 0;
+    }
+
     TArray<FOpenGolfScatterPoint> None;
     D->Scatter(*P, nullptr, [](FVector2D, FVector&, FVector&) { return false; }, None, Error);
     TestTrue(TEXT("Missing ground stays empty"), None.IsEmpty());

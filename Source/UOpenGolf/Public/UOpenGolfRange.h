@@ -9,6 +9,7 @@
 #include "UOpenGolfRange.generated.h"
 
 class UPostProcessComponent;
+class UMaterialParameterCollection;
 class USceneCaptureComponent2D;
 struct FHoleMapBuild;
 class UTexture2D;
@@ -32,6 +33,7 @@ public:
     AUOpenGolfRange();
     virtual void Tick(float DeltaSeconds) override;
     virtual void OnConstruction(const FTransform& Transform) override;
+    virtual void PostRegisterAllComponents() override;
     virtual bool ShouldTickIfViewportsOnly() const override { return bPreviewWindInEditor; }
 
     /** Adds daylight, the view settings and the flagstick as separate actors once; existing layout actors are kept. */
@@ -68,6 +70,10 @@ public:
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "UOpenGolf|Terrain")
     TObjectPtr<AOpenGolfTerrainArea> Terrain;
+
+    /** A collection with a MowingDirection vector. Its blue channel carries the visual fairway collar width. */
+    UPROPERTY(EditInstanceOnly, Category = "UOpenGolf|Terrain")
+    TObjectPtr<UMaterialParameterCollection> TurfMowing;
 
     UFUNCTION(CallInEditor, BlueprintCallable, Category = "UOpenGolf|Terrain")
     void AlignLayoutToTerrain();
@@ -174,6 +180,7 @@ private:
     template <typename T>
     T* AddLayoutComponent(FName Name, const TCHAR* Folder);
     void UpdateGrass();
+    void ApplyTurfMowing();
 
     /**
      * Moves a hole map build on, or starts one for a stale map when the scene is ready (or an interim one when it has

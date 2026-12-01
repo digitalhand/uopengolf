@@ -3,9 +3,8 @@
 
 Every ground material and the blades evaluate the same function of world position, so a seam
 between two ground materials shows no change of colour and a blade matches the ground under it.
-Layers, lowest first: rough, fairway, bunker lip, collar, green, tee. The rough layer is the 50 mm cut-turf rough
-(2026-11-20); the savanna ground blends it out into the desert beyond the rough band. The fairway meets the rough at a
-mowing line: its first-cut band was removed on 2026-11-23, leaving a fringe (collar) only around the green. Signed
+Layers, lowest first: rough, fairway first cut, fairway, bunker lip, green fringe, green, tee. The savanna ground
+blends the rough out into the desert beyond the rough band. Signed
 distances come from T_CourseSurfaceField (turf_mask.py); the square tee box is analytic. Each family mixes its mid tone
 with drier and lusher patch tones (turf_palette.py) by world-space noise. The fairway and rough textures and the relief
 normal map are hex tiled (turf_tiling.py), so their 50 cm repeat shows no straight lines down a fairway (2026-11-26).
@@ -14,10 +13,12 @@ import json
 from pathlib import Path
 
 import unreal as ue
+import asset_naming as names
 import course_assets as a
 import BuildTerrainAssets as terrain
 import turf_palette as palette
 import turf_tiling as tiling
+import training_turf as training
 
 FAMILIES = ('Fairway', 'Collar', 'Green', 'Tee', 'Rough')
 # The fairway's first cut, no longer drawn (2026-11-23); drop_retired_nodes removes its field nodes.
@@ -31,7 +32,7 @@ DEFAULTS = {'TextureSizeCm': 50, 'DetailStrength': 1.35, 'MacroStrength': .15, '
 # blades (2026-11-20). The fairway takes the same stretch in the rough's style (2026-11-26) and keeps its mowing
 # stripes. Lower DetailStrength first if either shimmers.
 FAMILY_DEFAULTS = {'Fairway': {'StripeContrast': .06, 'DetailStrength': 2.0},
-                   'Tee': {'StripeContrast': .04, 'StripePeriodCm': 100}, 'Rough': {'DetailStrength': 2.0}}
+                   'Rough': {'DetailStrength': 2.0}}
 # M_CutTurfRough used all 16 texture samplers (savanna ground, course field, first-cut relief) before the first-cut
 # layer was removed; these families' textures use the shared wrap sampler instead of their own.
 SHARED_SAMPLER = ('Rough',)
@@ -40,6 +41,24 @@ RETIRED_EDGES = ('FirstCutWidthM', 'FirstCutOuterEdgeM')
 FIELD_PATH = '/OpenGolfSavanna/CutTurf/Textures/T_CourseSurfaceField'
 PLACEHOLDER = '/OpenGolfSavanna/Shared/Textures/T_WhiteMask'
 GROUP = 'Turf field'
+MOWING_FOLDER = 'CutTurf/Materials'
+MOWING_COLLECTION = names.join('MPC_', 'TurfMowing')
+MOWING_HLSL = '''
+float2 direction=Direction.xy;
+float2 across=float2(-direction.y,direction.x);
+float phase=dot((P.xy-Origin.xy)*0.01,across)/max(Width,0.01);
+float stripeShape=2.0*smoothstep(-0.35,0.35,cos(3.14159265*phase))-1.0;
+float resolved=1.0-smoothstep(0.08,0.45,fwidth(phase));
+float along=clamp(2.0*dot(View.xy,direction),-1.0,1.0);
+float shade=-Amount*saturate(stripeShape*along)*resolved;
+band=lerp(band,min(band,shade),step(0.5,dot(direction,direction)));
+if (Training.x>0.0)
+{
+    float lightWeight=0.5-0.5*stripeShape*along*resolved;
+    float3 tone=lerp(Dark,Light,saturate(lightWeight));
+    return lerp(base,tex,Detail)*(tone/max(T,0.001))*(1+(Bright-0.5)*Strength);
+}
+'''
 
 # Signed distances in terrain metres (negative inside), then each layer's coverage. The tee box,
 # fairway, collar and green edges are mowing lines.
@@ -53,18 +72,69 @@ float green=1-smoothstep(-eg,eg,d.y);
 float lip=(1-smoothstep(0,max(LipW,0.001),d.w))*smoothstep(-0.02,0.02,d.w);
 float2 t=abs(L-TeeBox.xy)-TeeBox.zw; float tb=length(max(t,0))+min(max(t.x,t.y),0);
 float et=max(Mow,fwidth(tb)); float tee=(TeeBox.z>0&&TeeBox.w>0)?1-smoothstep(-et,et,tb):0;
+float firstCut=0;
+if (Training.x>0.0)
+{
+    float outer=max(d.x-Training.y,1.0-d.z);
+    float edge=max(Mow,fwidth(outer));
+    firstCut=(1-smoothstep(-max(0.24,edge),edge,outer))*smoothstep(0.0,max(Mow,fwidth(d.w)),d.w);
+}
 '''
-COLOR_HLSL = FIELD_HLSL + '''float3 c=lerp(Base,Fairway,fairway);
+COLOR_HLSL = FIELD_HLSL + '''float3 c=lerp(Base,FirstCut,firstCut);
+c=lerp(c,Fairway,fairway);
 c*=lerp(1,LipShade,lip);
 c=lerp(c,Collar,collar);
 c=lerp(c,Green,green);
 return lerp(c,Tee,tee);'''
 # Maintained turf on the rough ground: the fairway's mowing edge where it overlaps the rough mesh, and the tee.
-COVERAGE_HLSL = FIELD_HLSL + 'return saturate(max(fairway,tee));'
+COVERAGE_HLSL = FIELD_HLSL + 'return saturate(max(firstCut,max(fairway,tee)));'
+# The Training sample's rough (training_turf.py): its one-hue tone and shade with distance. Never mow lines on rough.
+ROUGH_SAMPLE_HLSL = '''float3 tint=Training.x>0.0?TrainingTone/max(T,0.001):1.0;
+float3 c=lerp(base,tex,Detail)*(1+(Bright-0.5)*Strength)*tint;
+if (Training.x>0.0)
+    c*=lerp(1.0,FarShade,smoothstep(FarStart,max(FarEnd,FarStart+1.0),distance(P,Camera)));
+return c;'''
+# Collar (green fringe), green and tee take their one-hue tones while the sample is on.
+TONE_SAMPLE_HLSL = '''float3 tint=Training.x>0.0?TrainingTone/max(T,0.001):1.0;
+return lerp(base,tex,Detail)*(1+(Bright-0.5)*Strength)*tint;'''
 
 
 def field_texture():
     return ue.load_asset(FIELD_PATH) or ue.load_asset(PLACEHOLDER)
+
+
+def mowing_collection():
+    """MowingDirection (written by the range) and the Training sample's TrainingTurf switch (saved here)."""
+    path = f'/OpenGolfSavanna/{MOWING_FOLDER}/{MOWING_COLLECTION}'
+    collection = ue.load_asset(path) if a.LIB.does_asset_exist(path) else None
+    if not collection:
+        collection = a.load_or_create(MOWING_FOLDER, MOWING_COLLECTION, ue.MaterialParameterCollection,
+                                      ue.MaterialParameterCollectionFactoryNew())
+    parameters = list(collection.get_editor_property('vector_parameters'))
+    names = [str(p.get_editor_property('parameter_name')) for p in parameters]
+    if names == ['MowingDirection', training.GATE_PARAMETER]:
+        return collection
+    if names not in ([], ['MowingDirection']):
+        raise RuntimeError(f'{path} has unexpected parameters {names}')
+    for name, default in (('MowingDirection', (0, 0, 0, 0)), (training.GATE_PARAMETER, training.GATE_OFF)):
+        if name not in names:
+            parameter = ue.CollectionVectorParameter()
+            parameter.set_editor_property('parameter_name', name)
+            parameter.set_editor_property('default_value', ue.LinearColor(*default))
+            parameters.append(parameter)
+    collection.set_editor_property('vector_parameters', parameters)
+    return a.save(collection)
+
+
+def set_training_gate(on):
+    """Turn the Training turf sample on or off for every map that uses the collection (only the Training map)."""
+    collection = mowing_collection()
+    parameters = list(collection.get_editor_property('vector_parameters'))
+    for parameter in parameters:
+        if str(parameter.get_editor_property('parameter_name')) == training.GATE_PARAMETER:
+            parameter.set_editor_property('default_value', ue.LinearColor(*(training.GATE_ON if on else training.GATE_OFF)))
+    collection.set_editor_property('vector_parameters', parameters)
+    return a.save(collection)
 
 
 def _texture(path):
@@ -75,6 +145,23 @@ def _texture(path):
     if texture.get_editor_property('virtual_texture_streaming'):
         raise RuntimeError(f'{path} is a virtual texture; hex tiling samples ordinary textures only')
     return texture
+
+
+def _mowing_direction(material):
+    return a.node(material, ue.MaterialExpressionCollectionParameter, 'TurfMowingDirection',
+                  collection=mowing_collection(), parameter_name='MowingDirection'), ''
+
+
+def training_gate(material):
+    return a.node(material, ue.MaterialExpressionCollectionParameter, 'TurfTrainingGate',
+                  collection=mowing_collection(), parameter_name=training.GATE_PARAMETER), ''
+
+
+def _training_tone(material, name):
+    return a.vector(material, 'Training' + name, (*training.TONES[name], 1), GROUP), 'RGB'
+
+
+TRAINING_TONE = {'Rough': 'Rough', 'Collar': 'Collar', 'Green': 'Green', 'Tee': 'Tee'}
 
 
 def hex_tiled(material, desc, parameter, texture, sampler_type, code, inputs, output_type):
@@ -109,16 +196,41 @@ def family_color(material, family, position, hue, bright, hex_families=tiling.HE
                          sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_COLOR, **shared)
         a.connect(uv, texture, 'UVs')
         grain = (texture, 'RGB')
-    return a.custom(material, family + 'FieldColor', palette.FAMILY_COLOR_HLSL,
-                    {'C': grain, 'P': (position, ''), 'Hue': (hue, ''), 'Bright': (bright, ''),
-                     'T': color('TargetColor'), 'Dry': color('DryColor'), 'Lush': color('LushColor'),
-                     'M': color('TextureMean'), 'HueAmount': scalar('HueAmount'),
-                     'Detail': scalar('DetailStrength'), 'Strength': scalar('MacroStrength'),
-                     'Contrast': scalar('StripeContrast'), 'Period': scalar('StripePeriodCm')},
-                    ue.CustomMaterialOutputType.CMOT_FLOAT3)
+    inputs = {'C': grain, 'P': (position, ''), 'Hue': (hue, ''), 'Bright': (bright, ''),
+              'T': color('TargetColor'), 'Dry': color('DryColor'), 'Lush': color('LushColor'),
+              'M': color('TextureMean'), 'HueAmount': scalar('HueAmount'),
+              'Detail': scalar('DetailStrength'), 'Strength': scalar('MacroStrength')}
+    code = palette.FAMILY_PATCH_HLSL + 'return lerp(base,tex,Detail)*(1+(Bright-0.5)*Strength);'
+    if family == 'Fairway':
+        inputs.update({
+            'Direction': _mowing_direction(material),
+            'Origin': (a.vector(material, 'FieldOriginCm', (0, 0, 0, 0), GROUP), 'RGB'),
+            'View': (a.node(material, ue.MaterialExpressionCameraVectorWS, 'TurfMowingView'), ''),
+            'Width': (a.scalar(material, 'FairwayMowingPassWidthM', 3.2, family), ''),
+            'Amount': (a.scalar(material, 'FairwayMowingContrast', .20, family), ''),
+            'Contrast': scalar('StripeContrast'), 'Period': scalar('StripePeriodCm'),
+            'Light': _training_tone(material, 'FairwayLight'), 'Dark': _training_tone(material, 'FairwayDark'),
+            'Training': training_gate(material),
+        })
+        code = palette.FAMILY_TONE_HLSL + MOWING_HLSL + palette.FAMILY_COLOR_RETURN_HLSL
+    elif family == 'Rough':
+        # Rough is never mown in lines (turf_roughs.MOW_LINES): the rough takes its tone and the far shade only.
+        far = training.FAR_ROUGH
+        inputs.update({
+            'Training': training_gate(material), 'TrainingTone': _training_tone(material, 'Rough'),
+            'Camera': (a.node(material, ue.MaterialExpressionCameraPositionWS, 'TurfCamera'), ''),
+            'FarStart': (a.scalar(material, 'RoughFarShadeStartCm', far['RoughFarShadeStartCm'], family), ''),
+            'FarEnd': (a.scalar(material, 'RoughFarShadeEndCm', far['RoughFarShadeEndCm'], family), ''),
+            'FarShade': (a.scalar(material, 'RoughFarShade', far['RoughFarShade'], family), ''),
+        })
+        code = palette.FAMILY_PATCH_HLSL + ROUGH_SAMPLE_HLSL
+    elif family in TRAINING_TONE:
+        inputs.update(Training=training_gate(material), TrainingTone=_training_tone(material, TRAINING_TONE[family]))
+        code = palette.FAMILY_PATCH_HLSL + TONE_SAMPLE_HLSL
+    return a.custom(material, family + 'FieldColor', code, inputs, ue.CustomMaterialOutputType.CMOT_FLOAT3)
 
 
-def _field_inputs(material, position):
+def field_inputs(material, position):
     origin = a.vector(material, 'FieldOriginCm', (0, 0, 0, 0), GROUP)
     forward = a.vector(material, 'FieldForward', (1, 0, 0, 0), GROUP)
     bounds = a.vector(material, 'FieldBoundsM', (0, 0, 1, 1), GROUP)
@@ -139,7 +251,8 @@ def _field_inputs(material, position):
                       ue.CustomMaterialOutputType.CMOT_FLOAT1)
     inputs = {'S': (sample, 'RGBA'), 'R': (a.vector(material, 'FieldRangesM', (2.5, 1.5, 1.5, 1.5), GROUP), 'RGBA'),
               'P': (position, ''), 'O': (origin, 'RGBA'), 'F': (forward, 'RGBA'), 'N': (wobble, ''),
-              'TeeBox': (a.vector(material, 'TeeBoxM', (0, 0, 2.5, 2.5), GROUP), 'RGBA')}
+              'TeeBox': (a.vector(material, 'TeeBoxM', (0, 0, 2.5, 2.5), GROUP), 'RGBA'),
+              'Training': training_gate(material)}
     names = {'Wob': 'EdgeWobbleM', 'Mow': 'MowEdgeM', 'LipW': 'LipWidthM', 'LipShade': 'LipShade'}
     inputs.update({pin: (a.scalar(material, name, EDGES[name], GROUP), '') for pin, name in names.items()})
     return inputs
@@ -178,14 +291,33 @@ def field_color(material, ground=None, weight=None, hex_families=tiling.HEX_TILE
             raise ValueError('A ground beyond the rough needs its rough weight')
         base = (a.custom(material, 'TurfRoughBand', 'return lerp(G,R,saturate(W));',
                          {'G': ground, 'R': base, 'W': weight}, ue.CustomMaterialOutputType.CMOT_FLOAT3), '')
-    inputs = dict(_field_inputs(material, position), Base=base, **colors)
+    grain = a.node(material, ue.MaterialExpressionTextureSample, 'TrainingFirstCutGrain',
+                   texture=_texture('/OpenGolfSavanna/CutTurf/Textures/FirstCut/T_TurfFirstCut_D'),
+                   sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_COLOR,
+                   sampler_source=ue.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+    uv = a.custom(material, 'TrainingFirstCutUV', 'return P.xy/50.0;', {'P': (position, '')},
+                  ue.CustomMaterialOutputType.CMOT_FLOAT2)
+    a.connect(uv, grain, 'UVs')
+    rough_tones = {pin: (a.vector(material, 'Rough' + name, (.07, .15, .03, 1), 'Rough'), 'RGB')
+                   for pin, name in (('T', 'TargetColor'), ('Dry', 'DryColor'), ('Lush', 'LushColor'))}
+    first_cut = a.custom(material, 'TrainingFirstCutColor',
+                         'float3 M=float3(0.04911,0.107635,0.025222);\n'
+                         + palette.FAMILY_PATCH_HLSL
+                         + '\nfloat3 tint = TrainingTone/max(T,0.001);'
+                         + '\nreturn lerp(base,tex,0.65)*(1+(Bright-0.5)*Strength)*tint;',
+                         {**rough_tones, 'TrainingTone': _training_tone(material, 'FirstCut'), 'C': (grain, 'RGB'),
+                          'Hue': (hue, ''), 'Bright': (bright, ''),
+                          'HueAmount': (a.scalar(material, 'RoughHueAmount', DEFAULTS['HueAmount'], 'Rough'), ''),
+                          'Strength': (a.scalar(material, 'RoughMacroStrength', DEFAULTS['MacroStrength'], 'Rough'), '')},
+                         ue.CustomMaterialOutputType.CMOT_FLOAT3)
+    inputs = dict(field_inputs(material, position), Base=base, FirstCut=(first_cut, ''), **colors)
     return a.custom(material, 'TurfFieldColor', COLOR_HLSL, inputs, ue.CustomMaterialOutputType.CMOT_FLOAT3)
 
 
 def field_coverage(material):
     """How much of this pixel is maintained turf (the fairway's edge or the tee) rather than the rough beyond."""
     position = a.node(material, ue.MaterialExpressionWorldPosition, 'TurfWorldPosition')
-    return a.custom(material, 'TurfFieldCoverage', COVERAGE_HLSL, _field_inputs(material, position),
+    return a.custom(material, 'TurfFieldCoverage', COVERAGE_HLSL, field_inputs(material, position),
                     ue.CustomMaterialOutputType.CMOT_FLOAT1)
 
 
@@ -196,7 +328,7 @@ def retired_node_names():
     for family in RETIRED:
         names.update(family + suffix for suffix in ('FieldUV', 'FieldTexture', 'FieldColor'))
         names.update(f'Param.{family}{name}' for name in SCALARS + VECTORS)
-    return names | {'Param.' + name for name in RETIRED_EDGES}
+    return names | {'Param.' + name for name in RETIRED_EDGES + ('TrainingFirstCut', 'TrainingFirstCutDry', 'TrainingFirstCutLush')}
 
 
 def replaced_node_names(hex_families=tiling.HEX_TILED_FAMILIES):
@@ -218,7 +350,12 @@ def drop_nodes(material, names):
 def drop_retired_nodes(material, hex_families=tiling.HEX_TILED_FAMILIES):
     """Delete the retired layers' unconnected nodes, so their parameters no longer show on the instances, and the
     samples hex tiling replaced."""
-    return drop_nodes(material, retired_node_names() | replaced_node_names(hex_families))
+    # Only the fairway is mown in lines; the rough's mow lines (Training sample, removed 2026-11-30) are dropped too.
+    stripes = {f'Param.{family}{setting}' for family in FAMILIES if family != 'Fairway'
+               for setting in ('StripeContrast', 'StripePeriodCm', 'MowingPassWidthM', 'MowingContrast')}
+    # Parameters of the first attempt at the Training turf (2026-11-30), replaced by the one-hue Training tones.
+    stripes.update({'Param.TrainingFirstCut', 'Param.TrainingFirstCutDry', 'Param.TrainingFirstCutLush'})
+    return drop_nodes(material, retired_node_names() | replaced_node_names(hex_families) | stripes)
 
 
 def surface_normal(material, family, parameter=None):
