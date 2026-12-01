@@ -173,6 +173,12 @@ bool FRoundSelectionCustomTest::RunTest(const FString&)
         TestEqual(TEXT("The first picked hole starts"), Mode.GetHoleNumber(), 3);
         TestTrue(TEXT("A wind from straight down hole 3 is a headwind on its tee shot"), WindAlongTeeShot(Mode, 2) < -1.0f);
         TestEqual(TEXT("Gimmie off concedes nothing"), Mode.GetGimmieRadiusFeet(), 0.0f);
+        // The Game settings' Gimmie, changed during the round, applies to it.
+        Mode.SetRoundGimmie(ShortGimmieFeet);
+        TestEqual(TEXT("Turned on mid-round"), Mode.GetGimmieRadiusFeet(), static_cast<float>(ShortGimmieFeet));
+        TestEqual(TEXT("The round's setup carries it"), Mode.GetRoundSetup().AppliedGimmieFeet(), ShortGimmieFeet);
+        Mode.SetRoundGimmie(0);
+        TestEqual(TEXT("And off again"), Mode.GetGimmieRadiusFeet(), 0.0f);
         ExpectDaylight(*this, Mode);
     });
     return true;

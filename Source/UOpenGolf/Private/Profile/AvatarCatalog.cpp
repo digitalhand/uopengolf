@@ -3,6 +3,7 @@
 #include "Engine/Texture2D.h"
 #include "OpenGolfOnlineSubsystem.h"
 #include "OpenGolfSettings.h"
+#include "Play/OpenGolfRoundSetup.h"
 #include "UObject/WeakObjectPtr.h"
 
 namespace AvatarCatalog
@@ -92,5 +93,13 @@ namespace PlayerAvatar
         UTexture2D* Picture = Online->GetPicture();
         const FChoice Choice = Resolve(Preferences, Online->GetAccountKey(), Picture != nullptr);
         return Choice.IsAccountPicture() ? Picture : AvatarCatalog::LoadTexture(*Choice.BuiltIn);
+    }
+
+    UTexture2D* SeatTexture(const OpenGolfPlay::FOpenGolfRoundPlayer& Player, const GolfSettings::FPreferences& Preferences,
+        const UOpenGolfOnlineSubsystem* Online)
+    {
+        if (Player.bAccount)
+            return Texture(Preferences, Online);
+        return Online && !Player.PictureUrl.IsEmpty() ? Online->FindSeatPicture(Player.PictureUrl) : nullptr;
     }
 } // namespace PlayerAvatar

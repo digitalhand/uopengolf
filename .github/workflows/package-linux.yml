@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Start from Actions > Package Linux > Run workflow and choose a branch or version tag.
-# Branch builds produce artifacts; version tags also attach archives to a draft release.
+# Branch builds produce artifacts; version tags also attach archives to an unpublished release for review.
 # This public repository's self-hosted runners must never run pull request workflows.
 name: Package Linux
 run-name: Package Linux @ ${{ github.ref_name }}
@@ -113,7 +113,7 @@ jobs:
         run: rm -rf -- Packaged
 
   release-linux:
-    name: Draft release (Linux)
+    name: Stage release (Linux)
     needs: [prepare, package-linux]
     if: needs.prepare.outputs.is_release == 'true'
     runs-on: ubuntu-latest
@@ -137,5 +137,5 @@ jobs:
         with:
           name: uopengolf-linux
           path: dist
-      - name: Attach to the draft release
-        run: bash Assets/Scripts/draft_release.sh "$TAG" "$PRERELEASE" dist/*
+      - name: Attach to the unpublished release
+        run: bash Assets/Scripts/stage_release.sh "$TAG" "$PRERELEASE" dist/*

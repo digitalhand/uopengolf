@@ -37,13 +37,14 @@ matching completed tests; an empty or failed run is not a pass.
 | Bluetooth or Open Connect | `UOpenGolf.LaunchMonitor`; hardware checks remain separate |
 | Terrain, flag cloth or vegetation wind | `UOpenGolf.Course` and `UOpenGolf.Range.Terrain` |
 | Content names, folders or actor labels (any new or renamed asset) | `python3 Assets/Scripts/check_content_names.py` and `UOpenGolf.Content.Naming`; see [Content naming](ContentNaming.md) |
-| Course definitions, round scoring or travel | `UOpenGolf.Course` (its `Catalog` test checks the bundled course against the range) and `UOpenGolf.Range.HolePlay`; with rendering (`-Rendered`), `UOpenGolf.Visual.CourseBrowser` |
+| Course definitions, round scoring or travel | `UOpenGolf.Course` (its `Catalog` test checks the bundled course against the range) and `UOpenGolf.Range.HolePlay`. Use `UOpenGolf.Visual.CourseBrowser` for rendered browser coverage. |
 | Club House (player tees, green speed slider, course information, wind, picked holes, scorecard) | `UOpenGolf.Course.Play.RoundSetup` (headless rules and the wind roll), `UOpenGolf.Menu.RoundSetup` (the page through its buttons), `UOpenGolf.Course.HunterRanch.BackNine`, `.PickedHoles` and `.RolledWind` (Play), and with rendering `UOpenGolf.Visual.CourseBrowser` (800×600 through 2560×1080, resizing across the column breakpoint, equal footer buttons, large-text Hunter Ranch captures, and starting its back nine) |
 | Course building scripts | `python3 -m unittest discover -s Plugins/OpenGolfCourse/Scripts -p 'test_*.py'` (layout, elevation, folders) |
+| Group turns and scorecards | `UOpenGolf.Course.Play.Scorecard` checks turn order, scoring marks and player stats. `UOpenGolf.Course.GroupTurns` plays two golfers through a timed handoff and a swing during the post-rest pause. `UOpenGolf.Visual.CourseScorecard` renders the card, stats and rankings at 800×600 and 1920×1080. |
 | Settings pages and saving (which row is on which page, save on change, Reset All, Browse-only folders, the display name) | `UOpenGolf.Menu.GameSettings`, `UOpenGolf.Menu.PlayerProfile` and `UOpenGolf.Menu.PreferenceValidation` (headless; their saving steps run only with `-NoMainMenu`), `OpenGolf.Online.PanelHeading`, and with rendering `UOpenGolf.Visual.RangeHudControls` |
 | Fast-forward (Space and Auto fast-forward) | `UOpenGolf.Course.Play.FastForward` (tap and hold rules), `UOpenGolf.Course.Play.AutoFastForward` (the delay and the green), `UOpenGolf.Range.FastForward` and `UOpenGolf.Range.AutoFastForward` (Play; the latter changes preferences only with `-NoMainMenu`), `UOpenGolf.Menu.PreferenceValidation` (the delay setting), `UOpenGolf.Range.FrameRates` (the dilated step cap) and `UOpenGolf.Range.InputBindings` |
 | Fairway speed or Gimmie choices | `UOpenGolf.Physics.FairwayStimp`, `UOpenGolf.Menu.PreferenceValidation` and `UOpenGolf.Menu.GimmieScoring` |
-| Hole minimap | `UOpenGolf.Minimap` (framing, ground fields, compositing and labels run headless; `RenderedClick` needs rendering, `-Rendered`, and checks a click aims exactly at the point) and `UOpenGolf.Range.Aim` for the map's target |
+| Hole minimap | `UOpenGolf.Minimap` covers framing, ground fields, compositing and labels headlessly. Its `RenderedClick` test uses rendering to check that a click aims at the selected point. `UOpenGolf.Range.Aim` checks the map's target. |
 | Aim and camera (A/D turn rates, the full turn, the camera behind the aim) | `UOpenGolf.Course.Play.Rules` (tap, ramp and sweep rates, the aim label), `UOpenGolf.Range.Aim` (Play: turning past 180°, the tee camera on the turned line, launch along the aim) and `UOpenGolf.Minimap.RenderedClick` |
 | In-game updates | `OpenGameUpdate` (run with `-Filter OpenGameUpdate`); the installer by hand, see [In-game updates](Releases.md#in-game-updates) |
 | Ubuntu packaging | `python3 -B -m unittest Assets.Scripts.test_build_deb Assets.Scripts.test_check_package_runner`; requires `dpkg-deb` |
@@ -76,6 +77,9 @@ for an isolated change once its results are understood.
 ## Rendered and hardware checks
 
 `UOpenGolf.Visual.*` tests require rendering and are excluded from NullRHI runs.
+On Windows, run `.\Assets\Scripts\ue.ps1 Test -Filter UOpenGolf.Visual.CourseScorecard -Rendered` in PowerShell.
+On Linux, `ue.sh test` always uses NullRHI. In a running editor with rendering enabled, enter
+`Automation RunTests UOpenGolf.Visual.CourseScorecard` in the Output Log console.
 Use the relevant rendered test and inspect its images. A successful screenshot request
 alone is not visual evidence. `Assets/Scripts/check_range_render.py` runs range/flag captures
 or tracer captures with `--shot-trail`.

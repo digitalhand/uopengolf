@@ -32,6 +32,18 @@ namespace OpenGolfOnline
         double Value;
         return Object && Object->TryGetNumberField(Key, Value) && FMath::IsFinite(Value) ? Value : Default;
     }
+    /** Display names are at most this long, as the login service's name is shortened for one. */
+    inline constexpr int32 MaxIdentityNameLength = 40;
+    /** The login service's name for an account (its userinfo "name"), shortened to a display name. */
+    inline FString IdentityName(const TSharedPtr<FJsonObject>& User) { return Text(User, TEXT("name")).Left(MaxIdentityNameLength); }
+    /** The profile /sync body: the login service's name seeds a new profile's display name; an existing one is kept. */
+    inline FString SyncBody(const FString& DisplayNameHint)
+    {
+        const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+        if (DisplayNameHint.IsEmpty()) Body->SetField(TEXT("display_name_hint"), MakeShared<FJsonValueNull>());
+        else Body->SetStringField(TEXT("display_name_hint"), DisplayNameHint);
+        return Json(Body);
+    }
     inline FString Form(const TArray<TPair<FString, FString>>& Values)
     {
         FString Result;

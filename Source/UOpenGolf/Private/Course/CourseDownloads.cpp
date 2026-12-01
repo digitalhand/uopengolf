@@ -19,8 +19,15 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogCourseDownloads, Log, All);
+
 namespace
 {
+    /** In Saved/InstalledCourses/<id>: the version that opened, a downloaded one not opened yet, and one that failed. */
+    const TCHAR* const InstalledReceipt = TEXT("installed.json");
+    const TCHAR* const PendingReceipt = TEXT("pending.json");
+    const TCHAR* const RejectedMarker = TEXT("rejected");
+
     FString Platform() { return FPlatformProperties::IniPlatformName(); }
     bool Token(const FString& S)
     {
@@ -91,6 +98,12 @@ bool UCourseDownloads::IsCurrent(const FCoursePack& Pack) const
     return Current && Current->Version == Pack.Version && Current->GameVersion == Pack.GameVersion;
 }
 
+bool UCourseDownloads::WasRejected(const FCoursePack& Pack) const
+{
+    const FString* Version = Rejected.Find(Pack.Id);
+    return Version && *Version == Pack.Version;
+}
+
 void UCourseDownloads::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
@@ -110,18 +123,116 @@ void UCourseDownloads::Initialize(FSubsystemCollectionBase& Collection)
             Files.DeleteDirectory(*Folder, false, true);
             continue;
         }
-        FString JsonText;
-        TSharedPtr<FJsonObject> Json;
-        FCoursePack Pack;
-        if (FFileHelper::LoadFileToString(JsonText, *(Folder / TEXT("installed.json"))) && ReadJson(JsonText, Json) &&
-            ParsePack(Json, Pack) && Pack.Id == Id && Pack.GameVersion == GameVersion)
-        {
-            // An update staged last session, or one interrupted, leaves other version folders behind.
-            RemoveOtherVersions(Id, Pack.Version);
-            if (Mount(Pack))
-                Installed.Add(Id, Pack);
-        }
+        StartInstalled(Id);
     }
+}
+
+void UCourseDownloads::StartInstalled(const FString& Id)
+{
+    auto& Files = IFileManager::Get();
+    const FString Folder = Root / Id;
+    FString RejectedVersion;
+    if (FFileHelper::LoadFileToString(RejectedVersion, *(Folder / RejectedMarker)))
+    {
+        RejectedVersion.TrimStartAndEndInline();
+        if (Token(RejectedVersion))
+            Rejected.Add(Id, RejectedVersion);
+    }
+    FCoursePack Working, Update;
+    const bool bWorking = ReadReceipt(Folder / InstalledReceipt, Id, Working);
+    if (ReadReceipt(Folder / PendingReceipt, Id, Update))
+    {
+        if (Open(Update))
+        {
+            Installed.Add(Id, Update);
+            // The installed version stays on disk until the receipt names its replacement.
+            if (Promote(Id))
+            {
+                Rejected.Remove(Id);
+                Files.Delete(*(Folder / RejectedMarker), false, true, true);
+                RemoveOtherVersions(Id, Update.Version);
+            }
+            return;
+        }
+        UE_LOG(LogCourseDownloads, Warning, TEXT("%s version %s did not open; %s."), *Id, *Update.Version,
+            bWorking ? *FString::Printf(TEXT("keeping version %s"), *Working.Version) : TEXT("it is not installed"));
+        Reject(Update, !bWorking || Update.Version != Working.Version);
+    }
+    if (!bWorking)
+        return;
+    if (!Open(Working))
+    {
+        // Nothing is deleted: the files may open again after a game repair, and Uninstall still removes them.
+        UE_LOG(LogCourseDownloads, Error, TEXT("Installed %s version %s did not open; its files are kept."), *Id, *Working.Version);
+        return;
+    }
+    Installed.Add(Id, Working);
+    // An interrupted download leaves its staging folder behind.
+    RemoveOtherVersions(Id, Working.Version);
+}
+
+bool UCourseDownloads::ReadReceipt(const FString& Path, const FString& Id, FCoursePack& Out) const
+{
+    FString JsonText;
+    TSharedPtr<FJsonObject> Json;
+    return FFileHelper::LoadFileToString(JsonText, *Path) && ReadJson(JsonText, Json) && ParsePack(Json, Out) &&
+           Out.Id == Id && Out.GameVersion == GameVersion;
+}
+
+bool UCourseDownloads::WriteReceipt(const FString& Path, const FCoursePack& Pack) const
+{
+    TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+    Json->SetStringField(TEXT("id"), Pack.Id);
+    Json->SetStringField(TEXT("name"), Pack.Name);
+    Json->SetStringField(TEXT("version"), Pack.Version);
+    Json->SetStringField(TEXT("game_version"), Pack.GameVersion);
+    Json->SetStringField(TEXT("definition"), Pack.Definition);
+    Json->SetStringField(TEXT("platform"), Platform());
+    TArray<TSharedPtr<FJsonValue>> Objects;
+    for (const auto& File : Pack.Files)
+    {
+        auto Obj = MakeShared<FJsonObject>();
+        Obj->SetStringField(TEXT("name"), File.Name);
+        Obj->SetStringField(TEXT("sha256"), File.Hash);
+        Obj->SetNumberField(TEXT("size"), File.Size);
+        Objects.Add(MakeShared<FJsonValueObject>(Obj));
+    }
+    Json->SetArrayField(TEXT("files"), Objects);
+    FString Text;
+    FJsonSerializer::Serialize(Json, TJsonWriterFactory<>::Create(&Text));
+    const FString Temp = Path + TEXT(".tmp");
+    return FFileHelper::SaveStringToFile(Text, *Temp) && IFileManager::Get().Move(*Path, *Temp, true);
+}
+
+bool UCourseDownloads::Promote(const FString& Id) const
+{
+    const FString Folder = Root / Id;
+    if (IFileManager::Get().Move(*(Folder / InstalledReceipt), *(Folder / PendingReceipt), true))
+        return true;
+    UE_LOG(LogCourseDownloads, Warning, TEXT("Could not record %s's new version as installed; the next start tries again."), *Id);
+    return false;
+}
+
+void UCourseDownloads::Reject(const FCoursePack& Pack, bool bDeleteFiles)
+{
+    auto& Files = IFileManager::Get();
+    const FString Folder = Root / Pack.Id;
+    Files.Delete(*(Folder / PendingReceipt), false, true, true);
+    if (bDeleteFiles)
+        Files.DeleteDirectory(*Directory(Pack), false, true);
+    Rejected.Add(Pack.Id, Pack.Version);
+    if (!FFileHelper::SaveStringToFile(Pack.Version, *(Folder / RejectedMarker)))
+        UE_LOG(LogCourseDownloads, Warning, TEXT("Could not record that %s version %s did not open."), *Pack.Id, *Pack.Version);
+}
+
+UGolfCourseDefinition* UCourseDownloads::Open(const FCoursePack& Pack)
+{
+    if (!Mount(Pack))
+        return nullptr;
+    if (auto* Course = Cast<UGolfCourseDefinition>(FSoftObjectPath(Pack.Definition).TryLoad()))
+        return Course;
+    Unmount(Pack);
+    return nullptr;
 }
 
 bool UCourseDownloads::Mount(const FCoursePack& Pack)
@@ -134,6 +245,14 @@ bool UCourseDownloads::Mount(const FCoursePack& Pack)
     if (!FPackageName::MountPointExists(VirtualRoot))
         FPackageName::RegisterMountPoint(VirtualRoot, FPaths::ProjectPluginsDir() / Pack.Id / TEXT("Content/"));
     return true;
+}
+
+void UCourseDownloads::Unmount(const FCoursePack& Pack)
+{
+    const FString Path = Directory(Pack) / TEXT("Course.pak");
+    if (!FCoreDelegates::OnUnmountPak.IsBound() || !FCoreDelegates::OnUnmountPak.Execute(Path))
+        UE_LOG(LogCourseDownloads, Warning, TEXT("Could not unmount %s."), *Path);
+    Mounted.Remove(Pack.Id);
 }
 
 void UCourseDownloads::Deinitialize()
@@ -182,7 +301,12 @@ void UCourseDownloads::Refresh()
             if (Value->TryGetObject(Obj) && ParsePack(*Obj, Pack) && Pack.GameVersion == GameVersion)
                 Catalog.Add(MoveTemp(Pack));
         }
-        Finish(FString());
+        FString Notice;
+        for (const FCoursePack& Entry : Catalog)
+            if (WasRejected(Entry))
+                Notice = FString::Printf(TEXT("%s version %s could not be opened, so it was not installed. A fixed version will appear here."),
+                    *Entry.Name, *Entry.Version);
+        Finish(Notice);
     });
     if (!Request->ProcessRequest()) Finish(TEXT("Could not start the catalog request."));
 }
@@ -191,7 +315,7 @@ void UCourseDownloads::Install(const FString& Id)
 {
     if (Busy() || IsPendingRemoval(Id)) return;
     const auto* Pack = Catalog.FindByPredicate([&](const auto& Item){ return Item.Id == Id; });
-    if (!Pack || IsCurrent(*Pack)) return;
+    if (!Pack || IsCurrent(*Pack) || WasRejected(*Pack)) return;
     Pending = *Pack;
     Staging = Root / Pending.Id / TEXT(".staging");
     IFileManager::Get().MakeDirectory(*Staging, true);
@@ -243,45 +367,32 @@ void UCourseDownloads::Commit()
     auto& Files = IFileManager::Get();
     const FString Target = Directory(Pending);
     Files.MakeDirectory(*Target, true);
-    TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
-    Json->SetStringField(TEXT("id"), Pending.Id);
-    Json->SetStringField(TEXT("name"), Pending.Name);
-    Json->SetStringField(TEXT("version"), Pending.Version);
-    Json->SetStringField(TEXT("game_version"), Pending.GameVersion);
-    Json->SetStringField(TEXT("definition"), Pending.Definition);
-    Json->SetStringField(TEXT("platform"), Platform());
-    TArray<TSharedPtr<FJsonValue>> Objects;
     for (const auto& File : Pending.Files)
     {
         if (!Files.Move(*(Target / File.Name), *(Staging / File.Name), true))
         {
             Finish(TEXT("Could not store the downloaded course.")); return;
         }
-        auto Obj = MakeShared<FJsonObject>();
-        Obj->SetStringField(TEXT("name"), File.Name);
-        Obj->SetStringField(TEXT("sha256"), File.Hash);
-        Obj->SetNumberField(TEXT("size"), File.Size);
-        Objects.Add(MakeShared<FJsonValueObject>(Obj));
     }
-    Json->SetArrayField(TEXT("files"), Objects);
-    FString Text;
-    FJsonSerializer::Serialize(Json, TJsonWriterFactory<>::Create(&Text));
-    const FString Receipt = Root / Pending.Id / TEXT("installed.json");
-    if (!FFileHelper::SaveStringToFile(Text, *(Receipt + TEXT(".tmp"))) || !Files.Move(*Receipt, *(Receipt + TEXT(".tmp")), true))
+    // installed.json keeps naming the version that last opened until this one opens too.
+    if (!WriteReceipt(Root / Pending.Id / PendingReceipt, Pending))
     {
         Finish(TEXT("Could not save the installed course record.")); return;
     }
     const FCoursePack Pack = Pending;
-    // The receipt now names this version, so the card stops offering it; the next start mounts it either way.
+    // The card stops offering this version; the next start opens it, or keeps the installed one if it does not open.
     Installed.Add(Pack.Id, Pack);
-    // A course already mounted keeps playing its old files until the next start; a new one mounts now.
+    // A course already mounted keeps playing its old files until the next start; a new one opens now.
     if (Mounted.Contains(Pack.Id))
     {
         Finish(FString::Printf(TEXT("%s updated. Restart the game to use the new version."), *Pack.Name));
         return;
     }
     UGolfCourseSubsystem* Courses = GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>();
-    UGolfCourseDefinition* Course = Mount(Pack) ? Cast<UGolfCourseDefinition>(FSoftObjectPath(Pack.Definition).TryLoad()) : nullptr;
+    UGolfCourseDefinition* Course = Open(Pack);
+    // Unpromoted, the receipt stays pending and the next start opens the pack again.
+    if (Course)
+        Promote(Pack.Id);
     if (!Course || !Courses)
     {
         Finish(FString::Printf(TEXT("%s installed. Restart the game to play it."), *Pack.Name));

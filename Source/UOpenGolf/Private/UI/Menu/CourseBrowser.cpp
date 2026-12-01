@@ -129,7 +129,10 @@ void SCourseBrowser::RebuildCards()
     {
         if (Downloads->IsInstalled(Pack.Id) || Downloads->IsPendingRemoval(Pack.Id))
             continue;
-        const FString Detail = FString::Printf(TEXT("Version %s  ·  %.0f MB"), *Pack.Version, Pack.DownloadBytes() / 1e6);
+        // A version that was downloaded and did not open is not offered again; the catalog's next version is.
+        const FString Detail = Downloads->WasRejected(Pack)
+            ? FString::Printf(TEXT("Version %s could not be opened"), *Pack.Version)
+            : FString::Printf(TEXT("Version %s  ·  %.0f MB"), *Pack.Version, Pack.DownloadBytes() / 1e6);
         Cards->AddSlot()[MakeDownloadCard(Pack.Id, Pack.Name, Detail)];
     }
 }
@@ -149,7 +152,11 @@ TSharedRef<SWidget> SCourseBrowser::MakeDownloadCard(const FString& Id, const FS
                 + SVerticalBox::Slot().AutoHeight()
                 [
                     SNew(SButton).ButtonStyle(&Style->PrimaryButton).Tag(TEXT("CourseDownload"))
-                    .IsEnabled_Lambda([this] { return Downloads.IsValid() && !Downloads->Busy(); })
+                    .IsEnabled_Lambda([this, Id]
+                    {
+                        const FCoursePack* Pack = Downloads.IsValid() ? Downloads->FindEntry(Id) : nullptr;
+                        return Pack && !Downloads->Busy() && !Downloads->WasRejected(*Pack);
+                    })
                     .OnClicked_Lambda([this, Id] { if (Downloads.IsValid()) Downloads->Install(Id); return FReply::Handled(); })
                     [
                         SNew(STextBlock).Font(HudStyle::Font("Regular", MenuStyle::BodySize)).ColorAndOpacity(Style->PrimaryLabelColor)
@@ -176,7 +183,7 @@ TSharedRef<SWidget> SCourseBrowser::MakeCardActions(const UGolfCourseDefinition&
         return Actions;
     const FString Id = Pack->Id;
     const FCoursePack* Entry = Downloads->FindEntry(Id);
-    if (Entry && !Downloads->IsCurrent(*Entry))
+    if (Entry && !Downloads->IsCurrent(*Entry) && !Downloads->WasRejected(*Entry))
         Actions->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[MakeButton(*Style, FText::FromString(TEXT("Update")), [this, Id]
         {
             if (Downloads.IsValid()) Downloads->Install(Id);

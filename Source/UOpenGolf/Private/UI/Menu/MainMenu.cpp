@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "UI/Menu/MainMenu.h"
+#include "UOpenGolfGameMode.h"
 #include "OpenGolfOnlineSubsystem.h"
 #include "SOpenGolfAccountPanel.h"
 #include "SOpenGolfAccountButton.h"
@@ -224,11 +225,6 @@ void SMainMenu::OnSignInIcon()
 }
 void SMainMenu::Resume()
 {
-    if (Controller.IsValid() && Controller->IsRoundComplete())
-    {
-        Open();
-        return;
-    }
     FSlateApplication::Get().DismissAllMenus();
     RevertDisplay(); bOpen=false; bStarted=true; SetVisibility(EVisibility::Collapsed);
     if(Controller.IsValid()) Controller->SetMainMenuOpen(false);
@@ -328,8 +324,7 @@ void SMainMenu::FocusPage()
 }
 void SMainMenu::Rebuild()
 {
-    const bool bFinished = bStarted && Controller.IsValid() && Controller->IsRoundComplete();
-    const FString Next=InShots()?TEXT("shots"):InSettings()?FString::Printf(TEXT("settings:%d:%s"),Category,*Search):bFinished?TEXT("finished"):bStarted?TEXT("pause"):TEXT("home");
+    const FString Next=InShots()?TEXT("shots"):InSettings()?FString::Printf(TEXT("settings:%d:%s"),Category,*Search):bStarted?TEXT("pause"):TEXT("home");
     if(PageKey!=Next && FSlateApplication::IsInitialized())PageFocus.Add(PageKey,FSlateApplication::Get().GetKeyboardFocusedWidget());
     if(bConfirmDisplay || !Dialog.IsEmpty())
     {
@@ -344,7 +339,7 @@ void SMainMenu::Rebuild()
     if(!Cached)
     {
         auto Body=SNew(SVerticalBox);
-        if(InShots())BuildShots(Body);else if(InSettings())BuildSettings(Body);else if(bFinished)BuildFinalScore(Body);else BuildHome(Body);
+        if(InShots())BuildShots(Body);else if(InSettings())BuildSettings(Body);else BuildHome(Body);
         Pages.Add(Next,Body);Cached=Pages.Find(Next);
     }
     const bool Changed=PageKey!=Next || Content->GetChildren()->GetChildAt(0)!=Cached->ToSharedRef();

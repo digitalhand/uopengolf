@@ -2,11 +2,14 @@
 // The Round setup page, driven through its own buttons: the Players, Match and Course tabs, the course's information
 // and conditions beside them, and the setup Start round hands over.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Course/GolfCourseSubsystem.h"
 #include "Course/RoundConditions.h"
 #include "Engine/GameInstance.h"
 #include "GolfCourseDefinition.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/StrongObjectPtr.h"
 #include "OpenGolfOnlineSubsystem.h"
 #include "OpenGolfSettings.h"
 #include "Play/OpenGolfWindSetting.h"
@@ -127,8 +130,23 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
     TestTrue(FString::Printf(TEXT("No tooltips on the page: %s"), *FString::Join(ToolTips, TEXT(", "))), ToolTips.IsEmpty());
 
     TestEqual(TEXT("The page opens on Players"), Page->GetTab(), ETab::Players);
-    TestTrue(TEXT("The active card names the guest"), Shown(Page, SRoundSetup::PlayerTag) && RenderedPlay::HasText(Page, TEXT("Guest")));
+    TestTrue(TEXT("The active card names the guest"), Shown(Page, SRoundSetup::PlayerTag) && Page->GetSetup().PlayerNames().Contains(TEXT("Guest")));
+    TestTrue(TEXT("The first seat is this computer's account"), Page->GetSetup().Players.Num() == 1 && Page->GetSetup().Players[0].bAccount);
     TestTrue(TEXT("One open seat is shown"), RenderedPlay::HasText(Page, TEXT("Open seat")));
+    const auto AddPlayer = StaticCastSharedPtr<SButton>(RenderedPlay::FindButton(Page, TEXT("Add local player")));
+    if (TestTrue(TEXT("A local player can join"), AddPlayer.IsValid()))
+    {
+        AddPlayer->SimulateClick();
+        Refresh(Page);
+        TestEqual(TEXT("The new golfer takes the next seat"), Page->GetSetup().Players.Num(), 2);
+        TestTrue(TEXT("The new golfer has a name"), Page->GetSetup().PlayerNames().Contains(TEXT("Player 2")));
+        if (Page->GetSetup().Players.Num() == 2)
+        {
+            const FOpenGolfRoundPlayer& Local = Page->GetSetup().Players[1];
+            TestTrue(TEXT("A local golfer has no account or picture"), !Local.bAccount && Local.AccountId.IsEmpty() && Local.PictureUrl.IsEmpty());
+        }
+        TestTrue(TEXT("A seat is still open"), RenderedPlay::HasText(Page, TEXT("Open seat")));
+    }
     const auto TeePicker = StaticCastSharedPtr<SComboBox<FName>>(RenderedPlay::WithTag(Page, SRoundSetup::TeesTag));
     if (!TestTrue(TEXT("The active player picks tees"), TeePicker.IsValid()))
         return false;
@@ -199,6 +217,7 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
     {
         const FOpenGolfRoundSetup& Setup = Started.GetValue();
         TestEqual(TEXT("Picked holes"), Setup.Holes, TArray<int32>({7, 12}));
+        TestEqual(TEXT("Both golfers play"), Setup.PlayerNames(), TArray<FString>({TEXT("Guest"), TEXT("Player 2")}));
         TestTrue(TEXT("The rolled wind"), Setup.WindSpeedMph == 9 && Setup.WindFromDeg == Defaults.WindFromDeg);
         TestTrue(TEXT("Gimmie 6 ft"), Setup.bGimmie && Setup.GimmieFeet == LongGimmieFeet);
         TestEqual(TEXT("The picked tees"), Setup.TeeIndex, 1);
@@ -244,7 +263,7 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
         Refresh(Signed);
         TestFalse(TEXT("The signed-out message goes away"), RenderedPlay::HasText(Signed, TEXT("Guest")));
         TestTrue(TEXT("Signed in: the player card"), Shown(Signed, SRoundSetup::PlayerTag));
-        TestTrue(TEXT("The player's name"), RenderedPlay::HasText(Signed, TEXT("Pat Putter")));
+        TestTrue(TEXT("The player's name"), Signed->GetSetup().PlayerNames().Contains(TEXT("Pat Putter")));
         TestTrue(TEXT("The player's avatar"), Shown(Signed, SRoundSetup::PlayerAvatarTag));
     }
 
@@ -270,6 +289,46 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
     TestFalse(TEXT("No designer without one"), Shown(Single, SCourseInformation::ValueTag(SCourseInformation::EField::Designer)));
     TestEqual(TEXT("Elevation 0 is sea level"), TextOf(Single, SCourseInformation::ValueTag(SCourseInformation::EField::Elevation)), FString(TEXT("Sea level")));
     TestTrue(TEXT("A calm round says so"), RenderedPlay::HasText(Single, TEXT("No wind")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoundSetupRememberedGimmieTest, "UOpenGolf.Menu.RoundSetup.RememberedGimmie",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRoundSetupRememberedGimmieTest::RunTest(const FString&)
+{
+    using namespace RoundSetupMenuTestDetail;
+    const auto* Hunter = LoadObject<UGolfCourseDefinition>(nullptr, HunterPath);
+    if (!TestNotNull(TEXT("Hunter Ranch loads"), Hunter))
+        return false;
+    const GolfSettings::FPreferences Original = GolfSettings::Get();
+    ON_SCOPE_EXIT { GolfSettings::Commit(Original, nullptr); };
+    const auto SetGimmiePreference = [this, &Original](int32 Feet)
+    {
+        GolfSettings::FPreferences Preferences = Original;
+        Preferences.GimmieFeet = Feet;
+        return TestTrue(FString::Printf(TEXT("Game settings Gimmie %d ft"), Feet), GolfSettings::Commit(Preferences, nullptr));
+    };
+    // A game-instance subsystem needs a game instance as its outer.
+    const TStrongObjectPtr<UGolfCourseSubsystem> Courses(NewObject<UGolfCourseSubsystem>(NewObject<UGameInstance>(GetTransientPackage())));
+
+    // A round started with the Gimmie off, then the Game settings turned it on: the next setup starts with it on.
+    if (!SetGimmiePreference(0))
+        return false;
+    const FOpenGolfRoundSetup Off = RoundConditions::Defaults(*Hunter, GolfSettings::Get());
+    TestFalse(TEXT("The round starts with the Gimmie off"), Off.bGimmie);
+    Courses->RememberSetup(*Hunter, Off);
+    if (!SetGimmiePreference(ShortGimmieFeet))
+        return false;
+    const FOpenGolfRoundSetup Next = Courses->LastSetup(*Hunter);
+    TestTrue(TEXT("The changed Game setting turns the Gimmie on"), Next.bGimmie && Next.AppliedGimmieFeet() == ShortGimmieFeet);
+
+    // Unchanged Game settings keep the Club House choice, even where it differs from them.
+    const FOpenGolfRoundSetup Picked = Off.WithGimmie(LongGimmieFeet);
+    Courses->RememberSetup(*Hunter, Picked);
+    TestEqual(TEXT("The Club House's 6 ft is kept"), Courses->LastSetup(*Hunter).AppliedGimmieFeet(), LongGimmieFeet);
+    const FOpenGolfRoundSetup Declined = Off.WithGimmie(0);
+    Courses->RememberSetup(*Hunter, Declined);
+    TestFalse(TEXT("The Club House's Off is kept"), Courses->LastSetup(*Hunter).bGimmie);
     return true;
 }
 #endif

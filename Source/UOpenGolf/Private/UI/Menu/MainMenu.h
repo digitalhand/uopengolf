@@ -86,7 +86,6 @@ private:
     TWeakPtr<SWidget> BrowserFocus;
     TWeakObjectPtr<const UGolfCourseDefinition> SetupCourse;
     /** After a course round: the course, strokes against par, Play again and Courses. */
-    void BuildFinalScore(TSharedRef<SVerticalBox> Body);
     bool bCoursesVisible = false;
     TWeakPtr<SButton> TrainingButton, CoursesButton;
     /** The home page (launch buttons, Courses and the QR sign-in), or the pause menu once a session has started. */

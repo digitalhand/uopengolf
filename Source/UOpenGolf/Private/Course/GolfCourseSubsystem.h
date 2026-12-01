@@ -50,10 +50,15 @@ public:
     /** Takes an uninstalled course off the list for the rest of the session. */
     void RemoveCourse(const FSoftObjectPath& Definition);
 
-    /** The setup the Round setup page opens with: the player's last one for Course this session, else its defaults. */
+    /**
+     * The setup the Round setup page opens with: the player's last one for Course this session, else its defaults. A
+     * Gimmie radius changed in the Game settings since that setup was started replaces its Gimmie.
+     */
     OpenGolfPlay::FOpenGolfRoundSetup LastSetup(const UGolfCourseDefinition& Course) const;
     /** Keeps Setup as Course's starting choice for the rest of the session (not saved to disk). */
     void RememberSetup(const UGolfCourseDefinition& Course, const OpenGolfPlay::FOpenGolfRoundSetup& Setup);
+    /** The group of the round being started, carried through level travel (the URL options hold only its choices). */
+    TArray<OpenGolfPlay::FOpenGolfRoundPlayer> TravelRoster;
 
 private:
     void HandleLoaded();
@@ -66,6 +71,12 @@ private:
     TMap<FSoftObjectPath, TObjectPtr<UTexture2D>> InstalledPreviews;
     TSharedPtr<FStreamableHandle> Handle;
     bool bLoaded = false;
+    struct FRememberedSetup
+    {
+        OpenGolfPlay::FOpenGolfRoundSetup Setup;
+        /** The Game settings' Gimmie radius when Setup was started. */
+        int32 GimmiePreference = 0;
+    };
     /** The last setup started for each course, by its definition's asset name. */
-    TMap<FName, OpenGolfPlay::FOpenGolfRoundSetup> Setups;
+    TMap<FName, FRememberedSetup> Setups;
 };

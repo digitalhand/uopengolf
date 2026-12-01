@@ -50,6 +50,7 @@ bool FHudNavigation::HandleKeyDownEvent(FSlateApplication& App,const FKeyEvent& 
 {
     if(!Active(App))return false;
     const FKey Key=Event.GetKey();
+    if (Player->IsScorecardOpen()) return false;
     if (Player->IsDrillDialogOpen())
     {
         bFocused = false;

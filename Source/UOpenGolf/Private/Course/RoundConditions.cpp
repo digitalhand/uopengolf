@@ -24,10 +24,8 @@ namespace RoundConditions
 
     FOpenGolfRoundSetup Defaults(const UGolfCourseDefinition& Course, const GolfSettings::FPreferences& Preferences)
     {
-        FOpenGolfRoundSetup Setup;
+        FOpenGolfRoundSetup Setup = FOpenGolfRoundSetup().WithGimmie(Preferences.GimmieFeet);
         Setup.GreenStimpFeet = Preferences.Stimp;
-        Setup.bGimmie = Preferences.GimmieFeet > 0;
-        Setup.GimmieFeet = Setup.bGimmie ? Preferences.GimmieFeet : ShortGimmieFeet;
         Setup.Validate(HoleCount(Course), TeeCount(Course));
         return Setup;
     }

@@ -73,4 +73,6 @@ Corporation), pinned at commit `1ffb34c752ecf5d402f04cfb4b392c77f57c54bc`. They 
 (`FluentEmoji/`). No map, turf, vegetation, lighting or 3D material asset was modified.
 
 A signed-in player's own account picture is downloaded at run time from the address their login
-service names and is never stored in the repository or on disk.
+service names and is never stored in the repository or on disk. The same applies to the picture of a golfer who joins
+a round by QR: it is downloaded from their login service's address, kept in memory for the game's run, and never
+saved.

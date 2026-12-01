@@ -65,6 +65,7 @@ release page instead.
 | --- | --- |
 | **C** | Connect to a Square Home (scans for up to 30 s) |
 | **T** | Disconnect the launch monitor |
+| **Ctrl+T** | Open or close the scorecard during a course round |
 | **Tab** | Next club: Driver (**DR**), 3/5/7 Wood (**3W**–**7W**), 4–9 Iron (**4i**–**9i**), Pitching/Gap/Sand Wedge (**PW**, **GW**, **SW**), Lob Wedge (**LW**; club code `0d06`; the Square Home arms and measures with it, but it may treat it like a sand wedge), Putter (**PT**), then back to Driver |
 | **F9** | On the range: record shots on/off, the same as clicking the record icon; while signed in, recorded shots also go to your online profile. Does nothing on the hole |
 | **H** | Hit the selected test shot again |
@@ -113,8 +114,9 @@ checked.
   `—` means it is missing, `*` means it is derived, and `L`/`R` indicate direction.
 - **Top left.** The club button shows the selected club's short label beside its icon, at the size of the
   course's stroke and distance numbers (for example **7i**, **DR** for the driver or **PW** for the pitching wedge);
-  click it to open the club drawer. In a course round, while you are signed in, your avatar and display name follow
-  it (see [Menu and account](#menu-and-account)). The Training ball icon lets you choose a practice lie. The record icon toggles range recording, as does **F9**. It turns red
+  click it to open the club drawer. In a course round the golfer whose turn it is follows it: their avatar (or, without
+  one, their initial) and name. Playing alone, it shows only while you are signed in, with your avatar and display name
+  (see [Menu and account](#menu-and-account)); with a group it always shows and changes with each turn. The Training ball icon lets you choose a practice lie. The record icon toggles range recording, as does **F9**. It turns red
   while recording or amber if a save fails; each failed save is logged with its error (see [Recording errors and retries](#recording-errors-and-retries)).
 - **Course round.** Below the toolbar, the hole tiles show the current stroke, distance **To Pin**, and
   **Putts**. A banner names the score when the ball drops.
@@ -191,9 +193,9 @@ round choices until you close it.
 
 | Tab | Row | Choices | Starts at |
 | --- | --- | --- | --- |
-| Players | Player | Your avatar and display name, or **Guest** when signed out. The open seat is reserved for a future player. | |
+| Players | Player | One to four golfers, each on a card. Select a name to edit it. The open seat adds a local player or scans **Join by QR** with another account, whose card takes the name and picture that account's sign-in gives; **×** removes a golfer. | |
 | Players | Tees | Each tee set and its full-course distance | The first set |
-| Match | Gimmie | On or off | **Settings › Game › Gimmie radius** |
+| Match | Gimmie | On or off | **Settings › Game › Gimmie radius**. A change there also starts the next round's setup, and in a round it applies from the next putt |
 | Match | Gimmie radius | 3 ft or 6 ft | **Settings › Game › Gimmie radius** |
 | Course | Green speed | Move the slider in whole feet from 8 to 15. 8–9 Slow, 10–11 Medium, 12–13 Fast, 14–15 Tour | **Settings › Game › Stimp** |
 | Course | Holes to play | **All**, **Front 9** or **Back 9** (on courses with more than nine holes), or tick the holes to play; **Custom** shows a hand-picked set. A line under the boxes adds up the holes, par and length | All |
@@ -208,9 +210,17 @@ Course details sit beside the settings on wide windows and follow them in the sa
 
 The bottom bar stays visible while you scroll. It shows the selected holes, par and distance. **Reset** restores the starting choices and keeps the wind. **Start round** begins play.
 
+- Everyone tees off in roster order. The farthest unfinished ball plays next. While anyone is off the green, the first golfer on the green can finish. Once everyone is on the green, the farthest ball plays first.
+- Wait for the previous ball to stop before swinging. In a group, the game rejects a swing while the ball is moving, so it never counts for anyone; swing again once it stops. Playing alone, a swing while the ball moves interrupts that shot and counts as your next shot from where the ball was.
+- When a golfer still has strokes to play, their result stays on screen for 2 seconds. In a group, a swing during this pause starts the next turn immediately, from that golfer’s tee or last lie. After a penalty, the ball returns to the spot where the shot was hit.
+- When a golfer holes out or receives a gimmie, wait for the 5-second result banner to finish. The game rejects swings during the banner. Play then passes to the next unfinished golfer. Once everyone finishes, the next selected hole starts or the final scorecard opens.
+- **Ctrl+T** opens the scorecard during play. Its tabs are **Scorecard**, **Player stats** and, after the last hole, **Round rankings**; the panel keeps one height on every tab.
+  - **Scorecard** marks each hole's strokes the usual way: a circle for a birdie, two circles for an eagle or better, a square for a bogey and two squares for a double bogey or worse. **OUT**, **IN** and **Total** give the strokes and the score to par for the front nine, the back nine and the round. On a narrow window one nine's holes show at a time (**Front 9**, **Back 9**), and OUT, IN and Total stay in view.
+  - **Player stats** is a table with a row for each figure (score, longest and average drive, fairways hit, longest made putt, putts) and a column for each golfer. It gives the figures only, not the hole each came from.
+  - **Round rankings** compares total strokes, longest and average legal first drives on par 4s and 5s, fairways hit, longest made putt, and fewest putts, also without hole numbers. Gimmies count toward putt totals.
 - Rounds are played in daylight.
 - Holes play in order of their numbers. With nothing ticked, **Start round** waits and the page says why. The
-  final scorecard adds up each nine you played (**Front 9**, **Back 9**) and the total against par for the holes played.
+  final scorecard adds up each nine you played (**OUT**, **IN**) and the total against par for the holes played.
 - **Play again** on the final scorecard starts another round with the same choices and a new wind.
 - The wind indicator shows the round's wind for the hole you are on, and the HUD's wind controls stay closed in a round.
 - Fairway speed is not part of the setup: one value in **Settings › Game** applies to every course and to
@@ -220,15 +230,17 @@ The bottom bar stays visible while you scroll. It shows the selected holes, par 
 
 Courses that are not part of the game appear in **Courses** as cards with **Download** when a course catalog is
 configured. A downloaded course plays straight away and keeps playing offline. Its card adds **Update** when a newer
-version is published and **Uninstall**; an update and an uninstall finish the next time the game starts.
+version is published and **Uninstall**; an update and an uninstall finish the next time the game starts. If an update
+cannot be opened at that start, the version you had keeps playing, and the Courses page says so until a fixed version
+is published.
 
 Hunter Ranch (Paso Robles, California) is the first downloadable course: 18 holes, par 72, from the club's published
 scorecard. Its tees and cups are placed from map data (see [Course Designer](CourseDesign/course_designer.md#limits)).
 
 - Select the card and choose **Play**. In the [Club House](#club-house), pick the tees (Blue, White, Combo, Silver or
   Red), the green speed, the Gimmie and the holes, then **Start round**.
-- Each hole opens along its line of play, so the first aim follows a dogleg. After each hole-out the score is kept and
-  the next picked hole starts; after the last one the scorecard shows each nine played and the total.
+- Each hole opens along its line of play, so the first aim follows a dogleg. After everyone holes out the score is kept
+  and the next picked hole starts; after the last one the scorecard shows each nine played and the total.
 - A ball that comes to rest in a lake or out of bounds costs one penalty stroke and is replayed from where it was
   hit; the line under the hole tiles says which. A ball that carries a lake and lands beyond it plays on.
 
@@ -433,7 +445,7 @@ The footer says **All changes saved**, or why the last change could not be saved
 | Editor flag preview | On | **Preview Wind in Editor**; viewport Realtime must be enabled |
 | Green speed | Stimp 10 ft | **Settings › Game › Stimp** (Training, and the starting choice for a round); a round's own on its [Club House](#club-house). Console: `uopengolf.GreenStimp 8` to `15`; applies from the next shot |
 | Fairway speed | Standard (7.4 ft, the calibrated fairway) | **Settings › Game › Fairway speed**: 6, 7.4, 8, 9 or 10 ft on the stimpmeter, for every fairway in the game from the next shot |
-| Gimmie radius | 3 ft | **Settings › Game › Gimmie radius**: Off, 3 ft or 6 ft (earlier 5, 8 and 10 ft choices became 6 ft); a round's own on its round setup |
+| Gimmie radius | 3 ft | **Settings › Game › Gimmie radius**: Off, 3 ft or 6 ft (earlier 5, 8 and 10 ft choices became 6 ft); the starting choice for a round, whose own is on its [Club House](#club-house). Changed during a round, it applies to that round from the next putt |
 | Auto club | On | **Settings › Game › Auto club**: course rounds pick the club from the lie and the distance to the pin (see [Auto club](#auto-club)) |
 | Auto tee delay | 3 seconds | **Settings › Game › Auto tee delay**: 3, 5 or 8 seconds after a shot stops, or **Manual** (**R** resets the ball) |
 | Auto fast-forward | 4.5 seconds | **Settings › Game › Auto fast-forward**: Off, or 3.5 to 6.5 seconds in half seconds. A ball still rolling that long after it lands skips to where it stops, as a tap of **Space** does, in course rounds, training games and free Training alike. It never skips on the green: putts, and balls that roll onto the green, play at normal speed. It stops in the same place as an unskipped roll |

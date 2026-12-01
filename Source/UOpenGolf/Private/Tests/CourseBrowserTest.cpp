@@ -234,8 +234,9 @@ namespace
             case EStep::SecondScorecard:
             {
                 // Wait for the scorecard's page transition and layout before hit-testing its buttons.
-                if (!Player->IsMainMenuOpen() || Mode->GetHoledSeconds() < AUOpenGolfGameMode::HoleOutDelayS + 0.3f)
+                if (!Player->IsScorecardOpen() || Mode->GetHoledSeconds() < AUOpenGolfGameMode::HoleOutDelayS + 0.3f)
                     return false;
+                RenderedPlay::SaveWindowPng(Test,Root,TEXT("Scorecard/Savanna-in-play.png"));
                 Test.TestEqual(TEXT("Final score retained"), Mode->GetHoleRound().Strokes, 1);
                 Test.TestTrue(TEXT("The scorecard reads the score against par"), RenderedPlay::HasText(Root, TEXT("-3"), true));
                 const TSharedPtr<SWidget> Action = RenderedPlay::FindButton(Root, Step == EStep::FirstScorecard ? TEXT("Play again") : TEXT("Courses"));
@@ -372,6 +373,25 @@ namespace
                 Test.TestEqual(TEXT("The back nine starts on hole ten"), Mode->GetHoleNumber(), 10);
                 Test.TestEqual(TEXT("The selected green speed reaches the ball"), Mode->GetBall()->GreenStimpFeet, float(HunterSetup.GreenStimpFeet));
                 Test.TestEqual(TEXT("The round uses the player's tees"), Mode->GetCourse()->Layout[0].Tees[Mode->GetRoundSetup().TeeIndex].SetName, FName(TEXT("White")));
+                {
+                    auto Full=HunterSetup;Full.Holes.Reset();
+                    for(int32 N=1;N<=18;++N)Full.Holes.Add(N);
+                    Full.Players.Reset();
+                    for(const TCHAR* Name:{TEXT("Alexandra Morrison"),TEXT("Benjamin Chen"),TEXT("Chris Fernandes"),TEXT("Dominique Anderson")})
+                        Full.Players.Add({Name});
+                    Mode->SetPlayMode(EOpenGolfPlayMode::Hole,Mode->GetCourse(),&Full);
+                    Window->Resize(FVector2D(1920,1080));
+                    auto Prefs=GolfSettings::Get();Prefs.TextPercent=100;GolfSettings::Commit(Prefs,nullptr);
+                    Player->ShowFinishedRound();
+                }
+                break;
+            case EStep::HunterCardWide:
+                RenderedPlay::SaveWindowPng(Test,Root,TEXT("Scorecard/Hunter-in-play-wide.png"));
+                {auto Prefs=GolfSettings::Get();Prefs.TextPercent=150;GolfSettings::Commit(Prefs,nullptr);}
+                Window->Resize(FVector2D(800,600));
+                break;
+            case EStep::HunterCardSmall:
+                RenderedPlay::SaveWindowPng(Test,Root,TEXT("Scorecard/Hunter-in-play-small.png"));
                 Player->ReturnToCourses();
                 break;
             case EStep::LeaveCourses:
@@ -395,7 +415,7 @@ namespace
         enum class EStep : int32
         {
             OpenMenu, OpenCourses, Search, ClearSearch, SelectCard, Selected, PlayFromNarrow, StartFromSetup, MatchSetup, SetGreenSpeed, CourseSetup, WideSetup, ReopenLobby, StartFromWideSetup,
-            FirstRound, ResumeRound, FinishFirst, FirstScorecard, SecondRound, SecondScorecard, BackInCourses, HunterPlay, HunterPlayers, HunterResize, HunterCourse, HunterSpeed, HunterHoles, HunterSelection, HunterCompact, HunterRound, LeaveCourses, TrainingAgain
+            FirstRound, ResumeRound, FinishFirst, FirstScorecard, SecondRound, SecondScorecard, BackInCourses, HunterPlay, HunterPlayers, HunterResize, HunterCourse, HunterSpeed, HunterHoles, HunterSelection, HunterCompact, HunterRound, HunterCardWide, HunterCardSmall, LeaveCourses, TrainingAgain
         };
 
         bool CheckLobby(const TSharedRef<SWindow>& Window, bool bWide)

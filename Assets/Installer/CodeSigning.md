@@ -23,7 +23,7 @@ existing `.sha256` file stays.
   release file, the same pattern Ubuntu uses for its ISO images. Players check the
   signature first, then check their file against the list.
 - **Signing is done by hand**, on your own machine. Do it after the workflows have filled
-  the draft release and before you publish it. CI never holds the key; see
+  the unpublished release and before you publish it. CI never holds the key; see
   [Not covered here](#not-covered-here).
 - **The game checks it too.** An in-game update of a `.deb` or `.rpm` install runs as root,
   so it installs only what this key signed; see
@@ -171,7 +171,7 @@ check the signature.
 ## Each release: sign the checksums
 
 Do this between steps 4 and 5 of [Making a release](../../Docs/Releases.md#making-a-release):
-when every platform you're shipping is in the draft, just before **Publish release**.
+when every platform you're shipping is in the unpublished release, just before **Publish release**.
 
 1. Make an empty folder outside the repository:
 
@@ -179,7 +179,7 @@ when every platform you're shipping is in the draft, just before **Publish relea
    mkdir -p ~/uopengolf-releases/v0.1.0 && cd ~/uopengolf-releases/v0.1.0
    ```
 
-2. Open the draft under **Releases**. Download every `UOpenGolf-…` file and its `.sha256`
+2. Open the unpublished release under **Releases**. Download every `UOpenGolf-…` file and its `.sha256`
    into that folder. Skip GitHub's automatic **Source code** archives, which aren't signed.
 
 3. Check that the downloads match what CI built, and that every file has a checksum:
@@ -213,7 +213,7 @@ when every platform you're shipping is in the draft, just before **Publish relea
 
    Expect `Good signature from "UOpenGolf Release Signing …"` and `OK` for every file.
 
-6. On the draft, choose **Edit** and attach `SHA256SUMS` and `SHA256SUMS.asc`. Add the
+6. On the unpublished release, choose **Edit** and attach `SHA256SUMS` and `SHA256SUMS.asc`. Add the
    [player snippet](#for-players-verifying-a-download) to the notes, then choose
    **Publish release**.
 
@@ -222,8 +222,8 @@ Keep every `.sha256` file in the release. The in-game updater reads
 is an addition to those files, not a replacement.
 
 **If a platform changes after you sign,** `SHA256SUMS` no longer matches the release.
-While a release is a draft, running a workflow again replaces that platform's files,
-because [`draft_release.sh`](../Scripts/draft_release.sh) uploads with `--clobber`. A run
+While a release is unpublished, running a workflow again replaces that platform's files,
+because [`stage_release.sh`](../Scripts/stage_release.sh) uploads with `--clobber`. A run
 after publishing can also add a missing platform. In either case, repeat steps 2–6. Delete
 the old `SHA256SUMS` and `SHA256SUMS.asc` from the release before you attach the new ones.
 
@@ -332,7 +332,7 @@ gpg --armor --export "$FPR" > Assets/Installer/release-signing-key.asc
   access can run any branch's workflow file on them; see
   [Public repository safety](../../Docs/Releases.md#public-repository-safety). A key in
   Actions secrets or on a runner would be exposed to every such run. Publishing is also
-  where you already check the draft by hand, so signing there adds no extra trip.
+  where you already check the unpublished release by hand, so signing there adds no extra trip.
 - **Signatures inside the `.deb`** (`debsigs`). Ubuntu ships dpkg with `no-debsig`, and
   players would have to install `debsig-verify` policies for those signatures to be
   checked. They add work without protecting anyone.

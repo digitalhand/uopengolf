@@ -25,6 +25,11 @@ struct FCoursePack
  * Saved/InstalledCourses/<id>/<version>. A download is staged and checked against its SHA-256 before it replaces
  * anything. A new course is mounted and playable at once; an update of a mounted course and an uninstall finish at the
  * next start, because a mounted pack's files stay open.
+ *
+ * installed.json names the version that last opened (mounted, and its course definition loaded); pending.json names a
+ * downloaded version that has not opened yet. A start opens the pending version first and, only once it opens, makes
+ * it the installed one and deletes the others. A version that does not open is deleted and named in "rejected", and
+ * the installed version keeps playing.
  */
 UCLASS()
 class UCourseDownloads : public UGameInstanceSubsystem
@@ -38,6 +43,8 @@ public:
     void Uninstall(const FString& Id);
     bool IsInstalled(const FString& Id) const { return Installed.Contains(Id); }
     bool IsCurrent(const FCoursePack& Pack) const;
+    /** This catalog version was downloaded before and did not open, so it is not offered again. */
+    bool WasRejected(const FCoursePack& Pack) const;
     /** Uninstalled in this session; its files go at the next start, and it cannot be downloaded again until then. */
     bool IsPendingRemoval(const FString& Id) const { return Removed.Contains(Id); }
     bool Busy() const { return Request.IsValid() || !Pending.Id.IsEmpty(); }
@@ -55,7 +62,16 @@ private:
     void NextFile();
     void Commit();
     void Finish(const FString& Message);
+    void StartInstalled(const FString& Id);
+    bool ReadReceipt(const FString& Path, const FString& Id, FCoursePack& Out) const;
+    bool WriteReceipt(const FString& Path, const FCoursePack& Pack) const;
+    /** Makes the pending receipt the installed one. */
+    bool Promote(const FString& Id) const;
+    void Reject(const FCoursePack& Pack, bool bDeleteFiles);
+    /** Mounts the pack and loads its course definition; a pack that does not open is unmounted again. */
+    class UGolfCourseDefinition* Open(const FCoursePack& Pack);
     bool Mount(const FCoursePack& Pack);
+    void Unmount(const FCoursePack& Pack);
     void RemoveOtherVersions(const FString& Id, const FString& Keep) const;
     FString Directory(const FCoursePack& Pack) const;
     FString Root, BaseUrl, GameVersion, Status, Staging;
@@ -63,6 +79,8 @@ private:
     TArray<FCoursePack> Catalog;
     FCoursePack Pending;
     TSet<FString> Removed;
+    /** Course id to the version that was downloaded but did not open. */
+    TMap<FString, FString> Rejected;
     /** Packs mounted in this session; their files cannot be replaced until the next start. */
     TSet<FString> Mounted;
     int32 FileIndex = 0;

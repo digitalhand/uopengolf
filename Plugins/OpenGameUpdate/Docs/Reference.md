@@ -18,7 +18,7 @@ missing.
 
 | Key | Meaning |
 | --- | --- |
-| `Repository` | GitHub `owner/name`. Its latest published release is the update; drafts and prereleases are never offered |
+| `Repository` | GitHub `owner/name`. Its latest published release is the update; unpublished releases and prereleases are never offered |
 | `InstallerAsset` | The installer's asset name. `{version}` is the release tag without its leading `v` |
 | `InstallerArguments` | The installer's command line. `{installdir}` is the running game's folder, without a trailing slash |
 

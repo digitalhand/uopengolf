@@ -191,12 +191,16 @@ public:
 
     /** Escape: cancels the current tool, otherwise opens the menu. */
     void HandleEscape();
+    bool InputKey(const FInputKeyEventArgs& Params) override;
     bool IsDrillDialogOpen() const { return DrillDialog.IsValid(); }
     /** The Exit/Restart dialog of the active drill, which also reports a finished drill's result. */
     void OpenDrillDialog();
     void CloseDrillDialog();
     void ClearMapAim() { AimTargetLie.Reset(); }
     void HandleMenuBack();
+    bool IsScorecardOpen() const { return Scorecard.IsValid(); }
+    void ShowFinishedRound();
+    void CloseScorecard();
 
     /**
      * Feeds a key from a HUD panel that holds keyboard focus into this controller's input, as the viewport would,
@@ -231,8 +235,9 @@ private:
     void ApplyWind();
     /** Takes wind the range got elsewhere (the map, Details, the console) into the HUD's setting. */
     void AdoptRangeWind();
-    /** After a course round's hole-out banner: opens the menu, which shows the final scorecard. */
-    void ShowFinishedRound();
+    TSharedPtr<class SCourseScorecard> Scorecard;
+    int32 CardRevision = 0;
+    void ClearScoreWidgets();
     /** Opens the default map with one URL option (the main menu, or the Courses browser). */
     void TravelToMenu(const TCHAR* Option);
     FDelegateHandle RoundCompleteHandle;

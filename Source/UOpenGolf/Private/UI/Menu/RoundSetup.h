@@ -8,6 +8,7 @@
 
 class SVerticalBox;
 class SScrollBox;
+class SUniformWrapPanel;
 class UGolfCourseDefinition;
 class UOpenGolfOnlineSubsystem;
 
@@ -41,6 +42,8 @@ public:
     SLATE_END_ARGS()
 
     void Construct(const FArguments& Args);
+    /** Stops a QR seat join that is still waiting. */
+    virtual ~SRoundSetup() override;
 
     /** The choices as they stand; Holes may be empty while no hole is ticked. */
     const OpenGolfPlay::FOpenGolfRoundSetup& GetSetup() const { return Setup; }
@@ -74,6 +77,13 @@ private:
     void AddHeading(const TSharedRef<SVerticalBox>& Rows, const FString& Heading);
     TSharedRef<SWidget> MakeTabs();
     TSharedRef<SWidget> MakePlayers();
+    /** Rebuilds the golfer cards and the open seat after the roster changes. */
+    void RefreshPlayers();
+    TSharedRef<SWidget> MakePlayerCard(int32 Seat);
+    TSharedRef<SWidget> MakeOpenSeat();
+    void AddLocalPlayer();
+    void RemovePlayer(int32 Seat);
+    void JoinByQr();
     TSharedRef<SWidget> MakeMatch();
     TSharedRef<SWidget> MakeCourse();
     TSharedRef<SWidget> MakeTees();
@@ -103,6 +113,8 @@ private:
     TSharedPtr<SComboBox<FName>> TeePicker;
     TSharedPtr<SScrollBox> Scroll;
     TSharedPtr<SWidget> StartButton;
+    TSharedPtr<SUniformWrapPanel> Roster;
+    bool bJoiningSeat = false;
     ETab Tab = ETab::Players;
     int32 HoleCount = 0;
     int32 TeeCount = 0;

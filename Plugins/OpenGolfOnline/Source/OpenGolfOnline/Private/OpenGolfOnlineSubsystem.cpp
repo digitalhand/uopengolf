@@ -219,7 +219,7 @@ void UOpenGolfOnlineSubsystem::RequestQr()
 {
     DropQr(); bQrRequesting = true; Touch();
     const uint64 Attempt = QrAttempt;
-    const FString Payload = Form({{TEXT("client_id"),Config.ClientId},{TEXT("audience"),Config.Audience},{TEXT("scope"),TEXT("openid profile offline_access")}});
+    const FString Payload = Form({{TEXT("client_id"),Config.ClientId},{TEXT("audience"),Config.Audience},{TEXT("scope"),SeatJoined ? TEXT("openid profile") : TEXT("openid profile offline_access")}});
     // QR requests are not sign-in requests: cancelling a browser sign-in leaves them running.
     Send(Config.Authority + TEXT("oauth/device/code"), TEXT("POST"), Payload, {}, [this, Attempt](FReply Reply)
     {
@@ -263,6 +263,8 @@ void UOpenGolfOnlineSubsystem::PollDevice()
         const double Now = FPlatformTime::Seconds();
         if (Success(Reply))
         {
+            // Another golfer approved a seat join: their sign-in names the seat; this session keeps its own account.
+            if (SeatJoined) { CompleteSeatJoin(Text(Object(Reply.Body), TEXT("access_token")), Attempt); return; }
             // The code is spent. Finish as a sign-in, ending any browser sign-in, so a failure is reported and a new
             // code follows.
             DropQr(); CancelSignIn();
@@ -339,7 +341,7 @@ void UOpenGolfOnlineSubsystem::AcceptTokens(const FReply& Reply, uint64 Attempt,
         }
         if (OutboxOwner != Key) { Outbox.Empty(); OutboxOwner = Key; }
         if (AccountKey != Key) { Profile.Reset(); Carry.Empty(); History.Empty(); HistoryClub.Empty(); ClearClubAverages(); ClearPicture(); }
-        DisplayNameHint = Text(User,TEXT("name")).Left(40);
+        DisplayNameHint = IdentityName(User);
         // Only an https picture is fetched; any other address shows the default avatar.
         const FString PictureClaim = Text(User,TEXT("picture"));
         UpdatePicture(OpenGolfOnline::Picture::IsAllowedUrl(PictureClaim) ? PictureClaim : FString());
@@ -432,10 +434,7 @@ void UOpenGolfOnlineSubsystem::SyncProfile()
 {
     if (!HasSession() || bLoading) return;
     bLoading = true; Touch();
-    auto Body=MakeShared<FJsonObject>();
-    if(DisplayNameHint.IsEmpty())Body->SetField(TEXT("display_name_hint"),MakeShared<FJsonValueNull>());
-    else Body->SetStringField(TEXT("display_name_hint"),DisplayNameHint);
-    Api(TEXT("/sync"), TEXT("POST"), Json(Body), [this](FReply Reply)
+    Api(TEXT("/sync"), TEXT("POST"), SyncBody(DisplayNameHint), [this](FReply Reply)
     {
         bLoading = false;
         auto Value = Object(Reply.Body);
@@ -562,36 +561,46 @@ void UOpenGolfOnlineSubsystem::FetchPicture()
 {
     const uint64 Attempt = ++PictureAttempt;
     bPictureLoading = true;
-    TFunction<void(int32, TArray<uint8>)> Done = [WeakThis = TWeakObjectPtr<UOpenGolfOnlineSubsystem>(this), Attempt](int32 Status, TArray<uint8> Body)
+    // DownloadPicture calls back only while this subsystem lives.
+    PictureRequest = DownloadPicture(PictureUrl, TEXT("Account picture"), [this, Attempt](UTexture2D* Texture)
     {
-        UOpenGolfOnlineSubsystem* Self = WeakThis.Get();
-        if (!Self || Self->bStopped || Attempt != Self->PictureAttempt) return;
-        Self->bPictureLoading = false; Self->PictureRequest.Reset();
+        if (Attempt != PictureAttempt) return;
+        bPictureLoading = false; PictureRequest.Reset();
+        if (!Texture) return;
+        Picture = Texture;
+        OnPictureChanged.Broadcast();
+    });
+}
+
+TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> UOpenGolfOnlineSubsystem::DownloadPicture(const FString& Url, const TCHAR* What,
+    TFunction<void(UTexture2D*)> Done)
+{
+    TFunction<void(int32, TArray<uint8>)> Decode = [WeakThis = TWeakObjectPtr<UOpenGolfOnlineSubsystem>(this), What, Done = MoveTemp(Done)](int32 Status, TArray<uint8> Body)
+    {
+        const UOpenGolfOnlineSubsystem* Self = WeakThis.Get();
+        if (!Self || Self->bStopped) return;
         FImage Image;
         UTexture2D* Texture = Status == 200 && OpenGolfOnline::Picture::Decode(Body, Image) ? OpenGolfOnline::Picture::MakeTexture(Image) : nullptr;
         if (!Texture)
-        {
-            UE_LOG(LogOpenGolfOnlinePicture, Warning, TEXT("Account picture unavailable (HTTP %d, %d bytes); the default avatar is shown."), Status, Body.Num());
-            return;
-        }
-        Self->Picture = Texture;
-        Self->OnPictureChanged.Broadcast();
+            UE_LOG(LogOpenGolfOnlinePicture, Warning, TEXT("%s unavailable (HTTP %d, %d bytes)."), What, Status, Body.Num());
+        Done(Texture);
     };
 #if WITH_DEV_AUTOMATION_TESTS
-    if (TestPictureFetcher) { TestPictureFetcher(PictureUrl, MoveTemp(Done)); return; }
+    if (TestPictureFetcher) { TestPictureFetcher(Url, MoveTemp(Decode)); return nullptr; }
 #endif
-    PictureRequest = OpenGolfOnline::Picture::MakeRequest(PictureUrl);
+    const TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = OpenGolfOnline::Picture::MakeRequest(Url);
     // Stop a reply that grows past the limit instead of downloading all of it.
-    PictureRequest->OnRequestProgress64().BindLambda([](FHttpRequestPtr Request, uint64, uint64 Received)
+    Request->OnRequestProgress64().BindLambda([](FHttpRequestPtr Sent, uint64, uint64 Received)
     {
-        if (Received > static_cast<uint64>(OpenGolfOnline::Picture::MaxBytes) && Request) Request->CancelRequest();
+        if (Received > static_cast<uint64>(OpenGolfOnline::Picture::MaxBytes) && Sent) Sent->CancelRequest();
     });
-    PictureRequest->OnProcessRequestComplete().BindLambda([Done = MoveTemp(Done)](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+    Request->OnProcessRequestComplete().BindLambda([Decode = MoveTemp(Decode)](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
     {
         const bool bUsable = bConnected && Response && Response->GetContent().Num() <= OpenGolfOnline::Picture::MaxBytes;
-        Done(bUsable ? Response->GetResponseCode() : 0, bUsable ? Response->GetContent() : TArray<uint8>());
+        Decode(bUsable ? Response->GetResponseCode() : 0, bUsable ? Response->GetContent() : TArray<uint8>());
     });
-    PictureRequest->ProcessRequest();
+    Request->ProcessRequest();
+    return Request;
 }
 
 void UOpenGolfOnlineSubsystem::ClearPicture()

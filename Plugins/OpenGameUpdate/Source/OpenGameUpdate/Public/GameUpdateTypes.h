@@ -18,7 +18,7 @@ enum class EGameUpdateInstallKind : uint8
 /** Where updates come from and how the installer is run. Everything project-specific is here. */
 struct OPENGAMEUPDATE_API FGameUpdateConfig
 {
-    /** GitHub "owner/name". Its latest published release (never a draft or prerelease) is the update. */
+    /** GitHub "owner/name". Its latest published release (never an unpublished release or prerelease) is the update. */
     FString Repository;
     /** Installer asset name in that release; {version} is the version without the leading "v". */
     FString InstallerAsset;

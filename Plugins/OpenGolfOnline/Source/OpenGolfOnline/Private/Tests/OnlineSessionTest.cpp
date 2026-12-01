@@ -57,6 +57,57 @@ bool FOpenGolfOnlineSessionTest::RunTest(const FString&)
     TestFalse(TEXT("Sign-in finished"),Session->IsSigningIn());
     TestTrue(TEXT("Private device code removed after success"),Session->DeviceCode.IsEmpty()&&Session->GetQrUrl().IsEmpty());
     const FString FirstOwner=Session->GetAccountKey();
+    // Another golfer joins a seat with their own account: their sign-in names the seat, as the host's names the host.
+    TArray<FOpenGolfSeatPlayer> Seats;
+    auto JoinSeat=[&](const FString& UserInfo,const FString& ProfileReply)
+    {
+        Pending.Empty();
+        Session->BeginSeatJoin([&Seats](const FOpenGolfSeatPlayer& Joined){ Seats.Add(Joined); });
+        Respond(200,DeviceReply);
+        Session->PollAt = 0;
+        Session->AdvanceForTests();
+        Respond(200,TEXT(R"({"access_token":"visiting-player"})"));
+        if(TestTrue(TEXT("The golfer's sign-in is read"),!Pending.IsEmpty()))
+        {
+            TestTrue(TEXT("The sign-in comes from the login service"),Pending[0].Url.EndsWith(TEXT("/userinfo")));
+            TestEqual(TEXT("The sign-in is read with the golfer's token"),Pending[0].Token,FString(TEXT("visiting-player")));
+        }
+        Respond(UserInfo.IsEmpty()?503:200,UserInfo);
+        if(TestTrue(TEXT("The golfer's profile is read"),!Pending.IsEmpty()))
+        {
+            TestTrue(TEXT("The profile comes from the API"),Pending[0].Url.EndsWith(TEXT("/sync")));
+            TestEqual(TEXT("The profile is read with the golfer's token"),Pending[0].Token,FString(TEXT("visiting-player")));
+            const auto Sent=Object(Pending[0].Body);
+            FString Hint;
+            if(!UserInfo.IsEmpty()&&TestTrue(TEXT("A new profile is seeded with the sign-in's name"),Sent&&Sent->TryGetStringField(TEXT("display_name_hint"),Hint)))
+                TestEqual(TEXT("The hint is the sign-in's name"),Hint,Text(Object(UserInfo),TEXT("name")));
+        }
+        Respond(200,ProfileReply);
+    };
+    JoinSeat(TEXT(R"({"sub":"auth0|visitor","name":"Visitor Name","picture":"https://cdn.example.test/visitor.png"})"),
+        TEXT(R"({"id":"visitor","display_name":"Golfer"})"));
+    if(TestEqual(TEXT("The golfer joins one seat"),Seats.Num(),1))
+    {
+        TestEqual(TEXT("Visitor has a distinct identity"),Seats[0].Id,FString(TEXT("visitor")));
+        TestEqual(TEXT("The seat takes the sign-in's name over the profile's"),Seats[0].Name,FString(TEXT("Visitor Name")));
+        TestEqual(TEXT("The seat takes the sign-in's picture"),Seats[0].PictureUrl,FString(TEXT("https://cdn.example.test/visitor.png")));
+    }
+    TestFalse(TEXT("The join ends once the golfer is seated"),Session->IsJoiningSeat());
+    TestEqual(TEXT("Joining keeps the host profile"),Session->GetAccountKey(),FirstOwner);
+    TestEqual(TEXT("Guest tokens never replace host credentials"),Session->AccessToken,AdminToken);
+    TestEqual(TEXT("Joining keeps the host's name"),Session->GetDisplayName(),FString(TEXT("Golfer")));
+    JoinSeat(TEXT(R"({"sub":"auth0|plain","name":"Plain Picture","picture":"http://cdn.example.test/plain.png"})"),
+        TEXT(R"({"id":"plain","display_name":"Golfer"})"));
+    if(TestEqual(TEXT("A second golfer joins"),Seats.Num(),2))
+        TestTrue(TEXT("A plain http picture is dropped"),Seats[1].PictureUrl.IsEmpty());
+    JoinSeat(FString(),TEXT(R"({"id":"offline","display_name":"Profile Name"})"));
+    if(TestEqual(TEXT("A golfer joins without their sign-in"),Seats.Num(),3))
+        TestEqual(TEXT("Without the sign-in the profile names the seat"),Seats[2].Name,FString(TEXT("Profile Name")));
+    Pending.Empty();
+    Session->BeginSeatJoin([this](const FOpenGolfSeatPlayer&){ AddError(TEXT("Canceled seat received a player")); });
+    Session->EndSeatJoin();
+    Respond(200,DeviceReply);
+    TestTrue(TEXT("Canceled seat ignores late device code"), Session->GetQrUrl().IsEmpty());
     TestEqual(TEXT("Account key is an opaque hash"),FirstOwner.Len(),64);
     auto Shot=MakeShared<FJsonObject>();Shot->SetStringField(TEXT("id"),FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphens));
     Shot->SetField(TEXT("carry_yd"),MakeShared<FJsonValueNumberString>(TEXT("150.3")));

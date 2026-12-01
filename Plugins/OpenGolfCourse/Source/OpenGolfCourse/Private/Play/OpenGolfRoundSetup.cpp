@@ -59,6 +59,12 @@ namespace OpenGolfPlay
             Clean.Sort();
             return Clean;
         }
+
+        /** The nearer of the two radii the setup offers. */
+        int32 NearestGimmieFeet(int32 Feet)
+        {
+            return Feet <= (ShortGimmieFeet + LongGimmieFeet) / 2 ? ShortGimmieFeet : LongGimmieFeet;
+        }
     } // namespace RoundSetupDetail
 
     void FOpenGolfRoundSetup::RollWind(FRandomStream& Stream)
@@ -74,11 +80,28 @@ namespace OpenGolfPlay
         GreenStimpFeet = FMath::Clamp(GreenStimpFeet, MinRoundStimpFeet, MaxRoundStimpFeet);
         WindFromDeg = WholeDirection(WindFromDeg);
         WindSpeedMph = FMath::Clamp(WindSpeedMph, 0, MaxRoundWindMph);
-        // The nearer of the two radii the setup offers.
-        GimmieFeet = GimmieFeet <= (ShortGimmieFeet + LongGimmieFeet) / 2 ? ShortGimmieFeet : LongGimmieFeet;
+        GimmieFeet = NearestGimmieFeet(GimmieFeet);
         Holes = CleanHoles(Holes, HoleCount);
         if (Holes.IsEmpty())
             Holes = HolesFor(EOpenGolfHoleSet::All, HoleCount);
+    }
+
+    TArray<FString> FOpenGolfRoundSetup::PlayerNames() const
+    {
+        TArray<FString> Names;
+        Names.Reserve(Players.Num());
+        for (const FOpenGolfRoundPlayer& Player : Players)
+            Names.Add(Player.Name);
+        return Names;
+    }
+
+    FOpenGolfRoundSetup FOpenGolfRoundSetup::WithGimmie(int32 Feet) const
+    {
+        FOpenGolfRoundSetup Result = *this;
+        Result.bGimmie = Feet > 0;
+        if (Result.bGimmie)
+            Result.GimmieFeet = RoundSetupDetail::NearestGimmieFeet(Feet);
+        return Result;
     }
 
     FString FOpenGolfRoundSetup::ToOptions() const

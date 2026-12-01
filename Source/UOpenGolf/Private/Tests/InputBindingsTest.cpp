@@ -4,6 +4,8 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Editor.h"
+#include "Tests/BundledCourse.h"
+#include "InputKeyEventArgs.h"
 #include "TestMaps.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
@@ -88,6 +90,17 @@ public:
                 return false;
             Test->TestEqual(TEXT("Releasing D stops the turn"), Controller->GetAimYaw(), AimReleased);
             Controller->SetAimYaw(0.0f);
+            Mode->SetPlayMode(EOpenGolfPlayMode::Hole,BundledCourse::Load());
+            Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftControl,IE_Pressed,1));
+            ++Stage;
+            return false;
+        case 5:
+            Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::T,IE_Pressed,1));
+            Test->TestTrue(TEXT("Ctrl+T opens the course scorecard"),Controller->IsScorecardOpen());
+            Test->TestFalse(TEXT("The disconnect action never receives the chord"),Controller->IsInputKeyDown(EKeys::T));
+            Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftControl,IE_Released,0));
+            Controller->HandleMenuBack();
+            Test->TestFalse(TEXT("Closing the card resumes play"),Controller->IsMainMenuOpen());
             return true;
         default:
             return true;

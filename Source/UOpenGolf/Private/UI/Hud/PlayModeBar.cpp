@@ -6,6 +6,8 @@
 #include "UI/Hud/ShotDisplay.h"
 #include "UI/Club/ClubPicker.h"
 #include "UI/Hud/PlayerBadge.h"
+#include "OpenGolfSettings.h"
+#include "Profile/AvatarCatalog.h"
 #include "UI/Common/HudStatusGlyph.h"
 #include "UI/Common/HudToolTip.h"
 #include "Engine/GameInstance.h"
@@ -83,11 +85,25 @@ void SPlayModeBar::Construct(const FArguments& Args)
                         [
                             SNew(SClubPicker).Tag(TEXT("ClubPicker")).Monitor(LaunchMonitor)
                         ]
-                        // The signed-in player, on the course only; nothing shows while signed out.
+                        // On the course only: the golfer whose turn it is. Playing alone, it shows only while signed in.
                         + SHorizontalBox::Slot().AutoWidth()
                         [
                             SNew(SPlayerBadge).Online(Online)
-                            .Visibility_Lambda([this] { return bHoleMode && bSignedIn ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+                            .Name_Lambda([this]
+                            {
+                                if (ActiveGolfer)
+                                    return ActiveGolfer->Name;
+                                return Online.IsValid() ? Online->GetDisplayName() : FString();
+                            })
+                            .Texture_Lambda([this]() -> UTexture2D*
+                            {
+                                return ActiveGolfer ? PlayerAvatar::SeatTexture(*ActiveGolfer, GolfSettings::Get(), Online.Get())
+                                                    : PlayerAvatar::Texture(GolfSettings::Get(), Online.Get());
+                            })
+                            .Visibility_Lambda([this]
+                            {
+                                return bHoleMode && (bSignedIn || bGroupRound) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+                            })
                         ]
                         + SHorizontalBox::Slot().AutoWidth()[ MakeRecordButton() ]
                         + SHorizontalBox::Slot().AutoWidth()
@@ -276,6 +292,9 @@ void SPlayModeBar::Refresh()
     FailedCount = Mode ? Mode->GetFailedRecordingCount() : 0;
     const UOpenGolfOnlineSubsystem* OnlineService = Online.Get();
     bSignedIn = OnlineService && OnlineService->HasSession();
+    bGroupRound = Mode && Mode->IsGroupRound();
+    const OpenGolfPlay::FOpenGolfRoundPlayer* Golfer = Mode ? Mode->GetActiveGolfer() : nullptr;
+    ActiveGolfer = Golfer ? TOptional<OpenGolfPlay::FOpenGolfRoundPlayer>(*Golfer) : TOptional<OpenGolfPlay::FOpenGolfRoundPlayer>();
     if (!bHoleMode || !Ball)
         return;
 
