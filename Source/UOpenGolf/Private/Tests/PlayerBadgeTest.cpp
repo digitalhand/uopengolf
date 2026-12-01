@@ -89,6 +89,38 @@ bool FOpenGolfPlayerBadgeTest::RunTest(const FString&)
     Refresh();
     TestTrue(TEXT("Signed out, the badge has no name"), Name()->GetText().IsEmpty());
     TestNull(TEXT("Signed out, the badge has no avatar"), Avatar());
+
+    // A group round binds the golfer whose turn it is; signed out or not, the badge names them.
+    FString Golfer = TEXT("Robin Chip");
+    UTexture2D* GolferPicture = nullptr;
+    const TSharedRef<SPlayerBadge> Turn = SNew(SPlayerBadge).Online(Session)
+        .Name_Lambda([&Golfer] { return Golfer; })
+        .Texture_Lambda([&GolferPicture] { return GolferPicture; });
+    auto TurnText = [&](const TCHAR* Tag)
+    {
+        const TSharedPtr<SWidget> Text = FindTag(Turn, Tag);
+        return Text.IsValid() ? StaticCastSharedPtr<STextBlock>(Text) : nullptr;
+    };
+    auto TurnAvatar = [&]
+    {
+        const TSharedPtr<SWidget> Image = FindTag(Turn, TEXT("PlayerBadgeAvatar"));
+        return Image.IsValid() ? StaticCastSharedPtr<SAvatarImage>(Image)->GetShownTexture() : nullptr;
+    };
+    auto RefreshTurn = [&] { TickAll(Turn); Turn->SlatePrepass(1.0f); };
+    RefreshTurn();
+    if (TestTrue(TEXT("The group's badge has a name and an initial"), TurnText(TEXT("PlayerBadgeName")).IsValid() && TurnText(TEXT("PlayerBadgeInitial")).IsValid()))
+    {
+        TestEqual(TEXT("The badge names the golfer it is given"), TurnText(TEXT("PlayerBadgeName"))->GetText().ToString(), FString(TEXT("Robin Chip")));
+        TestNull(TEXT("A golfer without a picture has none"), TurnAvatar());
+        TestTrue(TEXT("Without a picture the disc shows the initial"), TurnText(TEXT("PlayerBadgeInitial"))->GetVisibility().IsVisible() &&
+            TurnText(TEXT("PlayerBadgeInitial"))->GetText().ToString() == TEXT("R"));
+        Golfer = TEXT("Sam Wedge");
+        GolferPicture = Picture;
+        RefreshTurn();
+        TestEqual(TEXT("The next turn's golfer is named"), TurnText(TEXT("PlayerBadgeName"))->GetText().ToString(), FString(TEXT("Sam Wedge")));
+        TestTrue(TEXT("A golfer's picture shows"), TurnAvatar() == Picture);
+        TestFalse(TEXT("A picture hides the initial"), TurnText(TEXT("PlayerBadgeInitial"))->GetVisibility().IsVisible());
+    }
     IFileManager::Get().DeleteDirectory(*Root, false, true);
     return true;
 }

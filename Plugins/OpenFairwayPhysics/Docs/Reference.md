@@ -431,6 +431,9 @@ The rules are in `OpenFairway/Obstacles.h`; the actor's statics of the same name
   rate (`GetSimulatedLocation()` is the step's position).
 - **Presentation only:** the mesh turns as it rolls (`bVisualRoll`, at most a radian per frame so it never reads as
   turning backwards); flight spin is not shown. `bDrawTracer` draws a debug path; the game's shot trail is separate.
+  A subclass that draws its own path overrides `OnSimulationStep(SimulatedLocation)`. It is called before each fixed
+  step of a moving ball with the location that step starts from, which is never ahead of the ball as shown. The path
+  then follows the simulation at its own rate, whatever the frame rate or time dilation.
 - Live and headless shots agree: `UOpenGolf.Range.FlightParity` and `RecordedContactParity` hold the live carry and
   total within 0.25 yd of `PredictShot`, at 30 and 144 fps and through frame stalls.
 - The implementation is split by concern: `OpenFairwayBall.cpp` (lifecycle, launch, frame stepping, results, air),

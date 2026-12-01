@@ -13,10 +13,10 @@
 namespace
 {
     /** The game mode of a course round; null in Training. */
-    const AUOpenGolfGameMode* RoundMode(const AUOpenGolfPlayerController* Controller)
+    AUOpenGolfGameMode* RoundMode(const AUOpenGolfPlayerController* Controller)
     {
         const UWorld* World = Controller ? Controller->GetWorld() : nullptr;
-        const AUOpenGolfGameMode* Mode = World ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
+        AUOpenGolfGameMode* Mode = World ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
         return Mode && Mode->GetCourse() ? Mode : nullptr;
     }
 }
@@ -24,8 +24,27 @@ namespace
 void SMainMenu::BuildGame(TSharedRef<SVerticalBox> Rows)
 {
     using P = GolfSettings::FPreferences;
-    AddPreference(Rows, TEXT("Gimmie radius"), TEXT("Starting choice for new rounds: on the green, inside the ring adds one conceded putt."), &P::GimmieFeet,
-        {TEXT("Off"), TEXT("3 ft"), TEXT("6 ft")}, {0, 3, 6});
+    if (RoundMode(Controller.Get()))
+    {
+        // In a round the row shows the round's Gimmie; a change applies to it from the next putt and starts new rounds.
+        AddChoice(Rows, TEXT("Gimmie radius"), TEXT("This round from the next putt, and the starting choice for new rounds: on the green, inside the ring adds one conceded putt."),
+            {TEXT("Off"), TEXT("3 ft"), TEXT("6 ft")}, {0, 3, 6},
+            [this]
+            {
+                const AUOpenGolfGameMode* Mode = RoundMode(Controller.Get());
+                return Mode ? Mode->GetRoundSetup().AppliedGimmieFeet() : Prefs.GimmieFeet;
+            },
+            [this](int32 Feet)
+            {
+                if (AUOpenGolfGameMode* Mode = RoundMode(Controller.Get()))
+                    Mode->SetRoundGimmie(Feet);
+                Prefs.GimmieFeet = Feet;
+                SaveNow();
+            });
+    }
+    else
+        AddPreference(Rows, TEXT("Gimmie radius"), TEXT("Starting choice for new rounds: on the green, inside the ring adds one conceded putt."), &P::GimmieFeet,
+            {TEXT("Off"), TEXT("3 ft"), TEXT("6 ft")}, {0, 3, 6});
     AddPreference(Rows, TEXT("Stimp"), TEXT("Green speed for Training and the starting choice for new rounds. Higher stimp means faster greens."), &P::Stimp,
         {TEXT("8 ft"), TEXT("9 ft"), TEXT("10 ft"), TEXT("11 ft"), TEXT("12 ft"), TEXT("13 ft"), TEXT("14 ft"), TEXT("15 ft")}, {8, 9, 10, 11, 12, 13, 14, 15});
     AddPreference(Rows, TEXT("Fairway speed"), TEXT("Every fairway in the game, from the next shot. Standard is the calibrated fairway."), &P::FairwayStimpTenths,

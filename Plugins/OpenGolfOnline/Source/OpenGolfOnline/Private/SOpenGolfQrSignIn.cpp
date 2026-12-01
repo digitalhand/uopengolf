@@ -93,7 +93,7 @@ void SOpenGolfQrSignIn::Construct(const FArguments& Args)
             ]
             + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 8, 0, 0)
             [
-                SNew(STextBlock).Font(Style.GetFont(Style.BodySize)).ColorAndOpacity(Style.TextColor).Text(FText::FromString(TEXT("Sign-In")))
+                SNew(STextBlock).Font(Style.GetFont(Style.BodySize)).ColorAndOpacity(Style.TextColor).Text(FText::FromString(Online.IsValid() && Online->IsJoiningSeat() ? TEXT("Join this round") : TEXT("Sign-In")))
             ]
             + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 2, 0, 0)
             [
@@ -106,7 +106,9 @@ void SOpenGolfQrSignIn::Construct(const FArguments& Args)
 }
 bool SOpenGolfQrSignIn::IsOffered() const
 {
-    if (!Online.IsValid() || !Online->IsConfigured() || Online->HasSession()) return false;
+    if (!Online.IsValid() || !Online->IsConfigured() ) return false;
+    if (Online->IsJoiningSeat()) return true;
+    if (Online->HasSession()) return false;
     const EOpenGolfAccountState State = Online->GetAccountState();
     return State == EOpenGolfAccountState::SignedOut || State == EOpenGolfAccountState::SigningIn;
 }

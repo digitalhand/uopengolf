@@ -6,6 +6,7 @@
 class UTexture2D;
 class UOpenGolfOnlineSubsystem;
 namespace GolfSettings { struct FPreferences; }
+namespace OpenGolfPlay { struct FOpenGolfRoundPlayer; }
 
 /**
  * The built-in player avatars: Fluent Emoji 3D images (MIT, Microsoft), fetched by
@@ -50,4 +51,11 @@ namespace PlayerAvatar
 
     /** The texture Resolve chooses for Online's account; null while signed out. */
     UTexture2D* Texture(const GolfSettings::FPreferences& Preferences, const UOpenGolfOnlineSubsystem* Online);
+
+    /**
+     * A round seat's avatar: Texture on the account's seat; the picture a QR-joined golfer's sign-in gives, once it has
+     * downloaded (UOpenGolfOnlineSubsystem::RequestSeatPicture); otherwise null, and the seat shows its initial.
+     */
+    UTexture2D* SeatTexture(const OpenGolfPlay::FOpenGolfRoundPlayer& Player, const GolfSettings::FPreferences& Preferences,
+        const UOpenGolfOnlineSubsystem* Online);
 } // namespace PlayerAvatar

@@ -15,12 +15,14 @@ namespace
 {
     /**
      * One step of the packaged download check, run in a fresh game process each time (check_course_install.py):
-     * absent, install (then play at once, without a restart), play (offline, next start) and remove.
+     * absent, install (then play at once, without a restart), play (offline, next start), update (download a catalog
+     * version for the next start) and remove. With -CourseTestVersion=, play also checks which version is installed.
      */
     class FCheckCourseDownload : public IAutomationLatentCommand
     {
     public:
-        FCheckCourseDownload(FAutomationTestBase* Owner, FString InAction) : Test(Owner), Action(MoveTemp(InAction)) {}
+        FCheckCourseDownload(FAutomationTestBase* Owner, FString InAction, FString InVersion)
+            : Test(Owner), Action(MoveTemp(InAction)), ExpectedVersion(MoveTemp(InVersion)) {}
 
         virtual bool Update() override
         {
@@ -60,6 +62,13 @@ namespace
                 return Install(W, Library, Courses, Course);
             if (!Test->TestNotNull(TEXT("Installed course resolves offline"), Course))
                 return true;
+            if (Action == TEXT("update"))
+                return Update(Library);
+            if (!ExpectedVersion.IsEmpty())
+            {
+                const FCoursePack* Pack = Library.Local().Find(Id);
+                Test->TestEqual(TEXT("The installed version is the one expected"), Pack ? Pack->Version : FString(), ExpectedVersion);
+            }
             if (Action == TEXT("remove"))
             {
                 Library.Uninstall(Id);
@@ -100,6 +109,32 @@ namespace
             return Play(W, *Course);
         }
 
+        /** Downloads the catalog's version of an installed, mounted course; it is opened at the next start. */
+        bool Update(UCourseDownloads& Library)
+        {
+            if (Step == 0)
+            {
+                Library.Refresh();
+                ++Step;
+                return false;
+            }
+            if (Library.Busy())
+                return false;
+            const FCoursePack* Entry = Library.FindEntry(Id);
+            if (Step == 1)
+            {
+                if (!Test->TestNotNull(TEXT("The catalog lists an update"), Entry))
+                    return true;
+                Test->TestFalse(TEXT("The update is a new version"), Library.IsCurrent(*Entry));
+                Library.Install(Id);
+                ++Step;
+                return false;
+            }
+            Test->AddInfo(Library.Message());
+            Test->TestTrue(TEXT("The update is downloaded for the next start"), Entry && Library.IsCurrent(*Entry));
+            return true;
+        }
+
         bool Play(UWorld& W, const UGolfCourseDefinition& Course)
         {
             if (!bStarted)
@@ -124,6 +159,7 @@ namespace
 
         FAutomationTestBase* Test;
         FString Action;
+        FString ExpectedVersion;
         int32 Step = 0;
         bool bStarted = false;
     };
@@ -136,10 +172,12 @@ bool FCourseDownloadTest::RunTest(const FString&)
     FString Action;
     if (!FParse::Value(FCommandLine::Get(),TEXT("CourseTestAction="),Action))
     {
-        AddInfo(TEXT("Supply -CourseTestAction=absent, install, play or remove for the packaged course test."));
+        AddInfo(TEXT("Supply -CourseTestAction=absent, install, play, update or remove for the packaged course test."));
         return true;
     }
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FCheckCourseDownload>(this,Action));
+    FString Version;
+    FParse::Value(FCommandLine::Get(), TEXT("CourseTestVersion="), Version);
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FCheckCourseDownload>(this, Action, Version));
     return true;
 }
 #endif

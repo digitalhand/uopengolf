@@ -9,6 +9,8 @@
 #include "OpenGolfOnlineSubsystem.h"
 #include "GameFramework/PlayerInput.h"
 #include "UI/Menu/MainMenu.h"
+#include "UI/Menu/CourseScorecard.h"
+#include "Course/RoundConditions.h"
 #include "UI/Hud/HudNavigation.h"
 #include "UI/Hud/TrainingControls.h"
 
@@ -45,7 +47,7 @@
 
 namespace
 {
-    /** Level URL option: the map was reloaded by "Main menu", so open the main menu. */
+    /** Level URL option: the map was reloaded by Exit game or Exit training, so open the main menu. */
     const TCHAR* ReturnToMainMenuOption = TEXT("MainMenu");
 
     UTrainingWindSubsystem* GetTrainingWind(const APlayerController& Controller)
@@ -185,6 +187,7 @@ void AUOpenGolfPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReaso
         Mode->OnRoundComplete.Remove(RoundCompleteHandle);
     if(HudNavigation && FSlateApplication::IsInitialized())FSlateApplication::Get().UnregisterInputPreProcessor(HudNavigation);
     HudNavigation.Reset();
+    ClearScoreWidgets();
     CloseDrillDialog();
     if (MainMenu.IsValid())
     {
@@ -353,13 +356,75 @@ bool AUOpenGolfPlayerController::IsRoundComplete() const
 
 void AUOpenGolfPlayerController::StartCourse(const UGolfCourseDefinition& Course, const OpenGolfPlay::FOpenGolfRoundSetup& Setup)
 {
+    GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>()->TravelRoster = Setup.Players;
     UGameplayStatics::OpenLevelBySoftObjectPtr(this, Course.Map, true, UGolfCourseSubsystem::TravelOptions(Course) + Setup.ToOptions());
+}
+
+bool AUOpenGolfPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+    if (Params.Key == EKeys::T && (Params.Event == IE_Pressed || Params.Event == IE_Repeat) &&
+        (IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl) ||
+         (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown())))
+    {
+        if (Params.Event == IE_Pressed && IsCourseRound() && !bMainMenuOpen) ShowFinishedRound();
+        return true;
+    }
+    return Super::InputKey(Params);
 }
 
 void AUOpenGolfPlayerController::ShowFinishedRound()
 {
-    if (IsRoundComplete() && !bMainMenuOpen)
-        OpenMainMenu();
+    auto* Mode = GetRangeMode(*this);
+    auto* Viewport = GetWorld()->GetGameViewport();
+    if (!Mode || !Mode->GetCourse() || !Viewport) return;
+    if (MainMenu && MainMenu->IsOpen()) MainMenu->EnterSession();
+    ClearScoreWidgets();
+    const auto& Course=*Mode->GetCourse();
+    const auto& Setup=Mode->GetRoundSetup();
+    const FName Tee=RoundConditions::TeeSetName(Course,Setup.TeeIndex);
+    FScorecardPresentation Info;
+    Info.Course=Course.DisplayName.ToString(); Info.Designer=Course.Designer.ToString();
+    TMap<int32,int32> Pars;
+    for(int32 N:Setup.Holes)
+        if(Course.Layout.IsValidIndex(N-1))
+        {
+            Pars.Add(N,Course.Layout[N-1].Par);
+            if(const auto* T=Course.Layout[N-1].FindTee(Tee))Info.Yards.Add(N,T->PublishedYards);
+        }
+    if(Pars.IsEmpty())
+    {
+        Pars.Add(Mode->GetHoleNumber(),Mode->GetPar());
+        Info.Yards.Add(Mode->GetHoleNumber(),FMath::RoundToInt(Mode->GetHoleLengthM()/RoundConditions::MetersPerYard));
+    }
+    Info.Close=FSimpleDelegate::CreateUObject(this,&ThisClass::CloseScorecard);
+    if(Mode->IsRoundComplete())
+    {
+        Info.Courses=FSimpleDelegate::CreateUObject(this,&ThisClass::ReturnToCourses);
+        Info.Replay=FSimpleDelegate::CreateWeakLambda(this,[this]{if(auto* M=GetRangeMode(*this);M&&M->GetCourse())
+        {auto Next=M->GetRoundSetup();RoundConditions::RollWind(Next);StartCourse(*M->GetCourse(),Next);}});
+    }
+    CardRevision=Mode->GetCardRevision();
+    SAssignNew(Scorecard,SCourseScorecard,Mode->GetScorecard(),Pars,Mode->GetHoleNumber(),Mode->IsRoundComplete()).Presentation(Info);
+    Viewport->AddViewportWidgetContent(Scorecard.ToSharedRef(),110);
+    TurnInput=0; AimHeldSeconds=0;
+    if(PlayerInput)PlayerInput->FlushPressedKeys();
+    FInputModeUIOnly Input;
+    Input.SetWidgetToFocus(Scorecard); Input.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    SetInputMode(Input); bShowMouseCursor=true;
+}
+
+void AUOpenGolfPlayerController::ClearScoreWidgets()
+{
+    if(auto* Viewport=GetWorld()->GetGameViewport();Viewport && Scorecard)
+        Viewport->RemoveViewportWidgetContent(Scorecard.ToSharedRef());
+    Scorecard.Reset();
+}
+
+void AUOpenGolfPlayerController::CloseScorecard()
+{
+    if(!Scorecard)return;
+    ClearScoreWidgets();
+    SetMainMenuOpen(false);
 }
 
 void AUOpenGolfPlayerController::ReturnToCourses()
@@ -442,6 +507,9 @@ void AUOpenGolfPlayerController::PlayerTick(float DeltaTime)
 {
     // Input runs first (Super), so TurnInput is this frame's A/D.
     Super::PlayerTick(DeltaTime);
+    if(Scorecard)
+        if(auto* M=GetRangeMode(*this);M && M->GetCardRevision()!=CardRevision)
+        { CardRevision=M->GetCardRevision();Scorecard->UpdateScores(M->GetScorecard(),M->GetHoleNumber()); }
     if (bReplayPanelOpen && !CanUseManualShots()) SetReplayPanelOpen(false);
     AimHeldSeconds = TurnInput != 0.0f ? AimHeldSeconds + DeltaTime : 0.0f;
     if (TurnInput != 0.0f)
@@ -772,6 +840,7 @@ void AUOpenGolfPlayerController::ToggleRecordShots()
 
 void AUOpenGolfPlayerController::OpenMainMenu()
 {
+    if (IsScorecardOpen()) return;
     if (MainMenu.IsValid()) MainMenu->Open();
 }
 
@@ -812,4 +881,4 @@ void AUOpenGolfPlayerController::SetMainMenuOpen(bool bOpen)
     bShowMouseCursor = true;
 }
 
-void AUOpenGolfPlayerController::HandleMenuBack() { if(MainMenu.IsValid()) MainMenu->NavigateBack(); }
+void AUOpenGolfPlayerController::HandleMenuBack() { if(Scorecard)CloseScorecard();else if(MainMenu.IsValid()) MainMenu->NavigateBack(); }

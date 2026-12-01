@@ -32,6 +32,17 @@ struct FOpenGolfClubShotAverages
     int64 Shots = -1;
 };
 
+/** A golfer who took a round's seat by scanning the QR code with their own account. */
+struct FOpenGolfSeatPlayer
+{
+    /** Their profile id, so the same account cannot take two seats. */
+    FString Id;
+    /** The name their sign-in gives, as the host's is read; else their profile's display name; else "Guest". */
+    FString Name;
+    /** Their sign-in's https picture; empty when it has none or names another kind of address. */
+    FString PictureUrl;
+};
+
 UCLASS()
 class OPENGOLFONLINE_API UOpenGolfOnlineSubsystem : public UGameInstanceSubsystem
 {
@@ -58,6 +69,24 @@ public:
      * calls stop, so does the polling; a code that is still valid is reused when they resume.
      */
     void KeepQrSignInReady();
+    /**
+     * Turns the QR code into a seat join: another golfer scans it and approves with their own account. Joined then
+     * receives them and the code stops. This session keeps its own account; the golfer's token is used to read their
+     * sign-in and profile, then dropped.
+     */
+    void BeginSeatJoin(TFunction<void(const FOpenGolfSeatPlayer&)> Joined);
+    /** Stops a seat join; an approval that arrives later is ignored. */
+    void EndSeatJoin();
+    bool IsJoiningSeat() const { return bool(SeatJoined); }
+    /**
+     * Starts downloading a joined golfer's picture (FOpenGolfSeatPlayer::PictureUrl) once per address, with the account
+     * picture's limits. An address that is not https is ignored.
+     */
+    void RequestSeatPicture(const FString& Url);
+    /** A joined golfer's picture as a small UI texture: null until it downloads, and when it was refused. */
+    UTexture2D* FindSeatPicture(const FString& Url) const;
+    /** Joined golfers' pictures kept at once; asking for one more forgets the others. */
+    static constexpr int32 MaxSeatPictures = 16;
     static constexpr double QrLeaseSeconds = 2.0;
     /** Opens the login page in the system browser. It always asks for credentials, so a different account can sign in. */
     void SignInWithBrowser(bool bCreateAccount = false);
@@ -139,6 +168,12 @@ private:
     void Touch();
     void Send(const FString& Url, const FString& Verb, const FString& Body, const FString& Token,
         FCompletion Completion, bool bForm = false, bool bAuth = false);
+    /** Receives the golfer while a seat join is open; see BeginSeatJoin. */
+    TFunction<void(const FOpenGolfSeatPlayer&)> SeatJoined;
+    /** A seat join's approved code: reads the golfer's sign-in (name and picture) with their own token, then SyncSeat. */
+    void CompleteSeatJoin(const FString& Token, uint64 Attempt);
+    /** Gets or creates the golfer's profile, seeding its name from their sign-in, then hands them to SeatJoined. */
+    void SyncSeat(const FString& Token, uint64 Attempt, const FString& SignInName, const FString& SeatPictureUrl);
     /** Requests, polls or renews the QR code while KeepQrSignInReady's lease lasts. */
     void MaintainQr();
     void RequestQr();
@@ -168,6 +203,12 @@ private:
     /** Shows the picture at Url: an empty Url clears it; the same Url is fetched again only when it is not shown or on its way. */
     void UpdatePicture(const FString& Url);
     void FetchPicture();
+    /**
+     * Downloads the picture at Url without credentials, within OpenGolfOnline::Picture's limits, and hands Done the UI
+     * texture, or null when it fails (logged with What). Done is not called once this subsystem has stopped. Returns
+     * the request, or null when a test fetcher stands in for HTTP.
+     */
+    TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> DownloadPicture(const FString& Url, const TCHAR* What, TFunction<void(UTexture2D*)> Done);
     /** Forgets the picture and ignores a download still on its way. */
     void ClearPicture();
     FString LocalPath() const;
@@ -187,6 +228,11 @@ private:
     /** Bumped for each download and by ClearPicture, so a reply for an earlier address or account is ignored. */
     uint64 PictureAttempt = 0;
     bool bPictureLoading = false;
+    /** Joined golfers' pictures by address; see RequestSeatPicture. */
+    UPROPERTY(Transient)
+    TMap<FString, TObjectPtr<UTexture2D>> SeatPictures;
+    /** Seat picture addresses asked for: downloading, kept or refused. */
+    TSet<FString> SeatPicturesAsked;
     FString DeviceCode, UserCode, QrUrl, HistoryClub;
     void CollectHistoryIds(const FString& Club);
     void CollectClubHistoryIds(TArray<FString> Clubs, TSet<FString> Ids);

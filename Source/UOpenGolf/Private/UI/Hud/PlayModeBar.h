@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Play/OpenGolfRoundSetup.h"
 #include "UI/Common/HudStyle.h"
 #include "UI/Common/HudIconButton.h"
 #include "Widgets/SCompoundWidget.h"
@@ -10,8 +11,8 @@ class AUOpenGolfPlayerController;
 class UOpenGolfOnlineSubsystem;
 
 /**
- * Top-left club selector (with the signed-in player beside it on the course), Training recording and placement controls,
- * or course stroke and putt tiles.
+ * Top-left club selector (with the golfer whose turn it is beside it on the course), Training recording and placement
+ * controls, or course stroke and putt tiles.
  * The hole-out banner remains visible until the final scorecard opens.
  */
 class SPlayModeBar : public SCompoundWidget
@@ -43,6 +44,10 @@ private:
     bool bRangeMode = false;
     bool bRecording = false;
     bool bSignedIn = false;
+    /** A course round with more than one golfer: the badge always shows, naming whose turn it is. */
+    bool bGroupRound = false;
+    /** The golfer whose turn it is in a course round; unset in Training, where the badge shows the account. */
+    TOptional<OpenGolfPlay::FOpenGolfRoundPlayer> ActiveGolfer;
     int32 RecordedCount = 0;
     int32 FailedCount = 0;
     FText StrokeText;

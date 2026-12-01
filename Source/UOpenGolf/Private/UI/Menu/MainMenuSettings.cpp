@@ -130,7 +130,7 @@ void SMainMenu::BuildSettings(TSharedRef<SVerticalBox> Body)
             AddPreference(Rows,TEXT("Shot camera"),TEXT("Watch from the address position or follow the ball."),&P::FixedCamera,{TEXT("Follow ball"),TEXT("Fixed address")},{0,1});
             Disabled(Rows,TEXT("Landing camera"),TEXT("Landing camera is not implemented yet."));
             AddPreference(Rows,TEXT("Cup zoom"),TEXT("Close in when the ball approaches the cup."),&P::CupZoom,{TEXT("Off"),TEXT("On")},{0,1});
-            AddPreference(Rows,TEXT("Ball tracer"),TEXT("Includes current and previous shot ribbons."),&P::Tracer,{TEXT("Off"),TEXT("Subtle"),TEXT("Full")},{0,1,2});
+            AddPreference(Rows,TEXT("Ball tracer"),TEXT("The current shot's ribbon, plus your last two shots in Training."),&P::Tracer,{TEXT("Off"),TEXT("Subtle"),TEXT("Full")},{0,1,2});
             Disabled(Rows,TEXT("Green contours"),TEXT("The playable slope overlay is not implemented yet."));
             AddPreference(Rows,TEXT("Shot data"),TEXT("Choose the amount of shot feedback."),&P::ShotData,{TEXT("Minimal"),TEXT("Essential"),TEXT("Detailed")},{0,1,2});break;
         case 1:

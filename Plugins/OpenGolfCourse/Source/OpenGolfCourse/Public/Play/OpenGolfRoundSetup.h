@@ -29,8 +29,24 @@ namespace OpenGolfPlay
     /** Holes in a nine: the front nine is 1-9 and the back nine the rest. */
     inline constexpr int32 HolesPerNine = 9;
 
+    /** A golfer in a round's group. */
+    struct FOpenGolfRoundPlayer
+    {
+        FString Name;
+        /** A QR-joined account's profile id; empty for local golfers. The same account cannot take two seats. */
+        FString AccountId;
+        /** A QR-joined account's https picture from its sign-in; empty otherwise. */
+        FString PictureUrl;
+        /** The seat of the account signed in on this computer: it shows that account's avatar. */
+        bool bAccount = false;
+    };
+
     struct OPENGOLFCOURSE_API FOpenGolfRoundSetup
     {
+        /** The group's golfers in tee order, one to four. They travel beside the URL options, not in them. */
+        TArray<FOpenGolfRoundPlayer> Players;
+        /** The golfers' names, in seat order. */
+        TArray<FString> PlayerNames() const;
         /** The course's tee set, by its index on the first hole. */
         int32 TeeIndex = 0;
         int32 GreenStimpFeet = 10;
@@ -54,6 +70,12 @@ namespace OpenGolfPlay
          * settings' default (GolfSettings::FPreferences::GimmieFeet), not here.
          */
         int32 AppliedGimmieFeet() const { return bGimmie ? GimmieFeet : 0; }
+
+        /**
+         * A copy with the Gimmie of a Game settings radius: on at the nearer of ShortGimmieFeet and LongGimmieFeet for a
+         * positive radius, off (keeping the radius) for 0.
+         */
+        FOpenGolfRoundSetup WithGimmie(int32 Feet) const;
 
         /** A random wind for the round: a whole speed from 0 to MaxRoundWindMph and a whole direction from 0 to 359°. */
         void RollWind(FRandomStream& Stream);

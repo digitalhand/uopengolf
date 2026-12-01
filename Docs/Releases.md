@@ -17,7 +17,7 @@ each action on the same ref; a dual-boot machine can do this at different times.
 | Version | GitHub-hosted Ubuntu | Runs the release-script unit tests and works out the version from the ref; an invalid tag fails here |
 | Linux package | Self-hosted, labels `self-hosted, Linux, X64, ue-5.8` | Stamps the version, runs `Assets/Scripts/ue.sh package` (build, cook, stage, 60 s start check), builds the `.deb` and `.rpm` with `Assets/Installer/build_deb.py` and `build_rpm.py` and archives the result |
 | Windows package | Self-hosted, labels `self-hosted, Windows, X64, ue-5.8` | The same with `Assets/Scripts/ue.ps1 Package`, plus the installer from `Assets/Installer/build_installer.ps1` |
-| Draft release (Linux, Windows) | GitHub-hosted Ubuntu | Tags only, one per platform, as soon as that platform's package succeeds: creates the tag's draft release if needed and uploads that platform's archives with `Assets/Scripts/draft_release.sh` |
+| Stage release (Linux, Windows) | GitHub-hosted Ubuntu | Tags only, one per platform, as soon as that platform's package succeeds: creates the tag's unpublished release if needed and uploads that platform's archives with `Assets/Scripts/stage_release.sh` |
 
 Each platform allows one package job at a time, without cancelling an active build.
 Both workflows use the same release lock for a tag, so their uploads cannot race.
@@ -25,7 +25,7 @@ Both workflows use the same release lock for a tag, so their uploads cannot race
 Each platform job makes a clean checkout in the runner's own work folder. It doesn't
 touch your working copy or its `Intermediate/`. The checkout downloads the Git LFS assets
 (about 340 MB at 2026-10-27), which counts against the account's GitHub LFS bandwidth. Archives are kept as workflow artifacts
-for 14 days. Only the Draft release jobs can write to the repository.
+for 14 days. Only the Stage release jobs can write to the repository.
 
 ### Runner setup
 
@@ -91,7 +91,7 @@ build:
 
 | Ref | Version | Result |
 | --- | --- | --- |
-| Tag `v1.2.3` | `1.2.3` | Workflow artifacts and a draft release |
+| Tag `v1.2.3` | `1.2.3` | Workflow artifacts and an unpublished release |
 | Tag `v1.2.3-rc.1` | `1.2.3-rc.1` | The same, marked as a prerelease |
 | Branch, such as `main` at commit `cd5c3b8` | Committed version plus `-dev.` and the short commit, such as `0.0.1-dev.cd5c3b8` | Workflow artifacts only |
 
@@ -119,10 +119,10 @@ python3 Assets/Scripts/project_version.py for-ref tag v1.2.3 "$(git rev-parse HE
    **Package Windows** → **Run workflow**. Under *Use workflow from*, choose
    **Tags → v0.1.0** and run it.
 4. When you're on the other OS, start its runner and run the other action on the same
-   tag. Its archives join the same draft. While the release is a draft,
+   tag. Its archives join the same release. While the release is unpublished,
    running a platform again replaces its archives. Once it's published, a run can still
    add a missing platform but never replaces existing files.
-5. Open the draft under **Releases**, check both platforms' assets and the generated
+5. Open the unpublished release under **Releases**, check both platforms' assets and the generated
    notes, then **Publish release**.
 
 A build always uses the tagged commit. To ship a fix, tag a new version (for example the
@@ -251,8 +251,8 @@ also resolve every shipped library and start the game.
 ### In-game updates
 
 Packaged games check this repository's latest **published** release once per run, through the
-[OpenGameUpdate](../Plugins/OpenGameUpdate/README.md) plugin. Drafts and prereleases are never
-offered. When the release's version is newer than the game's `ProjectVersion`, the menu shows
+[OpenGameUpdate](../Plugins/OpenGameUpdate/README.md) plugin. Unpublished releases and prereleases
+are never offered. When the release's version is newer than the game's `ProjectVersion`, the menu shows
 **Update to v…**. On Windows the game then downloads the release's Setup, checks it against its
 `.sha256`, starts it silently on the game's own folder and quits; Setup waits for the game to
 close, replaces its files, keeps `Saved\` (settings, sign-in, logs) and starts the new version.
@@ -315,7 +315,7 @@ install the first release with Linux updates by hand once, and later releases up
 Downloadable courses are released separately from the game, as content-only packs for one game version:
 
 ```bash
-python3 Assets/Scripts/package_course.py --engine <engine> --platform Linux --version draft3 --host <host folder>
+python3 Assets/Scripts/package_course.py --engine <engine> --platform Linux --version 5 --host <host folder>
 python3 Assets/Scripts/check_course_install.py <packaged game>/UOpenGolf.sh <host folder> Saved/Automation/CourseInstall
 ```
 
@@ -324,7 +324,12 @@ plugin, and writes `<id>/<version>/<platform>/Course.{pak,utoc,ucas}` with their
 folder's `catalog.json`. It also writes the course's derived layout and author corrections to `<id>/<version>/layout/`,
 because that data comes from OpenStreetMap and is published under the Open Database License. A version that already
 exists is never overwritten; publish a new one. `check_course_install.py` serves the folder locally and runs the
-packaged game through absent, install (and play at once), offline play, uninstall and absent again.
+packaged game through absent, install (and play at once), and offline play. It then serves two updates that pass their
+checksums but do not open: a file that is not a pak, and the installed files with a missing course definition. After
+each one it checks that the next offline start still plays the installed version, deleted the update and recorded it
+as rejected. Then it runs uninstall and absent again. It uses the host's packs for the game version in
+`Config/DefaultGame.ini` (pass `--game-version` for a stamped package), which must all have the same version.
+Course versions use letters, digits, `_` or `-`, such as `5`.
 
 The game reads the catalog from `[CourseDownloads] BaseUrl` in the game config (HTTPS). Until a host is chosen,
 nothing is listed. The same folder can later be served from S3 through CloudFront. Only Linux packs have been built

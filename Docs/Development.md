@@ -57,6 +57,10 @@ Run commands from the repository root. Windows scripts also accept `-EngineRoot 
 Linux scripts accept `--engine-root PATH`. Windows falls back to the standard
 `Program Files/Epic Games/UE_5.8` location when `UE_ROOT` is unset.
 
+Use the scripts below when building from a fresh clone. They locate `UOpenGolf.uproject`
+relative to the script. `ue.sh projectfiles` also writes a root `Makefile` holding this
+machine's absolute engine and project paths. Git ignores it; it is not part of a clone.
+
 | Action | Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File` | Linux: `bash` |
 | --- | --- | --- |
 | Build Development Editor | `Assets/Scripts/ue.ps1 Build` | `Assets/Scripts/ue.sh build` |

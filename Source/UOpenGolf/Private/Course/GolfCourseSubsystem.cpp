@@ -110,16 +110,22 @@ FString UGolfCourseSubsystem::TravelOptions(const UGolfCourseDefinition& Course)
 
 OpenGolfPlay::FOpenGolfRoundSetup UGolfCourseSubsystem::LastSetup(const UGolfCourseDefinition& Course) const
 {
-    if (const OpenGolfPlay::FOpenGolfRoundSetup* Remembered = Setups.Find(Course.GetFName()))
+    const GolfSettings::FPreferences& Preferences = GolfSettings::Get();
+    if (const FRememberedSetup* Remembered = Setups.Find(Course.GetFName()))
     {
-        OpenGolfPlay::FOpenGolfRoundSetup Setup = *Remembered;
+        // The Game settings' radius is the starting choice: a change there since this setup wins over the last round's.
+        OpenGolfPlay::FOpenGolfRoundSetup Setup = Remembered->GimmiePreference == Preferences.GimmieFeet
+            ? Remembered->Setup : Remembered->Setup.WithGimmie(Preferences.GimmieFeet);
         Setup.Validate(RoundConditions::HoleCount(Course), RoundConditions::TeeCount(Course));
         return Setup;
     }
-    return RoundConditions::Defaults(Course, GolfSettings::Get());
+    return RoundConditions::Defaults(Course, Preferences);
 }
 
 void UGolfCourseSubsystem::RememberSetup(const UGolfCourseDefinition& Course, const OpenGolfPlay::FOpenGolfRoundSetup& Setup)
 {
-    Setups.Add(Course.GetFName(), Setup);
+    FRememberedSetup Remembered{Setup, GolfSettings::Get().GimmieFeet};
+    // The group is picked afresh each time; only the round's choices are remembered.
+    Remembered.Setup.Players.Reset();
+    Setups.Add(Course.GetFName(), MoveTemp(Remembered));
 }

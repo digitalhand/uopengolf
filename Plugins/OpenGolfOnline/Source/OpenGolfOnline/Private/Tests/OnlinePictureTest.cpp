@@ -192,6 +192,34 @@ bool FOpenGolfOnlinePictureTest::RunTest(const FString&)
     Login(TEXT("auth0|one"), First);
     Fetches.Last().Reply(200, Wide);
     TestNotNull(TEXT("Signing in again shows the picture"), Session->GetPicture());
+
+    // A golfer who joined a seat by QR: their picture downloads once per address, beside the account's own.
+    UTexture2D* const AccountPicture = Session->GetPicture();
+    const int32 BeforeSeats = Fetches.Num();
+    const FString Seat = TEXT("https://cdn.example.test/seat.png");
+    Session->RequestSeatPicture(Seat);
+    Session->RequestSeatPicture(Seat);
+    if (TestEqual(TEXT("A seat picture downloads once"), Fetches.Num(), BeforeSeats + 1))
+    {
+        TestEqual(TEXT("The seat picture comes from the address given"), Fetches.Last().Url, Seat);
+        TestNull(TEXT("No seat picture until it downloads"), Session->FindSeatPicture(Seat));
+        Fetches.Last().Reply(200, Wide);
+        if (TestNotNull(TEXT("The seat picture is kept"), Session->FindSeatPicture(Seat)))
+            TestEqual(TEXT("The seat picture is small"), Session->FindSeatPicture(Seat)->GetSizeX(), Picture::Side);
+    }
+    TestTrue(TEXT("A seat picture leaves the account's alone"), Session->GetPicture() == AccountPicture);
+    Session->RequestSeatPicture(TEXT("http://cdn.example.test/plain.png"));
+    TestEqual(TEXT("A plain http seat picture is not fetched"), Fetches.Num(), BeforeSeats + 1);
+    const FString Broken = TEXT("https://cdn.example.test/broken.png");
+    Session->RequestSeatPicture(Broken);
+    Fetches.Last().Reply(404, {});
+    TestNull(TEXT("A refused seat picture shows none"), Session->FindSeatPicture(Broken));
+    Session->RequestSeatPicture(Broken);
+    TestEqual(TEXT("A refused seat picture is not fetched again"), Fetches.Num(), BeforeSeats + 2);
+    TestNull(TEXT("An address never asked for has no picture"), Session->FindSeatPicture(TEXT("https://cdn.example.test/none.png")));
+    for (int32 Index = 0; Index < UOpenGolfOnlineSubsystem::MaxSeatPictures; ++Index)
+        Session->RequestSeatPicture(FString::Printf(TEXT("https://cdn.example.test/many-%d.png"), Index));
+    TestNull(TEXT("Past the limit, earlier seat pictures are forgotten"), Session->FindSeatPicture(Seat));
     Pending.Empty();
     Session->SignOut();
     TestNull(TEXT("Signing out forgets the picture"), Session->GetPicture());

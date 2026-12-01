@@ -57,7 +57,7 @@ int32 AUOpenGolfGameMode::GetPar() const
 bool AUOpenGolfGameMode::IsRoundComplete() const
 {
     // A course without a layout, or Hole mode without a course, is a single hole.
-    return IsCourseRound() && Round.bHoled && CompletedHoles.Num() == FMath::Max(HoleOrder.Num(), 1);
+    return IsCourseRound() && ActiveHole().bHoled && CompletedHoles.Num() == FMath::Max(HoleOrder.Num(), 1);
 }
 
 bool AUOpenGolfGameMode::GetRoundWind(float& OutMph, float& OutWorldFromDeg) const
@@ -77,6 +77,7 @@ void AUOpenGolfGameMode::ReadRoundSetup(const OpenGolfPlay::FOpenGolfRoundSetup*
     TeeIndex = 0;
     TeeSet = NAME_None;
     RoundSetup = {};
+    Card = {};
     if (!Course)
         return;
     const int32 HoleCount = RoundConditions::HoleCount(*Course);
@@ -93,6 +94,10 @@ void AUOpenGolfGameMode::ReadRoundSetup(const OpenGolfPlay::FOpenGolfRoundSetup*
         RoundConditions::RollWind(Defaults);
         RoundSetup = OpenGolfPlay::FOpenGolfRoundSetup::FromOptions(RoundOptions, Defaults, HoleCount, TeeCount);
     }
+    // The group travels beside the URL options (UGolfCourseSubsystem::TravelRoster).
+    if (!Setup)
+        RoundSetup.Players = MoveTemp(GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>()->TravelRoster);
+    StartGroup();
     TeeIndex = RoundSetup.TeeIndex;
     TeeSet = RoundConditions::TeeSetName(*Course, TeeIndex);
     HoleOrder = RoundConditions::HoleOrder(RoundSetup, *Course);
@@ -106,6 +111,7 @@ void AUOpenGolfGameMode::ReadRoundSetup(const OpenGolfPlay::FOpenGolfRoundSetup*
     }
 #endif
     HoleIndex = HoleOrder.IsEmpty() ? 0 : HoleOrder[0];
+    Card.StartHole(GetHoleNumber(), GetPar(), FVector::ZeroVector);
     UE_LOG(LogUOpenGolfGameMode, Log, TEXT("Round setup:%s."), *RoundSetup.ToOptions().Replace(TEXT("?"), TEXT(" ")));
 }
 
@@ -133,6 +139,8 @@ void AUOpenGolfGameMode::ActivateCourseHole()
     Range->SetCourseHole(Tee->PositionCm, Hole.CupCm, Hole.RoutingCm);
     Ball->SetCups({Range->GetCup()->GetCupDescriptor()});
     OpeningAimDeg = OpenGolfPlay::BearingDeg(Tee->PositionCm, Hole.RoutingCm.IsEmpty() ? Hole.CupCm : Hole.RoutingCm[0], 0);
+    Card.StartHole(GetHoleNumber(), GetPar(), Range->GetTeeLocation());
+    ++CardRevision;
     ResetToTeeForPlay();
 }
 
@@ -174,9 +182,12 @@ void AUOpenGolfGameMode::StartPlay()
     {
         Ball->OnBallAtRest.AddDynamic(this, &ThisClass::HandleBallAtRest);
         Ball->PoleRadiusCm = UOpenGolfFlagstickComponent::PoleDiameterCm * 0.5f;
+        // Training keeps the last shots' tracers; a course round shows only the shot in play.
+        if (auto* PresentedBall = Cast<AUOpenGolfBall>(Ball))
+            PresentedBall->SetKeepsShotHistory(!IsCourseRound());
     }
     if (!IsCourseRound()) CreateTrainingSession();
-    Round.Start(GetPar());
+    ActiveHole().Start(GetPar());
     if (Range) { MapWindMph = Range->WindSpeedMph; MapWindFromDeg = Range->WindFromDeg; }
     StartSessionDefaults();
     SelectClubForLie();
@@ -193,7 +204,7 @@ void AUOpenGolfGameMode::StartPlay()
         if (CloudRecorder) CloudRecorder->Retry();
         if (GimmieIndicator && Range)
             GimmieIndicator->UpdateIndicator(Range->Terrain, GetCupLocation(), SessionGimmieFeet,
-                PlayMode == EOpenGolfPlayMode::Hole && !Round.bPractice && !Round.bHoled); }),
+                PlayMode == EOpenGolfPlayMode::Hole && !ActiveHole().bPractice && !ActiveHole().bHoled); }),
         0.1f, true);
 
     // Spawn the range before players start so the controller can find the ball.
@@ -259,7 +270,7 @@ void AUOpenGolfGameMode::ResetBallToTee()
 
 void AUOpenGolfGameMode::ResetToTeeForPlay()
 {
-    Round.Start(GetPar());
+    ActiveHole().Start(GetPar());
     LastScoredShot = INDEX_NONE;
     if (PlayMode == EOpenGolfPlayMode::Hole) StartSessionDefaults();
     if (CloudRecorder) CloudRecorder->Cancel();
@@ -275,7 +286,7 @@ void AUOpenGolfGameMode::ResetBall()
 
 void AUOpenGolfGameMode::ResetForPlay()
 {
-    if (!Round.bPractice)
+    if (!ActiveHole().bPractice)
     {
         ResetToTeeForPlay();
         return;
@@ -295,7 +306,7 @@ void AUOpenGolfGameMode::ResetForPlay()
     bAddressReady = true;
 }
 
-void AUOpenGolfGameMode::PlaceOnTee()
+void AUOpenGolfGameMode::PlaceOnTee(bool bSelectClub)
 {
     GetWorldTimerManager().ClearTimer(ResetTimer);
     GetWorldTimerManager().ClearTimer(AddressTimer);
@@ -310,7 +321,8 @@ void AUOpenGolfGameMode::PlaceOnTee()
             Ball->AimYawDeg = OpeningAimDeg;
         if (Training) Training->LeaveFinishedBall();
         Ball->PlaceAt(Range->GetTeeLocation() + FVector::UpVector * 10.0f);
-        SelectClubForLie();
+        if (bSelectClub)
+            SelectClubForLie();
     }
 }
 
@@ -327,6 +339,8 @@ bool AUOpenGolfGameMode::SetPlayMode(EOpenGolfPlayMode Mode, const UGolfCourseDe
     }
     PlayMode = Mode;
     if (!IsCourseRound()) CreateTrainingSession();
+    if (auto* PresentedBall = Cast<AUOpenGolfBall>(Ball))
+        PresentedBall->SetKeepsShotHistory(!IsCourseRound());
     Course = Mode == EOpenGolfPlayMode::Hole ? InCourse : nullptr;
     OpenGolfPlay::FOpenGolfRoundSetup Defaults = Course ? RoundConditions::Defaults(*Course, GolfSettings::Get()) : OpenGolfPlay::FOpenGolfRoundSetup();
     if (Course && !Setup)
@@ -358,8 +372,8 @@ bool AUOpenGolfGameMode::PlaceBallAt(const FVector& Location)
     if (Recorder)
         Recorder->CancelSimulation();
     // A finished hole starts over; either way the hole is now practice.
-    Round.Start(GetPar());
-    Round.bPractice = true;
+    ActiveHole().Start(GetPar());
+    ActiveHole().bPractice = true;
     HoledTime = -1.0;
     if (auto* PresentedBall = Cast<AUOpenGolfBall>(Ball))
         PresentedBall->ResetShotTrail();
@@ -391,8 +405,8 @@ bool AUOpenGolfGameMode::IsBallAtAddress() const
     if (!Ball || Ball->IsMoving())
         return false;
     if (PlayMode == EOpenGolfPlayMode::Hole)
-        return bAddressReady && !Ball->IsHoled() && !Round.bHoled;
-    if (Round.bPractice)
+        return bAddressReady && !Ball->IsHoled() && !ActiveHole().bHoled;
+    if (ActiveHole().bPractice)
         return bAddressReady && !Ball->IsHoled() && FVector::Dist2D(Ball->GetActorLocation(), PracticeOrigin) <= PracticeAddressToleranceCm;
     return !Range || FVector::Dist2D(Ball->GetActorLocation(), Range->GetTeeLocation()) <= TeeAddressToleranceCm;
 }
@@ -420,6 +434,9 @@ void AUOpenGolfGameMode::ReadyForNextShot()
 
 void AUOpenGolfGameMode::AddressNextShot()
 {
+    // A group has seen the stopped shot; the next golfer takes the turn with the ball at their lie.
+    if (HandOff())
+        return;
     ReadyForNextShot();
     // Only here, never as a shot arrives: the club in hand then is the club the shot was hit with. A club the player
     // picked while the stopped shot was shown is kept.
@@ -506,7 +523,7 @@ void AUOpenGolfGameMode::HandleBallAtRest(const FOpenFairwayShotResult& Result)
     {
         Recorder->OnBallAtRest(Result);
     }
-    if (Round.bPractice)
+    if (ActiveHole().bPractice)
     {
         if (Result.bHoled) HoledTime = GetWorld()->GetTimeSeconds();
         if (GolfSettings::Get().AutoTee > 0)
@@ -515,31 +532,41 @@ void AUOpenGolfGameMode::HandleBallAtRest(const FOpenFairwayShotResult& Result)
     }
     if (PlayMode == EOpenGolfPlayMode::Hole)
     {
-        if (Round.bHoled || LastScoredShot == Result.ShotNumber) return;
+        if (ActiveHole().bHoled || LastScoredShot == Result.ShotNumber) return;
         LastScoredShot = Result.ShotNumber;
-        Round.RecordStroke(bShotFromGreen, Result.bHoled);
+        ++CardRevision;
+        ActiveHole().RecordStroke(bShotFromGreen, Result.bHoled);
         const EGolfPenalty Penalty = !Result.bHoled && Course && Ball ? Course->PenaltyAt(Ball->GetActorLocation()) : EGolfPenalty::None;
+        if (!Card.Players.IsEmpty() && Ball)
+        {
+            Card.RecordLie(GetHoleNumber(), PreviousLie, Ball->GetActorLocation(), GetCupLocation(),
+                Result.Surface, bShotFromGreen, Result.bHoled, Penalty != EGolfPenalty::None,
+                Result.TerminationReason != EOpenFairwayShotTermination::SafetyStop);
+        }
         if (Penalty != EGolfPenalty::None)
         {
             // Stroke and distance: one penalty stroke, then play again from where the last shot was hit.
             LastPenalty = Penalty;
             LastPenaltyTime = GetWorld()->GetTimeSeconds();
-            Round.RecordStroke(false, false);
+            ActiveHole().RecordStroke(false, false);
             Ball->PlaceAt(PreviousLie);
             SelectClubForLie();
             bAddressReady = true;
+            // A group sees the penalty and the replay spot before the turn passes.
+            if (IsGroupRound())
+                GetWorldTimerManager().SetTimer(AddressTimer, this, &ThisClass::AddressNextShot, AddressDelayS, false);
             return;
         }
-        Round.TryConcede(GetDistanceToCupM(), SessionGimmieFeet, Result.Surface == EOpenFairwaySurface::Green);
-        if (Round.bHoled)
+        ActiveHole().TryConcede(GetDistanceToCupM(), SessionGimmieFeet, Result.Surface == EOpenFairwaySurface::Green);
+        if (ActiveHole().bHoled)
         {
             HoledTime = GetWorld()->GetTimeSeconds();
-            UE_LOG(LogUOpenGolfGameMode, Log, TEXT("Holed in %d (%d putts): %s."), Round.Strokes, Round.Putts, *Round.ResultName());
+            UE_LOG(LogUOpenGolfGameMode, Log, TEXT("Holed in %d (%d putts): %s."), ActiveHole().Strokes, ActiveHole().Putts, *ActiveHole().ResultName());
             GetWorldTimerManager().SetTimer(ResetTimer, this, &ThisClass::FinishRound, HoleOutDelayS, false);
         }
         else
         {
-            // Let the shot be seen where it stopped, then turn to the cup for the next one.
+            // Let the shot be seen where it stopped, then turn to the cup for the next one (in a group, the next golfer's).
             if (const auto* LaunchMonitor = GetGameInstance()->GetSubsystem<UOpenLaunchMonitorSubsystem>())
                 ClubAtRest = LaunchMonitor->GetClub();
             GetWorldTimerManager().SetTimer(AddressTimer, this, &ThisClass::AddressNextShot, AddressDelayS, false);
@@ -553,9 +580,10 @@ void AUOpenGolfGameMode::HandleBallAtRest(const FOpenFairwayShotResult& Result)
 
 void AUOpenGolfGameMode::FinishRound()
 {
-    if (!IsCourseRound() || !Round.bHoled || CompletedHoles.Num() != OrderPosition)
+    if (!IsCourseRound() || !ActiveHole().bHoled || CompletedHoles.Num() != OrderPosition)
         return;
-    CompletedHoles.Add(Round);
+    if (HandOff()) return;
+    CompletedHoles.Add(Card.Players.IsEmpty() ? ActiveHole() : Card.Players[0].Holes.FindChecked(GetHoleNumber()).Score);
     CompletedHoleNumbers.Add(HoleIndex + 1);
     if (IsRoundComplete())
         OnRoundComplete.Broadcast();
@@ -604,7 +632,7 @@ void AUOpenGolfGameMode::HandleShot(const FLaunchMonitorShot& Shot)
     // A refused shot is reported, so an Open Connect connector receives an error rather than a confirmation.
     auto Reject = [LaunchMonitor, &Shot](const TCHAR* Reason) { if (LaunchMonitor) LaunchMonitor->RejectShot(Shot.ShotNumber, Reason); };
     const auto* Player = Cast<AUOpenGolfPlayerController>(GetWorld()->GetFirstPlayerController());
-    if (Player && (Player->IsMainMenuOpen() || Player->IsDrillDialogOpen()))
+    if (Player && (Player->IsMainMenuOpen() || Player->IsScorecardOpen() || Player->IsDrillDialogOpen()))
     {
         Reject(TEXT("UOpenGolf menu is open; shot ignored"));
         return;
@@ -622,9 +650,16 @@ void AUOpenGolfGameMode::HandleShot(const FLaunchMonitorShot& Shot)
         Reject(TEXT("Shot needs ball speed and vertical launch angle"));
         return;
     }
-    if (IsCourseRound() && Round.bHoled)
+    if (IsCourseRound() && ActiveHole().bHoled)
     {
         Reject(TEXT("The hole is complete"));
+        return;
+    }
+    // A group's moving shot belongs to the golfer who hit it, and the turn passes only once it stops. A swing now would
+    // count as that golfer's stroke and be played from their ball.
+    if (IsGroupRound() && Ball->IsMoving())
+    {
+        Reject(TEXT("Wait for the ball to stop"));
         return;
     }
     if (PlayMode == EOpenGolfPlayMode::Range && Training)
@@ -641,9 +676,18 @@ void AUOpenGolfGameMode::HandleShot(const FLaunchMonitorShot& Shot)
         ResetForPlay();
     else if (Ball && Ball->IsMoving())
     {
-        // A shot arriving mid-roll is hit from where the ball is now; the interrupted shot still counts.
-        Round.RecordStroke(bShotFromGreen, false);
+        // A golfer playing alone may swing mid-roll: the shot is hit from where the ball is now, and the interrupted
+        // shot still counts. A group's swing is refused above.
+        if (!Card.Players.IsEmpty() && ActiveHole().Strokes == 0)
+            Card.Players[Card.Active].Holes.FindChecked(GetHoleNumber()).bDriveAttempt = GetPar() == 4 || GetPar() == 5;
+        ActiveHole().RecordStroke(bShotFromGreen, false);
         Ball->PlaceAt(Ball->GetActorLocation());
+    }
+    else if (IsHandOffPending())
+    {
+        // A swing while a group's stopped shot shows is the next golfer's: the turn passes now, with the club in hand.
+        if (!HandOff(false) && !bAddressReady)
+            ReadyForNextShot();
     }
     else if (!bAddressReady)
         ReadyForNextShot();
@@ -668,7 +712,7 @@ void AUOpenGolfGameMode::HandleShot(const FLaunchMonitorShot& Shot)
         OpenGolfOnline::FShotOwner ShotOwner;
         // Recording (F9) saves shots; while signed in they go to the online profile as well as to local files.
         if (Online) { ShotOwner.Key=Online->GetAccountKey(); ShotOwner.bSave=Online->HasSession() && IsRecordingShots(); }
-        CloudRecorder->Begin(Shot,LaunchMonitor->GetClub(),ShotOwner,PlayMode==EOpenGolfPlayMode::Range && !Round.bPractice,
+        CloudRecorder->Begin(Shot,LaunchMonitor->GetClub(),ShotOwner,PlayMode==EOpenGolfPlayMode::Range && !ActiveHole().bPractice,
             ShotRecording::IsRecordable(Shot,LaunchMonitor->GetConnectionState()));
     }
     // Range mode hits from the tee; Hole mode from wherever the ball lies.
@@ -702,6 +746,16 @@ void AUOpenGolfGameMode::HandleClubData(const FLaunchMonitorClubData& ClubData)
     {
         Recorder->OnClubData(ClubData);
     }
+}
+
+void AUOpenGolfGameMode::SetRoundGimmie(int32 Feet)
+{
+    // Only a course round plays its setup's Gimmie (StartSessionDefaults).
+    if (!Course)
+        return;
+    RoundSetup = RoundSetup.WithGimmie(Feet);
+    SessionGimmieFeet = RoundSetup.AppliedGimmieFeet();
+    UE_LOG(LogUOpenGolfGameMode, Log, TEXT("Round Gimmie: %d ft."), RoundSetup.AppliedGimmieFeet());
 }
 
 void AUOpenGolfGameMode::StartSessionDefaults()

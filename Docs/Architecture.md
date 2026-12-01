@@ -94,17 +94,19 @@ course's map with `?Course=<definition name>` and the setup's options.
   for anything missing. With a known course it runs a round (Hole mode), and the range holds the setup's wind
   (`AUOpenGolfGameMode::GetRoundWind`) whatever the console or HUD set. Rounds are played in daylight: the map's
   `AOpenGolfEnvironment` gets its Day preset after `Super::StartPlay`, once its own `BeginPlay` reset has run.
-- `UGolfCourseSubsystem` remembers each course's last setup for the session. There is no ball placement, recording or
-  wind panel in a round. When the ball drops, the GameMode waits `HoleOutDelayS` for the banner, then broadcasts
-  `OnRoundComplete`; the player controller listens and opens the menu, which shows the final scorecard (**Play again**
-  or **Courses**).
+- `UGolfCourseSubsystem` remembers each course's last setup for the session, with the Game settings' Gimmie radius it
+  was started under; when that setting has changed since, the next setup takes it (`FOpenGolfRoundSetup::WithGimmie`).
+  In a round, the Settings row calls `AUOpenGolfGameMode::SetRoundGimmie`. There is no ball placement, recording or
+  wind panel in a round. When the last golfer finishes a hole, the GameMode waits `HoleOutDelayS` for the banner.
+  It then starts the next picked hole or broadcasts `OnRoundComplete` so the player controller shows the final
+  `SCourseScorecard` (**Play again** or **Courses**).
 
 **Multi-hole courses.** A definition's `Layout` lists its holes in playing order: par, one tee per published tee set
 (`FGolfCourseTee`: set name, position and scorecard yardage), the cup and the aim points between them. The round setup
 picks a tee set and the holes; the GameMode keeps one world loaded for the round, plays the picked holes in ascending
 order (`HoleOrder`), moves the range's tee and cup to each (`AUOpenGolfRange::SetCourseHole`), opens each hole along its
-first aim point, and frames the hole map around the route. After each hole-out it records the score with the hole's
-number and advances; after the last picked hole the scorecard sums each nine played and the total against par. `InBoundsCm` and `Water` give the course's boundary and lakes: a ball at rest outside the boundary
+first aim point, and frames the hole map around the route. Each golfer’s score is stored under the course hole number.
+After the last picked hole the scorecard sums each nine played and the total against par. `InBoundsCm` and `Water` give the course's boundary and lakes: a ball at rest outside the boundary
 or in a lake costs one stroke and is replayed from where it was hit (`UGolfCourseDefinition::PenaltyAt`), and the HUD
 says why. A ball that carries a lake and lands beyond it plays on. A definition with an empty `Layout` plays as a
 single hole from the range's own tee and cup.
@@ -116,10 +118,15 @@ from the base game into `Course.pak`/`.utoc`/`.ucas` by `Assets/Scripts/package_
 `catalog.json` (version, game version, files, sizes and SHA-256) and publishes the course's derived layout data beside
 each pack. `UCourseDownloads` reads the catalog from `[CourseDownloads] BaseUrl`, stages each file under
 `Saved/InstalledCourses/<id>`, checks its hash, then mounts the pack; `UGolfCourseSubsystem::AddCourse` lists it at
-once. An update of a course already mounted, and an uninstall, finish at the next start, because a mounted pack's files
-stay open. Installed courses play offline. In the editor, course plugins are scanned directly, so a draft plays without
-packaging. `Assets/Scripts/check_course_install.py` exercises the catalog, install, offline play and removal on a
-packaged build.
+once. A mounted pack stays open for the session. `installed.json` names the version that last opened: it mounted and
+its course definition loaded. A download is recorded in `pending.json`. A new course opens at once. An update of a
+mounted course opens at the next start, before the installed version. Only once it opens does `pending.json` replace
+`installed.json` and the other versions get deleted. An update that does not open is unmounted and deleted, its
+version is written to `rejected` (no longer offered), and the installed version is mounted and keeps playing.
+Uninstall also removes the files at the next start.
+Installed courses play offline. In the editor, course plugins are scanned directly, so a course plays without
+packaging. `Assets/Scripts/check_course_install.py` exercises the catalog, install, offline play, two updates that
+pass their checksums but do not open, and removal on a packaged build.
 
 Imported courses are built by the Course Designer (**Tools → Golf → Course Designer**) from a site recipe under
 `Assets/Data/CourseDesign`; see [Course Designer](CourseDesign/course_designer.md). Their ground is built in 64 m
@@ -242,8 +249,14 @@ materials, with editable Blender sources (see the
 material in `Content/UOpenGolf/Effects/`. The ball subclass
 normalizes the visual mesh's actual bounds to a 42.67 mm diameter and owns a
 collision-free procedural ribbon with a translucent material. It samples the
-simulated path and fades during rollout; launch/reset clears the ribbon. CPU buffers
-are reused, topology is recreated only when sample count changes, and camera-facing
+simulated path on the physics steps (`OnSimulationStep`, at least 25 cm apart) and ends at
+the ball as shown. Contacts turn the samples sharply, so the ribbon is drawn along a rounded
+copy (`ShotTrailPath`): neighbour-averaging passes, then any corner still sharper than
+10 degrees is split until it isn't. Only the changed end of the path is recomputed each frame. The
+ribbon's lower edge is kept no lower than the ball's, so it never sinks into the turf at a
+contact. The ribbon fades during rollout; launch/reset clears it. In Training the finished
+shot stays as a history tracer; a course round keeps none. Vertex buffers
+are reused, topology is recreated only when the drawn point count changes, and camera-facing
 vertices update an existing section otherwise. Unchanged geometry, opacity and
 visibility updates are skipped. The inherited debug tracer is disabled on the game ball. Ground collision comes from the terrain's
 generated surface meshes and outer landscapes, which reach beyond the ball's 1,000 m safety envelope.
@@ -454,3 +467,15 @@ The repository is public, so machine and account details stay out of it:
 `OpenGolfEnvironment` owns the sun, sky atmosphere, skylight, clouds and morning height fog. It depends only on Unreal Engine. A map places one `AOpenGolfEnvironment` and references a reusable `UOpenGolfEnvironmentProfile`; per-map starting settings can override the profile. The range retains its view settings, wind and gameplay responsibilities. New fallback layouts create an environment only when the world has none.
 
 The Environment settings page uses the plugin's shared settings API. Changes affect only the current world and never write back to the profile or map. Automatic daylight stops at sunset; clouds have their own motion speed. The range listens for committed manual changes to refresh the minimap, without recapturing it every animation frame. See the [plugin setup guide](../Plugins/OpenGolfEnvironment/README.md).
+
+### Reusing the course scorecard
+
+The game mode owns one `OpenGolfPlay::FCourseCard` for a course round. Seat indices identify golfers for the lifetime of that round. For each selected hole, call `StartHole` with its course number, par and tee location. Count the stroke with the active seat’s `FOpenGolfHoleRound`, then call `RecordLie` with launch and rest positions in Unreal centimetres. Apply any penalty or gimmie before asking `NextPlayer` for the next seat: after the tee shots it names the farthest ball off the green, and once every unfinished ball is on the green, the farthest putt. An empty next seat (`INDEX_NONE`) ends the group hole. A future format can choose a different turn order and still use `Figures`, `ScoreMark` (a hole's circle or square) and the `SCourseScorecard` widget. Pass the widget a card, the selected hole numbers and pars, the current hole, and the final-round flag.
+
+The group itself is `FOpenGolfRoundSetup::Players`, one `FOpenGolfRoundPlayer` per seat: the name, a QR-joined account's profile id and https picture, and `bAccount` for the seat of the account signed in on this computer. The URL options carry only the round's choices, so the Club House hands the group to `UGolfCourseSubsystem::TravelRoster` before level travel. The card's seats follow the group's, so `FCourseCard::Active` is also an index into `Players`; `AUOpenGolfGameMode::GetActiveGolfer` returns that golfer for the HUD's `SPlayerBadge`. A round started without a group (the Course Designer, the command line, tests) gets one golfer: the signed-in account, or a guest.
+
+If a launch-monitor shot arrives while the ball is moving, a single golfer's swing counts the interrupted stroke and launches again from the interruption point. In a group, `HandleShot` rejects it ("Wait for the ball to stop"): the moving shot belongs to the golfer who hit it, and the turn passes only after it stops.
+After an ordinary stop or penalty, a group has a two-second `AddressDelayS` before the next turn. A shot during that wait calls `HandOff(false)` first so the next golfer plays from their own lie with the selected club.
+Holing out or conceding a putt starts the five-second `HoleOutDelayS` banner. `HandleShot` rejects swings during this wait. When the timer expires, `FinishRound` hands off to an unfinished golfer or completes the hole.
+
+A QR join (`UOpenGolfOnlineSubsystem::BeginSeatJoin`) reads the golfer's `/userinfo` with their own token, as the host's sign-in does, then calls `/sync` with that name as `display_name_hint`. The seat takes the sign-in's name, else the profile's, and the sign-in's https picture, which `RequestSeatPicture` downloads with the account picture's limits and `FindSeatPicture` returns. The guest's token is not kept.

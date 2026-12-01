@@ -258,6 +258,7 @@ void AOpenFairwayBall::Tick(float DeltaSeconds)
     {
         SubstepAccumulator -= GolfPhysics::SimulationDt;
         ++Substeps;
+        OnSimulationStep(SimLocation);
         PreviousSimLocation = SimLocation;
         if (!StepPhysics(GolfPhysics::SimulationDt) || BallState == EOpenFairwayBallState::Rest)
         {

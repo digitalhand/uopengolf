@@ -2,6 +2,7 @@
 #include "UOpenGolfBall.h"
 #include "UOpenGolfAssetPaths.h"
 #include "OpenGolfSettings.h"
+#include "ShotTrailPath.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
@@ -50,7 +51,7 @@ void AUOpenGolfBall::BeginPlay()
     if (const UStaticMesh* Mesh = BallMesh->GetStaticMesh())
     {
         const float Diameter = Mesh->GetBounds().BoxExtent.GetMax() * 2.0f;
-        BallMesh->SetWorldScale3D(FVector(4.267f * VisualScale / FMath::Max(Diameter, 0.001f)));
+        BallMesh->SetWorldScale3D(FVector(BallDiameterCm * VisualScale / FMath::Max(Diameter, 0.001f)));
     }
     for (FUOpenGolfTrailRibbon& Ribbon : Ribbons)
     {
@@ -64,9 +65,98 @@ void AUOpenGolfBall::BeginPlay()
 void AUOpenGolfBall::ClearRibbon(FUOpenGolfTrailRibbon& Ribbon)
 {
     Ribbon.Points.Reset();
+    Ribbon.Smoothed.Reset();
+    Ribbon.Display.Reset();
     Ribbon.Mesh->ClearAllMeshSections();
     Ribbon.MeshPointCount = 0;
+    Ribbon.FirstDirty = INDEX_NONE;
+    Ribbon.bLiveHead = false;
+    Ribbon.bDisplayChanged = false;
     Ribbon.ShotNumber = INDEX_NONE;
+}
+
+void AUOpenGolfBall::MarkTrailChanged(FUOpenGolfTrailRibbon& Ribbon, int32 FirstChanged)
+{
+    Ribbon.FirstDirty = Ribbon.FirstDirty == INDEX_NONE ? FirstChanged : FMath::Min(Ribbon.FirstDirty, FirstChanged);
+}
+
+void AUOpenGolfBall::AddTrailSample(FUOpenGolfTrailRibbon& Ribbon, const FVector& Location, bool bFinal)
+{
+    TArray<FVector>& Points = Ribbon.Points;
+    const int32 Committed = Points.Num() - (Ribbon.bLiveHead ? 1 : 0);
+    const double Gap = Committed > 0 ? FVector::Dist(Points[Committed - 1], Location) : TNumericLimits<double>::Max();
+    if (Gap < (bFinal ? 0.01 : TrailSampleSpacingCm))
+    {
+        // At rest on the last sample: the head, if any, goes, so the ribbon ends on that sample.
+        if (bFinal && Ribbon.bLiveHead)
+        {
+            Points.Pop(EAllowShrinking::No);
+            Ribbon.bLiveHead = false;
+            MarkTrailChanged(Ribbon, Committed);
+        }
+        return;
+    }
+    // A sample replaces the head: the head was the ball last frame, and the samples now reach past it.
+    if (Ribbon.bLiveHead)
+        Points[Committed] = Location;
+    else
+        Points.Add(Location);
+    Ribbon.bLiveHead = false;
+    MarkTrailChanged(Ribbon, Committed);
+    // Bound memory for extreme shots, preserving the entire arc by decimating samples.
+    if (Points.Num() > 4096)
+    {
+        TArray<FVector> Reduced;
+        Reduced.Reserve(Points.Num() / 2 + 1);
+        for (int32 I = 0; I < Points.Num() - 1; I += 2)
+            Reduced.Add(Points[I]);
+        Reduced.Add(Points.Last());
+        Points = MoveTemp(Reduced);
+        MarkTrailChanged(Ribbon, 0);
+    }
+}
+
+void AUOpenGolfBall::SetTrailHead(FUOpenGolfTrailRibbon& Ribbon, const FVector& Location)
+{
+    TArray<FVector>& Points = Ribbon.Points;
+    const int32 Committed = Points.Num() - (Ribbon.bLiveHead ? 1 : 0);
+    if (Committed == 0)
+        return;
+    // Within a centimetre of the last sample the ribbon simply ends there.
+    if (FVector::DistSquared(Points[Committed - 1], Location) < 1.0)
+    {
+        if (Ribbon.bLiveHead)
+        {
+            Points.Pop(EAllowShrinking::No);
+            Ribbon.bLiveHead = false;
+            MarkTrailChanged(Ribbon, Committed);
+        }
+        return;
+    }
+    if (Ribbon.bLiveHead && Points.Last() == Location)
+        return;
+    if (Ribbon.bLiveHead)
+        Points.Last() = Location;
+    else
+        Points.Add(Location);
+    Ribbon.bLiveHead = true;
+    MarkTrailChanged(Ribbon, Committed);
+}
+
+void AUOpenGolfBall::RefreshTrailPath(FUOpenGolfTrailRibbon& Ribbon)
+{
+    const int32 Passes = FMath::Clamp(TrailRoundingPasses, 0, ShotTrailPath::MaxPasses);
+    // A change of rounding settings redoes the whole path.
+    if (Ribbon.RoundedPasses != Passes || Ribbon.RoundedMaxTurnDeg != TrailMaxTurnDeg)
+        MarkTrailChanged(Ribbon, 0);
+    if (Ribbon.FirstDirty == INDEX_NONE)
+        return;
+    ShotTrailPath::SmoothTail(Ribbon.Points, Ribbon.FirstDirty, Passes, Ribbon.Smoothed);
+    Ribbon.Display = ShotTrailPath::RoundCorners(Ribbon.Smoothed, TrailMaxTurnDeg);
+    Ribbon.RoundedPasses = Passes;
+    Ribbon.RoundedMaxTurnDeg = TrailMaxTurnDeg;
+    Ribbon.FirstDirty = INDEX_NONE;
+    Ribbon.bDisplayChanged = true;
 }
 
 void AUOpenGolfBall::ApplyRibbonLook(FUOpenGolfTrailRibbon& Ribbon, const FLinearColor& Color, float Opacity)
@@ -111,11 +201,29 @@ int32 AUOpenGolfBall::GetHistoryTrailShotNumber(int32 Index) const
     return HistoryRibbons.IsValidIndex(Index) ? Ribbons[HistoryRibbons[Index]].ShotNumber : INDEX_NONE;
 }
 
+TConstArrayView<FVector> AUOpenGolfBall::GetHistoryTrailSamples(int32 Index) const
+{
+    return HistoryRibbons.IsValidIndex(Index) ? TConstArrayView<FVector>(Ribbons[HistoryRibbons[Index]].Points) : TConstArrayView<FVector>();
+}
+
+TConstArrayView<FVector> AUOpenGolfBall::GetHistoryTrailPath(int32 Index) const
+{
+    return HistoryRibbons.IsValidIndex(Index) ? TConstArrayView<FVector>(Ribbons[HistoryRibbons[Index]].Display) : TConstArrayView<FVector>();
+}
+
+void AUOpenGolfBall::SetKeepsShotHistory(bool bKeep)
+{
+    bKeepShotHistory = bKeep;
+    if (!bKeep)
+        ClearShotTrailHistory();
+}
+
 void AUOpenGolfBall::StartShotTrail()
 {
     ResetShotTrail();
     FUOpenGolfTrailRibbon& Ribbon = Ribbons[CurrentRibbon];
     Ribbon.Points.Add(GetActorLocation());
+    MarkTrailChanged(Ribbon, 0);
     CurrentOpacity = TrailOpacity;
     bTrailActive = true;
     if (GetShotNumber() > 0)
@@ -171,22 +279,11 @@ void AUOpenGolfBall::Tick(float DeltaSeconds)
     if (!bTrailActive)
         return;
     FUOpenGolfTrailRibbon& Ribbon = Ribbons[CurrentRibbon];
-    TArray<FVector>& TrailPoints = Ribbon.Points;
-    const FVector Position = GetActorLocation();
-    if (TrailPoints.IsEmpty() || FVector::DistSquared(TrailPoints.Last(), Position) >= 625.0 || !IsMoving())
-    {
-        if (TrailPoints.IsEmpty() || !TrailPoints.Last().Equals(Position, 0.01))
-            TrailPoints.Add(Position);
-    }
-    // Bound memory for extreme shots, preserving the entire arc by decimating samples.
-    if (TrailPoints.Num() > 4096)
-    {
-        TArray<FVector> Reduced;
-        for (int32 I = 0; I < TrailPoints.Num() - 1; I += 2)
-            Reduced.Add(TrailPoints[I]);
-        Reduced.Add(TrailPoints.Last());
-        TrailPoints = MoveTemp(Reduced);
-    }
+    // The simulation's steps added the samples; the ribbon's end follows the ball between them, and stays where it rests.
+    if (IsMoving())
+        SetTrailHead(Ribbon, GetActorLocation());
+    else
+        AddTrailSample(Ribbon, GetActorLocation(), true);
     if (GetBallState() != EOpenFairwayBallState::Flight)
     {
         const float T = FMath::Clamp(GetSpeed() / FMath::Max(TrailFadeSpeedMps, 0.1f), 0.0f, 1.0f);
@@ -199,23 +296,37 @@ void AUOpenGolfBall::Tick(float DeltaSeconds)
     if (!IsMoving())
     {
         bTrailActive = false;
-        PromoteCurrentToHistory();
+        // A course round keeps no finished tracers: this one has faded out and goes.
+        if (bKeepShotHistory)
+            PromoteCurrentToHistory();
+        else
+            ResetShotTrail();
     }
+}
+
+void AUOpenGolfBall::OnSimulationStep(const FVector& SimulatedLocation)
+{
+    Super::OnSimulationStep(SimulatedLocation);
+    if (bTrailActive)
+        AddTrailSample(Ribbons[CurrentRibbon], SimulatedLocation, false);
 }
 
 void AUOpenGolfBall::UpdateTrailGeometry(FUOpenGolfTrailRibbon& Ribbon)
 {
-    const TArray<FVector>& TrailPoints = Ribbon.Points;
+    RefreshTrailPath(Ribbon);
+    const TArray<FVector>& TrailPoints = Ribbon.Display;
     const auto* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
     if (!Camera || TrailPoints.Num() < 2)
         return;
     const FVector Eye = Camera->GetCameraLocation();
     const bool bTopologyChanged = Ribbon.MeshPointCount != TrailPoints.Num();
-    if (!bTopologyChanged && Eye == Ribbon.LastEye && Ribbon.LastWidth == TrailWidthCm && Ribbon.LastMinWidthPerDistance == TrailMinWidthPerDistance)
+    if (!bTopologyChanged && !Ribbon.bDisplayChanged && Eye == Ribbon.LastEye && Ribbon.LastWidth == TrailWidthCm &&
+        Ribbon.LastMinWidthPerDistance == TrailMinWidthPerDistance)
         return;
     Ribbon.LastEye = Eye;
     Ribbon.LastWidth = TrailWidthCm;
     Ribbon.LastMinWidthPerDistance = TrailMinWidthPerDistance;
+    Ribbon.bDisplayChanged = false;
     Ribbon.Vertices.SetNumUninitialized(TrailPoints.Num() * 2, EAllowShrinking::No);
     if (bTopologyChanged)
     {
@@ -244,8 +355,13 @@ void AUOpenGolfBall::UpdateTrailGeometry(FUOpenGolfTrailRibbon& Ribbon)
         PreviousSide = Side;
         // A fixed world width shrinks below a pixel far from the camera; keep a minimum screen width.
         const float HalfWidth = 0.5f * FMath::Max(TrailWidthCm, FVector::Dist(Eye, TrailPoints[I]) * TrailMinWidthPerDistance);
-        Ribbon.Vertices[I * 2] = TrailPoints[I] - Side * HalfWidth;
-        Ribbon.Vertices[I * 2 + 1] = TrailPoints[I] + Side * HalfWidth;
+        // The path is the ball's centre, one radius above the ground at a contact. Seen from the side, a ribbon wider than
+        // the ball would sink into the turf there and be cut along its triangles, so its lower edge is kept no lower than
+        // the ball's own. Near the ball that is under half a centimetre; far off, under the ribbon's minimum half width.
+        const float Lift = FMath::Max(0.0f, HalfWidth * FMath::Abs(static_cast<float>(Side.Z)) + TrailGroundClearanceCm - BallRadiusCm);
+        const FVector Center = TrailPoints[I] + FVector(0, 0, Lift);
+        Ribbon.Vertices[I * 2] = Center - Side * HalfWidth;
+        Ribbon.Vertices[I * 2 + 1] = Center + Side * HalfWidth;
     }
     if (bTopologyChanged)
         Ribbon.Mesh->CreateMeshSection_LinearColor(0, Ribbon.Vertices, Ribbon.Indices, {}, Ribbon.UVs, {}, {}, false);

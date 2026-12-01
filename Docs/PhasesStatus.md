@@ -1,5 +1,67 @@
 # Phase status
 
+## Rounded shot tracer, course tracers and pause-menu exits · 2026-11-30
+
+### What changed
+
+- **The tracer is drawn round.** Ground and obstacle contacts used to leave jagged ribbons. Causes found:
+  - The samples came from the ball as shown, once per frame. Where a bounce corner fell depended on frame timing, and
+    fast-forward spaced samples metres apart.
+  - Bounces, rollout hops, deflections and ground-recovery snaps were drawn as raw corners and spikes.
+  - The ribbon is centred on the ball and is wider than it at a distance. Seen from the side, it sank into the turf
+    at a contact and was cut along the terrain's triangles.
+
+  The fixes:
+  - **Sampling.** The physics ball now calls `OnSimulationStep` before each 120 Hz step, and the game ball samples
+    there, at least 25 cm apart. The ribbon's end follows the ball as shown.
+  - **Rounding.** `ShotTrailPath` (new, game module) smooths with 8 neighbour-averaging passes, then splits any
+    corner sharper than 10°. Only the changed end is recomputed each frame. Both settings are editable:
+    `TrailRoundingPasses` and `TrailMaxTurnDeg`.
+  - **Lift.** The ribbon's lower edge is kept no lower than the ball's.
+- **Course rounds keep no tracers.** The tracer fades as the ball slows and is gone at rest, with no orange
+  previous-shot ribbons. Training's tracers are cleared when a round starts, so they no longer follow onto the course
+  or to the next hole. Training still keeps the last two. Settings › Ball tracer now says so.
+- **Pause menu.** **Main menu** became **Exit game** in a course round and **Exit training** in Training. The
+  question reads "Exit game?" or "Exit training?" and says the main menu opens.
+
+### Verified
+
+On Linux with UE 5.8.4:
+
+- The Development **game** target builds with no warnings, also after the last edit. It compiles the runtime code; the
+  tests are editor-only, so it does not compile them.
+- The rounding was prototyped in Python before the C++ was written, with the same arithmetic. These are prototype
+  figures, not engine results:
+  - a 70° bounce sampled every 25 cm is drawn with turns of at most 8.0°, and stays above the contact;
+  - 120° and 170° deflections come out at 8–10° per point;
+  - a 100 m radius flight arc sampled every 50 cm moves by at most 5 mm;
+  - a 10 cm single-sample spike shrinks to 1.96 cm;
+  - over 600 random frames, the per-frame tail update matches a full recompute exactly.
+
+### Not yet run
+
+- **The editor build**, Development and `-DisableAdaptiveUnity`. The owner's Development editor and a multiplayer
+  `-game` client were running, and an editor build would replace that editor's modules.
+- **The tests.** They were written before the code but have not been run, so neither the RED nor the GREEN result
+  has been observed:
+  - new: `UOpenGolf.Trail.Rounding`, `UOpenGolf.Range.CourseShotTrail`, `UOpenGolf.Menu.PauseExitLabels`;
+  - extended: `UOpenGolf.Range.ShotTrail` (a fourth shot at 8x world speed, with sample gaps under 1 m and
+    no drawn turn over 10°), `UOpenGolf.Range.ObstacleContact` (drawn round through each contact) and
+    `UOpenGolf.Visual.CourseBrowser` (the round's pause menu shows Exit game);
+  - to re-run because the code they cover changed: `UOpenGolf.Range.FastForward`, `.HolePlay`, `.FlightParity`,
+    `.RecordedContactParity`, `UOpenGolf.Menu.ReturnToMainMenu` and the physics plugin suites.
+- **Rendered evidence.** No before or after `UOpenGolf.Visual.ShotTrail` capture or `trail_us` timing exists. In flight
+  at 60 fps the ribbon has about twice as many points as before. A slow camera orbit around a resting history tracer,
+  checking the lift for flicker, is also pending. No material, texture or grass asset changed, so no shimmer suite
+  applies.
+- **The 60x item** in the auto fast-forward entry below ("the tracer's coarser points at 60x"). The new sampling
+  addresses it, but it has not been seen in a real round.
+- **The owner's checks** after the DebugGame rebuild:
+  - a course hole shows no tracer once the ball stops, and none on the next hole;
+  - the pause menus read Exit game and Exit training;
+  - bounces and tree deflections look round from behind and from the side.
+- **Windows** is not built.
+
 ## Auto fast-forward, Settings › Game, saving as you change and a 360° aim · 2026-11-30
 
 ### Auto fast-forward
@@ -43,7 +105,7 @@ Training. It never skips on the green: putts, and balls that roll onto the green
 - An avatar pick saves at once.
 - The display name saves when its field commits: Enter, or focus leaving the field. Escape cancels; the menu's Escape
   cancels a name being typed before it leaves Settings.
-  - In the OpenGolfOnline plugin, `FOpenGolfDisplayNameDraft` is renamed `FOpenGolfDisplayNameEdit`, with `Save` and
+  - In the OpenGolfOnline plugin, the display-name editing type is now `FOpenGolfDisplayNameEdit`, with `Save` and
     `Cancel`.
 - The two folder rows show the folder in use, with **Browse** and **Default**; there is no text box.
   - `FolderPicker::Pick` is asynchronous.
@@ -425,7 +487,7 @@ was to take the structure without copying it, and to offer only what the game su
 - no wind choice: each round gets a random wind of 0–13 mph from any direction, fixed for the round;
 - no time of day: rounds are played in daylight;
 - elevation is shown only and does not change ball flight;
-- the remaining "draft" names are renamed.
+- course scripts, folders and display names no longer mark the course as unfinished.
 
 **Page.**
 - `SRoundSetup` has Players / Match / Course tabs.
@@ -452,9 +514,9 @@ was to take the structure without copying it, and to offer only what the game su
 - Hunter Ranch's recipe now gives "Paso Robles, California" and "Ken Hunter Jr. and Mike McGinnis".
 
 **Names.**
-- `build_course_draft.py` → `build_course.py`, `course_layout_draft.py` → `course_layout.py` (`draft()` →
-  `make_layout()`), and `test_course_layout_draft.py` → `test_course_layout.py`.
-- The builder no longer adds " (draft)" to the display name. Its log marker is `COURSE_BUILD_COMPLETE`.
+- The course builder, layout module and its tests take plain names: `build_course.py`, `course_layout.py` (with
+  `make_layout()`) and `test_course_layout.py`.
+- The builder no longer adds a status suffix to the display name. Its log marker is `COURSE_BUILD_COMPLETE`.
 - The Course Designer says **Build course** and defaults to `/<Course>/Course`.
 - Tests, packaging and docs use `/HunterRanch/Course/`.
 
@@ -616,10 +678,10 @@ on 2026-11-24. This entry finishes that work and makes it accurate to play. Owne
   `Course.HunterRanch.Round` and `Course.HunterRanch.Water`.
   - Round checks every hole's cup surface, tees, ground and opening aim, then plays 1 to 18.
   - Water chips a real ball into the lake and checks the penalty stroke and the replay.
-- The draft builds headless in 38 s: 460 squares, 721 meshes, 228 surfaces, 1 lake. The content is 100 MB
+- The course builds headless in 38 s: 460 squares, 721 meshes, 228 surfaces, 1 lake. The content is 100 MB
   (38 MB before).
 - Packaged Linux (Development): `check_course_install.py` passes absent, install (mounted and played in the same
-  session), offline play, uninstall and absent, for `draft3` and again for `draft4` after the last fix. Each pack is 92 MB;
+  session), offline play, uninstall and absent, for the third test pack and again for the fourth after the last fix. Each pack is 92 MB;
   the base package holds no course content.
 - Rendered (off screen, 1792×1087, one editor): `UOpenGolf.Visual.HunterRanch` captured tee, approach and green
   views of holes 1, 9 and 12, 20 frames each, in `Saved/Automation/HunterReview/`. Surface borders follow the outlines
@@ -629,11 +691,11 @@ on 2026-11-24. This entry finishes that work and makes it accurate to play. Owne
   - The green views pan 5 cm per frame and kept changes above 8 levels to 0.02–0.17 % of pixels.
   - Every view logged 8.3 ms per frame. That is the 120 fps cap, not a GPU measurement.
   - Only hole 1 shows its flag, because the capture plays hole 1.
-  - No before/after pair exists: this is a new map, and Codex's 4 m draft is kept in `Saved/CourseDesign/Backups/`.
+  - No before/after pair exists: this is a new map, and Codex's earlier 4 m build is kept in `Saved/CourseDesign/Backups/`.
 
 ### Still unverified
 
-- Owner visual review. The draft has no trees, uses the coastal surfaces, and the coastal environment's sea shows on
+- Owner visual review. The course has no trees, uses the coastal surfaces, and the coastal environment's sea shows on
   the horizon, which is wrong for inland Paso Robles.
 - Windows packs, S3/CloudFront hosting, and the full automation suite after these changes.
 - DebugGame builds; the owner rebuilds those.
@@ -670,9 +732,9 @@ The owner noticed that hole 2's White tee had no tee turf. A cloud review of the
 
 **Verified.**
 - 115 course-script tests pass, as do the Development editor and game builds, including `-DisableAdaptiveUnity`.
-- The draft was rebuilt headless in 26 s, after backing up the old one to
-  `Saved/CourseDesign/Backups/Draft-20261124-164752`. It has 460 squares and 722 meshes.
-- Sizes: rough fell from 54.0 to 37.6 MB, the ground squares from 76 to 60 MB, and the whole draft from 100 to 84 MB.
+- The course was rebuilt headless in 26 s, after backing up the old one to
+  `Saved/CourseDesign/Backups/Course-20261124-164752`. It has 460 squares and 722 meshes.
+- Sizes: rough fell from 54.0 to 37.6 MB, the ground squares from 76 to 60 MB, and the whole course from 100 to 84 MB.
 - Unreal reports the ground meshes' build settings: normals and tangents are not recomputed, there are no lightmap
   UVs, and there is one UV channel.
 - `UOpenGolf.Course` passes 28 tests, including the new `Course.Play.TeeSets` and the tee-pad check in
@@ -684,7 +746,7 @@ The owner noticed that hole 2's White tee had no tee turf. A cloud review of the
 
 **Still unverified.**
 - Owner review of holes 2 and 10 in Play.
-- A new pack. The 92 MB `draft4` pack predates these changes; the next pack needs a new version.
+- A new pack. The 92 MB fourth test pack predates these changes; the next pack needs a new version.
 
 ### Follow-up: stall at each hole change · 2026-11-24
 
@@ -741,8 +803,8 @@ the default avatar.
 
 **Settings › Player › PROFILE.** The empty right half of the profile section now holds the avatar picker: the account
 picture tile (when there is one), then 24 built-in avatars. The shown one has an accent ring, with its name in the
-caption. A pick is part of Settings' draft, so the footer shows **Unsaved changes** and Apply/Discard work as for other
-preferences. The account panel takes the picker through a new `ProfileAside` factory, so the plugin stays independent
+caption. A pick waits with Settings' other unsaved changes, so the footer shows **Unsaved changes** and Apply/Discard
+work as for other preferences. The account panel takes the picker through a new `ProfileAside` factory, so the plugin stays independent
 of the game.
 
 **Avatars.** 24 Fluent Emoji 3D images (MIT), pinned by `FetchFluentEmoji.py` and imported to

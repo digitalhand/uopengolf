@@ -111,6 +111,17 @@ bool FOpenGolfRoundSetupTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A single-hole course keeps no hole list"), SingleHole.Holes.IsEmpty() && SingleHole.TeeIndex == 0);
     TestEqual(TEXT("Gimmie off concedes nothing"), FOpenGolfRoundSetup().AppliedGimmieFeet(), 0);
 
+    // The Game settings' Gimmie radius (0 for off) turned into a setup's Gimmie, as a copy.
+    const FOpenGolfRoundSetup Off;
+    const FOpenGolfRoundSetup OnShort = Off.WithGimmie(ShortGimmieFeet);
+    TestTrue(TEXT("3 ft turns the Gimmie on at 3 ft"), OnShort.bGimmie && OnShort.AppliedGimmieFeet() == ShortGimmieFeet);
+    TestFalse(TEXT("The original setup is unchanged"), Off.bGimmie);
+    const FOpenGolfRoundSetup OnLong = Off.WithGimmie(LongGimmieFeet);
+    TestTrue(TEXT("6 ft turns the Gimmie on at 6 ft"), OnLong.bGimmie && OnLong.AppliedGimmieFeet() == LongGimmieFeet);
+    const FOpenGolfRoundSetup TurnedOff = OnLong.WithGimmie(0);
+    TestTrue(TEXT("0 turns it off and keeps the radius"), !TurnedOff.bGimmie && TurnedOff.AppliedGimmieFeet() == 0 && TurnedOff.GimmieFeet == LongGimmieFeet);
+    TestEqual(TEXT("An old radius takes the nearer choice"), Off.WithGimmie(5).AppliedGimmieFeet(), LongGimmieFeet);
+
     // The round travels as URL options and comes back the same.
     FOpenGolfRoundSetup Picked;
     Picked.TeeIndex = 1;
