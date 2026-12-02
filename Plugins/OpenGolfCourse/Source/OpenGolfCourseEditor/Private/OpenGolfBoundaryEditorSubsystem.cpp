@@ -136,7 +136,9 @@ bool UOpenGolfBoundaryEditorSubsystem::IsStale(UWorld* World, FString* Why)
     const FString Current = AOpenGolfSurfaceBoundary::StateFingerprint(World);
     FString Reason;
     if (Area->BoundaryStateFingerprint != Current)
-        Reason = Area->BoundaryStateFingerprint.IsEmpty() ? TEXT("the turf was never drawn from these boundaries") : TEXT("a boundary changed");
+        Reason = Area->BoundaryStateFingerprint.IsEmpty()
+            ? TEXT("the turf was never drawn from these boundaries, or its last regeneration did not finish")
+            : TEXT("a boundary changed");
     else if (Area->Definition->BoundaryStateFingerprint != Current)
         Reason = TEXT("the terrain definition was saved from other boundaries");
     if (Why)

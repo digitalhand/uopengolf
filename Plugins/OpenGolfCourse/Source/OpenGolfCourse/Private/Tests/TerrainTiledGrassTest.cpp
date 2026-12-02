@@ -36,7 +36,7 @@ namespace TerrainTiledGrassTestDetail
     {
         auto* P = NewObject<UOpenGolfVegetationPreset>();
         P->PlacementPattern = EOpenGolfPlacementPattern::Tiled;
-        P->BoundaryClearanceM = 0.3;
+        P->BoundaryClearanceM = 0.3f;
         P->MaximumDistanceFromPlayM = 5;
         for (const double Size : {1.0, 0.5, Smallest})
         {
@@ -315,7 +315,7 @@ bool FTerrainTiledGrassEdgeOverlapTest::RunTest(const FString& Parameters)
     TestTrue(FString::Printf(TEXT("Centre-judged tiles leave steps along the outline (%d of %d missed)"), CentredMissed, Samples),
         CentredMissed > Samples / 20);
 
-    P->EdgeOverlapM = Overlap;
+    P->EdgeOverlapM = static_cast<float>(Overlap);
     P->EdgeOverlapSurfaces = {EOpenFairwaySurface::Fairway};
     TArray<FOpenGolfScatterPoint> Overlapped;
     TestTrue(TEXT("Overlapping fill succeeds"), D->Scatter(*P, nullptr, FlatGround, Overlapped, Error));
@@ -355,7 +355,7 @@ bool FTerrainTiledGrassEdgeOverlapTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A negative overlap is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
     P->EdgeOverlapM = 0.3f;
     TestFalse(TEXT("An overlap past a quarter metre is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
-    P->EdgeOverlapM = Overlap;
+    P->EdgeOverlapM = static_cast<float>(Overlap);
     P->EdgeOverlapSurfaces.Reset();
     TestFalse(TEXT("An overlap with no surfaces to cross onto is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
     P->EdgeOverlapSurfaces = {EOpenFairwaySurface::Rough};
@@ -368,7 +368,7 @@ bool FTerrainTiledGrassEdgeOverlapTest::RunTest(const FString& Parameters)
     P->MinimumSeparationM = 0.5f;
     P->EdgeOverlapM = 0;
     TestTrue(TEXT("Scattered placement without an overlap succeeds"), D->Scatter(*P, nullptr, FlatGround, None, Error));
-    P->EdgeOverlapM = Overlap;
+    P->EdgeOverlapM = static_cast<float>(Overlap);
     TestFalse(TEXT("An overlap on scattered placement is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
     return true;
 }

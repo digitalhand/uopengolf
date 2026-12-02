@@ -74,11 +74,20 @@ def _done(step, detail=''):
 
 
 def _instances(fix, s):
-    """The sample's blade instances, created under M_CutTurfBlades when missing."""
+    """Training's edge-folded blades inherit the matching maintained family's complete turf profile."""
     with s.course_helpers('/OpenGolfSavanna', fix.turf.CONTENT, fix.turf.OWNER):
         parent = s.required(BLADE_PARENT)
-        return {family: fix.turf.a.save(fix.turf.a.material_instance('CutTurf/Materials', name, parent))
-                for family, name in training.INSTANCES.items()}
+        instances = {}
+        for family, name in training.INSTANCES.items():
+            base = training.EDGE_FOLDED.get(family)
+            blade_parent = s.required(MATERIALS + f'MI_Turf{base}Blades') if base else parent
+            instance = fix.turf.a.material_instance('CutTurf/Materials', name, blade_parent)
+            if base:
+                fix.shading.configure_blade(instance, family)
+            else:
+                fix.turf.a.save(instance)
+            instances[family] = instance
+        return instances
 
 
 def materials():

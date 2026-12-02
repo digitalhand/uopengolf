@@ -51,7 +51,7 @@ namespace TerrainBoundaryFacesTestDetail
         P->PlacementPattern = EOpenGolfPlacementPattern::Tiled;
         P->Surface = EOpenFairwaySurface::Rough;
         P->BoundaryClearanceM = 0;
-        P->EdgeOverlapM = OverlapM;
+        P->EdgeOverlapM = static_cast<float>(OverlapM);
         P->BoundaryKind = Kind;
         for (const double Size : {1.0, 0.5, Smallest})
         {
@@ -210,7 +210,7 @@ bool FTerrainSquarePlacementTest::RunTest(const FString& Parameters)
     P->PlacementPattern = EOpenGolfPlacementPattern::Tiled;
     P->Surface = EOpenFairwaySurface::Rough;
     P->BoundaryClearanceM = 0;
-    P->EdgeOverlapM = 0.05;
+    P->EdgeOverlapM = 0.05f;
     P->BoundaryKind = TEXT("fairway");
     P->Seed = 4242;
     for (const double Size : {2.0, 1.0, 0.5})

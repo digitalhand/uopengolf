@@ -98,7 +98,8 @@ bool FBoundaryRegenerateTest::RunTest(const FString& Parameters)
     const FString State = AOpenGolfSurfaceBoundary::StateFingerprint(World);
     Area->BoundaryStateFingerprint = State;
     TestTrue(TEXT("A definition saved from other boundaries is stale"), UOpenGolfBoundaryEditorSubsystem::IsStale(World));
-    Area->Definition->BoundaryStateFingerprint = State;
+    Area->StampBoundaryState(State);
+    TestEqual(TEXT("Stamping records the state on the definition too"), Area->Definition->BoundaryStateFingerprint, State);
     FString Why;
     TestFalse(TEXT("Turf drawn from these boundaries is current"), UOpenGolfBoundaryEditorSubsystem::IsStale(World, &Why));
     TestTrue(TEXT("Current turf has no reason to regenerate"), Why.IsEmpty());

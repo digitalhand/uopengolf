@@ -76,6 +76,7 @@ All course grass is placed again instead, which takes about 25 s, in these cases
 
 - the edit reached more than 40% of the detailed area;
 - the grass was baked before this feature existed;
+- the last regeneration failed or was stopped before it finished;
 - a boundary strip preset is in use.
 
 **Progress.** A notification in the lower right shows when a regeneration starts and how it ends, or why it failed.

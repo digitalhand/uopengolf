@@ -307,6 +307,8 @@ def build(area, previous=None):
     found = grouped()
     result = layout(area, found, previous)
     original = (list(definition.regions), list(definition.boundary_faces))
+    # From here until stamp() the turf is drawn from no known state, so a run that stops part way is redone in full.
+    area.stamp_boundary_state('')
     definition.modify()
     definition.set_editor_property('regions', new_regions(definition, result))
     definition.set_editor_property('boundary_faces', boundary_faces(definition, result['faces']))
@@ -320,11 +322,9 @@ def build(area, previous=None):
         raise ValueError('Training boundary ground failed; nothing changed. See the Output Log.')
     place_rings(area, found, result['rings'])
     turf.write_course_spec(definition)
-    # Taken after the rings are written, so the rings the standard redraws do not count as an edit.
+    # Taken after the rings are written, so the rings the standard redraws do not count as an edit. Stamped only once
+    # every later step has worked.
     state = ue.OpenGolfSurfaceBoundary.state_fingerprint(world)
-    area.modify()
-    area.set_editor_property('boundary_state_fingerprint', state)
-    definition.set_editor_property('boundary_state_fingerprint', state)
     areas = {}
     for face in result['faces']:
         outer = face['loops'][0]
@@ -345,6 +345,25 @@ def save_surfaces(area):
         turf.shading.configure_field_all(area, turf.turf.SOURCE)
     if not ue.EditorAssetLibrary.save_loaded_asset(definition):
         raise RuntimeError('Could not save Training terrain')
+
+
+def stamp(area, state):
+    """Records that the turf is drawn from state, as the last step of a regeneration that worked, and saves the
+    definition with it. The area's copy is saved with the map."""
+    area.stamp_boundary_state(state)
+    try:
+        if not ue.EditorAssetLibrary.save_loaded_asset(area.definition):
+            raise RuntimeError('Could not save Training terrain')
+    except Exception:
+        area.stamp_boundary_state('')
+        raise
+
+
+def finished_last(area):
+    """Whether the last regeneration finished. Only then does the grass match the definition's faces, so that an edit
+    can re-place just the grass it changed."""
+    state = area.get_editor_property('boundary_state_fingerprint')
+    return bool(state) and state == area.definition.get_editor_property('boundary_state_fingerprint')
 
 
 def fold_edges(area):
@@ -383,6 +402,7 @@ def rebuild_grass(area, state, automatic, begun, surfaces_saved=False):
         if not surfaces_saved:
             save_surfaces(area)
         fold_edges(area)
+        stamp(area, state)
 
     def finished():
         what = 'regenerated' if automatic else 'rebuilt and saved'
@@ -412,18 +432,20 @@ def regenerate(automatic):
             ue.EditorLoadingAndSavingUtils.fully_load_assets([editor_world()])
             if not [a for a in boundaries() if a.surface_kind == KINDS['TeeBox']] and seed(area):
                 ue.log('Training tee box added on the level tee')
-        previous = faces_json(area.definition) if automatic else None
+        previous = faces_json(area.definition) if automatic and finished_last(area) else None
         result, state = build(area, previous)
         if not automatic:
             rebuild_grass(area, state, False, begun)
             return
         changed = result['changed']
         if changed is None:
-            ue.log('Training turf: no earlier faces to compare, so all course grass is placed again')
+            ue.log('Training turf: the grass was not placed from these boundaries before, or the last regeneration '
+                   'did not finish, so all course grass is placed again')
             rebuild_grass(area, state, True, begun)
             return
         save_surfaces(area)
         if not changed:
+            stamp(area, state)
             report(True, f'Training turf regenerated in {time.time() - begun:.1f} s; the ground kinds did not change',
                    state, True)
             return
@@ -433,6 +455,7 @@ def regenerate(automatic):
             rebuild_grass(area, state, True, begun, surfaces_saved=True)
             return
         squares, count, _ = patched
+        stamp(area, state)
         report(True, f'Training turf regenerated in {time.time() - begun:.1f} s: {squares} squares, {count} blade '
                               'tiles placed again', state, True)
     except Exception as error:

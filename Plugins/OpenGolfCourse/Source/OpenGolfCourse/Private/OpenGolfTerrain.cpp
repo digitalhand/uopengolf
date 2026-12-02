@@ -122,6 +122,17 @@ bool AOpenGolfTerrainArea::GrassJob(const AActor& Actor, FString& PresetPath, in
     return false;
 }
 
+void AOpenGolfTerrainArea::StampBoundaryState(const FString& State)
+{
+    Modify();
+    BoundaryStateFingerprint = State;
+    if (Definition)
+    {
+        Definition->Modify();
+        Definition->BoundaryStateFingerprint = State;
+    }
+}
+
 FIntPoint UOpenGolfTerrainDefinition::SquareAt(FVector2D PointM)
 {
     return FIntPoint(FMath::FloorToInt(PointM.X / SquareM), FMath::FloorToInt(PointM.Y / SquareM));

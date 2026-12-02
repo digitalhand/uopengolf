@@ -322,8 +322,11 @@ public:
      */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain|Boundaries")
     TArray<FOpenGolfBoundaryFace> BoundaryFaces;
-    /** The boundary actors' state BoundaryFaces were drawn from (AOpenGolfSurfaceBoundary::StateFingerprint). */
-    UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Terrain|Boundaries", AdvancedDisplay)
+    /**
+     * The boundary actors' state BoundaryFaces were drawn from (AOpenGolfSurfaceBoundary::StateFingerprint). Set with
+     * AOpenGolfTerrainArea::StampBoundaryState.
+     */
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Terrain|Boundaries", AdvancedDisplay)
     FString BoundaryStateFingerprint;
 
     /** Highest number of instances one preset or area may place. */
@@ -445,8 +448,14 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Terrain")
     FGuid GenerationId;
     /** The boundary actors' state the generated turf was drawn from; the definition keeps the same value. */
-    UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Terrain|Boundaries", AdvancedDisplay)
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Terrain|Boundaries", AdvancedDisplay)
     FString BoundaryStateFingerprint;
+    /**
+     * Records State (AOpenGolfSurfaceBoundary::StateFingerprint) as the boundary state the turf was just drawn from, on
+     * this area and on its definition. The fingerprints show in the Details panel but can't be edited there.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Terrain|Boundaries")
+    void StampBoundaryState(const FString& State);
     /** Starts every GrassJobTag. */
     static const TCHAR* GrassJobPrefix;
     /** Tag of baked course grass from one preset and tile size: OpenGolf.GrassJob.<preset path>#<tile>; tile -1 untiled. */
