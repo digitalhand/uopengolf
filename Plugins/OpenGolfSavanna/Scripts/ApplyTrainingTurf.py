@@ -74,11 +74,20 @@ def _done(step, detail=''):
 
 
 def _instances(fix, s):
-    """The sample's blade instances, created under M_CutTurfBlades when missing."""
+    """Training's edge-folded blades inherit the matching maintained family's complete turf profile."""
     with s.course_helpers('/OpenGolfSavanna', fix.turf.CONTENT, fix.turf.OWNER):
         parent = s.required(BLADE_PARENT)
-        return {family: fix.turf.a.save(fix.turf.a.material_instance('CutTurf/Materials', name, parent))
-                for family, name in training.INSTANCES.items()}
+        instances = {}
+        for family, name in training.INSTANCES.items():
+            base = training.EDGE_FOLDED.get(family)
+            blade_parent = s.required(MATERIALS + f'MI_Turf{base}Blades') if base else parent
+            instance = fix.turf.a.material_instance('CutTurf/Materials', name, blade_parent)
+            if base:
+                fix.shading.configure_blade(instance, family)
+            else:
+                fix.turf.a.save(instance)
+            instances[family] = instance
+        return instances
 
 
 def materials():
@@ -150,7 +159,6 @@ def presets():
     fix, _, s = _modules()
     turf = fix.turf
     with s.course_helpers('/OpenGolfSavanna', turf.CONTENT, turf.OWNER):
-        fairway = s.required(PRESETS + 'DA_TurfFairwayGrass')
         for name, settings in training.PRESETS.items():
             preset = turf.terrain.create_data(name, ue.OpenGolfVegetationPreset, 'CutTurf/Presets')
             preset.modify()
@@ -158,7 +166,7 @@ def presets():
             values = {'kind': ue.OpenGolfVegetationKind.GROUND_COVER, 'seed': 1731, 'maximum_slope_deg': 35,
                       'scale_range': ue.Vector2D(1, 1), 'use_distance_surface': False, 'minimum_distance_from_play_m': 0,
                       'maximum_distance_from_play_m': 0, 'fairway_clearance_m': 0, 'edge_overlap_m': 0.0,
-                      'edge_overlap_surfaces': []}
+                      'edge_overlap_surfaces': [], 'boundary_kind': '', 'blade_material': None}
             pattern = settings.get('placement_pattern', 'TILED')
             values['placement_pattern'] = _enum(ue.OpenGolfPlacementPattern, pattern)
             for key, value in settings.items():
@@ -170,10 +178,13 @@ def presets():
                     value = [_enum(ue.OpenFairwaySurface, surface) for surface in value]
                 elif key == 'scale_range':
                     value = ue.Vector2D(*value)
+                elif key == 'blade_material':
+                    value = s.required(MATERIALS + value)
                 values[key] = value
             family = settings['family']
-            if family == 'Fairway':
-                values['tiles'] = list(fairway.get_editor_property('tiles'))
+            if family in ('Fairway', 'Collar'):
+                # The maintained tiles, shared with other courses.
+                values['tiles'] = list(s.required(PRESETS + f'DA_Turf{family}Grass').get_editor_property('tiles'))
             elif pattern == 'TILED':
                 import turf_rules
                 tiles = []
@@ -194,6 +205,19 @@ def presets():
             for key, value in values.items():
                 preset.set_editor_property(key, value)
             turf.a.save(preset)
+        # Shared presets the sample places but does not own take only their boundary kind.
+        for name, kind in training.BOUNDARY_KINDS.items():
+            if name not in training.PRESETS:
+                preset = s.required(PRESETS + name)
+                preset.modify()
+                preset.set_editor_property('boundary_kind', kind)
+                turf.a.save(preset)
+        for name in training.UNBOUND_SHARED_PRESETS:
+            preset = s.required(PRESETS + name)
+            if str(preset.get_editor_property('boundary_kind')):
+                preset.modify()
+                preset.set_editor_property('boundary_kind', '')
+                turf.a.save(preset)
     _done('presets', ' '.join(training.PRESETS))
 
 

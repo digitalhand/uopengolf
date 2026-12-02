@@ -1,18 +1,66 @@
 // SPDX-License-Identifier: MIT
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Components/StaticMeshComponent.h"
 #include "Course/CourseDownloads.h"
 #include "Course/GolfCourseSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GolfCourseDefinition.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
+#include "OpenGolfTerrain.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
+#include "UOpenGolfRange.h"
 
 namespace
 {
+    /**
+     * What a course drew without, by name. Content that neither the course pack nor the base game ships loads as
+     * null, so this checks the terrain's surface presets and their materials, and every material slot of the rendered
+     * meshes a course build generated (ground squares, lakes, baked vegetation). Any course, not only Hunter Ranch.
+     */
+    TArray<FString> UnresolvedCourseContent(UWorld& W, const AOpenGolfTerrainArea& Terrain)
+    {
+        const UOpenGolfTerrainDefinition* Definition = Terrain.Definition;
+        if (!Definition)
+            return {TEXT("the terrain definition")};
+        TArray<FString> Missing;
+        auto CheckPreset = [&Missing](const UOpenGolfSurfacePreset* Preset, const FString& Where)
+        {
+            if (!Preset)
+                Missing.Add(Where + TEXT(": surface preset"));
+            else if (!Preset->Material)
+                Missing.Add(Where + TEXT(": material of ") + Preset->GetName());
+        };
+        CheckPreset(Definition->DefaultSurface, TEXT("default surface"));
+        for (const FOpenGolfTerrainRegion& Region : Definition->Regions)
+            CheckPreset(Region.Surface, Region.Name.ToString());
+        for (TActorIterator<AActor> It(&W); It; ++It)
+        {
+            if (!It->ActorHasTag(AOpenGolfTerrainArea::GeneratedTag))
+                continue;
+            TInlineComponentArray<UStaticMeshComponent*> Meshes(*It);
+            for (const UStaticMeshComponent* Mesh : Meshes)
+            {
+                if (!Mesh->ShouldRender())
+                    continue;
+                if (!Mesh->GetStaticMesh())
+                {
+                    Missing.Add(It->GetName() + TEXT(": mesh"));
+                    continue;
+                }
+                for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+                    if (!Mesh->GetMaterial(Slot))
+                        Missing.Add(FString::Printf(TEXT("%s: material %d"), *Mesh->GetStaticMesh()->GetName(), Slot));
+            }
+        }
+        return Missing;
+    }
+
     /**
      * One step of the packaged download check, run in a fresh game process each time (check_course_install.py):
      * absent, install (then play at once, without a restart), play (offline, next start), update (download a catalog
@@ -154,6 +202,14 @@ namespace
             Test->TestEqual(TEXT("Downloaded round has 18 holes"), Course.Layout.Num(), 18);
             Test->TestEqual(TEXT("Red tees loaded"), Mode->GetHoleLengthM(), Course.Layout[0].Tees[RedTees].PublishedYards * 0.9144f);
             Test->TestTrue(TEXT("Ball starts on the tee"), Mode->IsBallOnTee());
+            const AOpenGolfTerrainArea* Terrain = Mode->GetRange() ? Mode->GetRange()->Terrain.Get() : nullptr;
+            if (Test->TestNotNull(TEXT("Downloaded course has its terrain"), Terrain))
+            {
+                const TArray<FString> Missing = UnresolvedCourseContent(W, *Terrain);
+                if (!Missing.IsEmpty())
+                    Test->AddError(FString::Printf(TEXT("%d course references do not load (not in the pack or the base game), such as %s"),
+                        Missing.Num(), *FString::Join(TArrayView<const FString>(Missing).Left(10), TEXT("; "))));
+            }
             return true;
         }
 

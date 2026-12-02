@@ -359,6 +359,21 @@ workflows cook, check and publish them; nobody uploads packs from a workstation.
   `check_course_install.py <game> <BaseUrl>`. The game keeps its packaged `BaseUrl` for absent and install, then plays
   offline, uninstalls and checks it is absent.
 
+**What a pack may use.** A pack holds only its course plugin's content; everything else it refers to must already be in
+the base game it is cooked against.
+- **The cook checks it.** `package_course.py` cooks the course without `-DLCIncludeEngineContent`, so UAT keeps the
+  engine's `-errorOnEngineContentUse` check. A reference to anything neither the pack nor the base release has fails
+  the cook with `Uncooked Engine or Game content <file> is being referenced by DLC!`.
+- **The fix.** Add the content's folder to `DirectoriesToAlwaysCook` in `Config/DefaultGame.ini` and release the game
+  again, or keep that content inside the course plugin.
+- **The course kit ships.** `/OpenGolfCourse` is always cooked. `build_course.py` takes the presets of surfaces without
+  a recipe `turf` entry and the lake material from it.
+- **In the packaged game.** The `play` step of `check_course_install.py` also fails when a terrain preset, its material,
+  or a material slot of a generated ground or lake mesh does not load.
+
+Hunter Ranch 0.2.4 shipped before this check. Its bunkers and lake used kit materials the base game did not have, and
+drew without them.
+
 **Host.** The game reads `[CourseDownloads] BaseUrl` from `Config/DefaultGame.ini`:
 `https://<distribution>.cloudfront.net/courses`. The scripts read the same value. The S3 bucket
 `digitalhand-uopengolf-courses` is private; CloudFront serves only its `courses/` folder, with GET and HEAD. Both are

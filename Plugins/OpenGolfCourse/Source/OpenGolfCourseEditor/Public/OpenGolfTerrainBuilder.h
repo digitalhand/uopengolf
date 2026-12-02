@@ -9,6 +9,7 @@ class UStaticMesh;
 class UOpenGolfTerrainDefinition;
 class UMaterialInterface;
 class UOpenGolfVegetationPreset;
+class UInstancedStaticMeshComponent;
 
 UCLASS()
 class OPENGOLFCOURSEEDITOR_API UOpenGolfTerrainBuilder : public UBlueprintFunctionLibrary
@@ -40,6 +41,26 @@ public:
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
     static bool RebuildSurfaceMeshes(AOpenGolfTerrainArea* Area, const FString& OutputFolder, FString& Error);
 
+    /**
+     * Replaces the detailed ground with one mesh per boundary kind, cut from the definition's BoundaryFaces
+     * (OpenGolfTerrainBoundaries.h), so every surface ends exactly on its boundary. Each actor and its component carry the
+     * kind's tag (fairway, first_cut, collar, green, bunker_fairway, bunker or rough), the surface's OpenFairway.Surface
+     * tag, BoundarySurfaceTag and the surface's physical material. It replaces BuildTerrain's SM_Surface ground and any
+     * earlier boundary ground; Landscapes, vegetation and course grass are untouched. Nothing changes unless every mesh
+     * builds and saves.
+     */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static bool BuildBoundarySurfaces(AOpenGolfTerrainArea* Area, const FString& OutputFolder, FString& Error);
+
+    /**
+     * After a course grass bake, before saving: every baked tile of a preset with a BoundaryKind gets its kind's edge as
+     * lines in per-instance custom data (OpenGolfTerrainBoundaries::TileEdgeData), which the blade material folds the
+     * blades past; a tile that misses its kind is removed. RiseM is how far in from the line the rough rises. Count is
+     * the number of tiles given lines.
+     */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static bool ApplyBoundaryGrassEdges(AOpenGolfTerrainArea* Area, float RiseM, int32& Count, FString& Error);
+
     // The surface index BuildTerrain gave a generated ground actor's mesh (SM_Surface_<index>), or INDEX_NONE.
     static int32 SurfaceMeshIndex(const AActor& Actor);
 
@@ -59,6 +80,27 @@ public:
     // BakeVegetation then replaces only the previous course grass layer; a failed or empty run keeps it.
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
     static bool RebuildCourseGrass(AOpenGolfTerrainArea* Area, const FString& OutputFolder, FString& Error);
+
+    /**
+     * Places baked course grass again where boundaries changed and leaves every other tile as it is. ChangedM holds boxes
+     * in terrain metres around what changed; each is grown by GrassReachM and covers some of the definition's 64 m
+     * squares (UOpenGolfTerrainDefinition::SquareM). In those squares every tile is removed and placed afresh from the
+     * current faces and regions, with its edge data (RiseM as for ApplyBoundaryGrassEdges). Tiled presets place exactly
+     * the tiles a full rebuild would. Needs course grass baked with GrassJobTag from the area's current presets and no
+     * boundary strip preset, and the squares must stay under MaxPatchShare of the detailed area. Otherwise it changes
+     * nothing and returns false, and the Output Log says why: rebuild all course grass instead.
+     */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static bool PatchCourseGrass(AOpenGolfTerrainArea* Area, const TArray<FBox2D>& ChangedM, float RiseM, int32& Squares, int32& Count, FString& Error);
+
+    /** The largest share of the detailed area's squares PatchCourseGrass places again; a bigger change is a full rebuild. */
+    static constexpr double MaxPatchShare = 0.4;
+
+    /** How far past a changed outline course grass can change: the widest distance band or taper of Presets, plus a tile. */
+    static double GrassReachM(const TArray<const UOpenGolfVegetationPreset*>& Presets);
+
+    /** A grass component set up as the vegetation bake sets one: no collision or shadows, wind, cull distances, BladeMaterial. */
+    static void ConfigureGrassComponent(UInstancedStaticMeshComponent& Component, const UOpenGolfVegetationPreset& Preset, UStaticMesh* Mesh);
 
     // Call after PCG finishes. Baked actors load in packaged play without running PCG.
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")

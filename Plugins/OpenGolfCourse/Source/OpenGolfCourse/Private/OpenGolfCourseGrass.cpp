@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfTerrain.h"
+#include "OpenGolfBoundaryIndex.h"
 #include "Algo/BinarySearch.h"
 
 namespace
@@ -43,7 +44,7 @@ namespace
 } // namespace
 
 bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P, const TArray<FVector2D>* AreaOutlineM, FGroundQuery Ground,
-    TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg) const
+    TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg, const TSet<FIntPoint>* Squares) const
 {
     FBox2D Bounds(DetailMinimumM, DetailMaximumM);
     if (AreaOutlineM)
@@ -66,8 +67,14 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
     for (const auto& Region : Regions)
         if (Region.Surface && (P.bUseDistanceSurface ? Region.Surface->Surface == P.DistanceSurface : Region.Surface->Surface != EOpenFairwaySurface::Rough) && Region.OutlineM.Num() >= 3)
             Play.Emplace(Region.OutlineM);
+    // Each top cell draws from its own stream, so placing some squares again gives exactly the tiles a full placement would.
     FRandomStream Random(P.Seed);
     bool bOverBudget = false;
+    // Boundary placement: the preset's kind of face stands in for its surface, and the faces' edges for the outlines.
+    const bool bByKind = !P.BoundaryKind.IsNone() && !BoundaryFaces.IsEmpty();
+    TOptional<FOpenGolfBoundaryIndex> Faces;
+    if (bByKind)
+        Faces.Emplace(BoundaryFaces);
 
     // Keeps, drops or halves one cell. Every test either decides the whole cell or asks for a closer look.
     auto Visit = [&](auto& Self, FVector2D Center, int32 Level) -> void
@@ -111,7 +118,33 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
             return;
         if (AreaOutlineM && !Judge(FitBeyond(Contains(*AreaOutlineM, Center) ? DistanceToOutline(*AreaOutlineM, Center) : -DistanceToOutline(*AreaOutlineM, Center), 0, Reach)))
             return;
-        if (const EOpenFairwaySurface Here = SurfaceAt(Center)->Surface; Here != P.Surface)
+        if (bByKind)
+        {
+            const double Grown = (Half + Overlap) * UE_SQRT_2;
+            const double Edge = Faces->DistanceToKindEdge(Center, P.BoundaryKind, Clearance + Reach + Grown + 0.01);
+            if (Faces->KindAt(Center) != P.BoundaryKind)
+            {
+                // Off its kind: a larger cell that reaches the line is halved, so the smaller tiles fill the kind right up
+                // to it. A smallest tile stays only when its kind's edge crosses its footprint grown by the overlap (a
+                // corner of the kind can poke into the side of a tile and miss all four of its corners); its blades then
+                // fold where they grow past the line.
+                if (Edge >= Grown)
+                    return;
+                if (!bSmallest)
+                    bSplit = true;
+                else if (Overlap <= 0 || !Faces->KindEdgeHitsBox(Cell.ExpandBy(Overlap), P.BoundaryKind))
+                    return;
+            }
+            else if (bSmallest && Overlap <= 0)
+            {
+                // Blades with no fold stop at the line: the whole tile stays on its kind.
+                if (Clearance > 0 ? Edge < Clearance + Half * UE_SQRT_2 : Faces->KindEdgeHitsBox(Cell.ExpandBy(-1e-6), P.BoundaryKind))
+                    return;
+            }
+            else if (!Judge(FitBeyond(Edge, Clearance, Reach)))
+                return;
+        }
+        else if (const EOpenFairwaySurface Here = SurfaceAt(Center)->Surface; Here != P.Surface)
         {
             // Off the surface: drop, unless the cell, grown by the edge overlap, reaches back onto it. A smallest cell
             // kept this way crosses onto a surface its blades' material folds them on, which trims them along the
@@ -140,7 +173,8 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
             if (!Judge(FitBeyond(Edge, Clearance, Reach)))
                 return;
         }
-        if (!Judge(FitBeyond(KeepOutDistance(Center), Clearance, Reach)))
+        // Boundary faces already hold the tee and every keep-off area as kinds of their own.
+        if (!bByKind && !Judge(FitBeyond(KeepOutDistance(Center), Clearance, Reach)))
             return;
         double CollarDistance = 0;
         if (bVisualCollar)
@@ -187,10 +221,16 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
         bOverBudget = OutPoints.Num() > MaxScatterPoints;
     };
 
-    const FVector2D First(FMath::FloorToDouble(Bounds.Min.X / Top) * Top + Top * 0.5, FMath::FloorToDouble(Bounds.Min.Y / Top) * Top + Top * 0.5);
-    for (double Y = First.Y; Y - Top * 0.5 < Bounds.Max.Y && !bOverBudget; Y += Top)
-        for (double X = First.X; X - Top * 0.5 < Bounds.Max.X && !bOverBudget; X += Top)
-            Visit(Visit, FVector2D(X, Y), 0);
+    const FIntPoint FirstCell(FMath::FloorToInt(Bounds.Min.X / Top), FMath::FloorToInt(Bounds.Min.Y / Top));
+    for (int32 CellY = FirstCell.Y; CellY * Top < Bounds.Max.Y && !bOverBudget; ++CellY)
+        for (int32 CellX = FirstCell.X; CellX * Top < Bounds.Max.X && !bOverBudget; ++CellX)
+        {
+            const FVector2D Center((CellX + 0.5) * Top, (CellY + 0.5) * Top);
+            if (Squares && !Squares->Contains(SquareAt(Center)))
+                continue;
+            Random.Initialize(static_cast<int32>(HashCombine(GetTypeHash(P.Seed), HashCombine(GetTypeHash(CellX), GetTypeHash(CellY)))));
+            Visit(Visit, Center, 0);
+        }
     if (bOverBudget)
     {
         OutPoints.Reset();

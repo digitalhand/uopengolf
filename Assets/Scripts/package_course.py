@@ -4,6 +4,10 @@
 The release workflows pass --base-release with the release version that `ue.sh package --release-version` wrote
 during the shipped game's own cook, so the pack is cooked against exactly what players install. Without it, the
 script first cooks a Development base of its own.
+
+A pack holds only its course plugin's content. The course cook keeps the engine's check on (no
+-DLCIncludeEngineContent, so UAT passes -errorOnEngineContentUse): it fails when the course refers to anything the base
+release did not cook, instead of shipping a pack that loads without it.
 """
 import argparse
 import configparser
@@ -26,6 +30,9 @@ LICENCE_FILE = "LICENSE.md"
 NAME = re.compile(r"[A-Za-z0-9_-]+")
 RELEASE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 HASH_CHUNK = 1 << 20
+BASE_CONTENT_HINT = ('If the log says "is being referenced by DLC", the course uses content the base game does not '
+                     "ship. Add its folder to DirectoriesToAlwaysCook in Config/DefaultGame.ini (the game must be "
+                     "released again), or keep that content inside the course plugin.")
 
 
 def layout_files(site):
@@ -104,13 +111,24 @@ def cook_commands(engine, project, platform, course, work, staging, release, bas
     registry = work / "Releases"
     common = [str(uat), "BuildCookRun", f"-project={project}", "-nop4", "-utf8output", "-unattended",
               f"-platform={platform}", "-clientconfig=Development", "-cook", "-stage", "-pak", "-iostore"]
+    # No -DLCIncludeEngineContent: it would turn off the engine's check for content outside the pack and the base.
     dlc = common + [f"-dlcname={course}", f"-basedonreleaseversion={release}", f"-basedonreleaseversionroot={registry}",
-                    "-DLCIncludeEngineContent", f"-stagingdirectory={staging}"]
+                    f"-stagingdirectory={staging}"]
     if base_release:
         return [dlc]
     base = common + ["-build", "-map=/Game/UOpenGolf/Maps/L_SavannaRange", f"-createreleaseversion={release}",
                      f"-createreleaseversionroot={registry}", f"-stagingdirectory={work / 'Base'}"]
     return [base, dlc]
+
+
+def run_cook(command, dlc):
+    """Runs one BuildCookRun call; a failed course cook names the usual cause and its fix."""
+    try:
+        subprocess.run(command, check=True)
+    except subprocess.CalledProcessError as error:
+        what = "The course cook" if dlc else "The base cook"
+        hint = " " + BASE_CONTENT_HINT if dlc else ""
+        raise RuntimeError(f"{what} failed with exit code {error.returncode}.{hint}") from error
 
 
 def parse_args(argv=None):
@@ -153,9 +171,10 @@ def main(argv=None):
                                 f"--release-version {release} first")
     work.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=work) as temp:
-        for command in cook_commands(args.engine, ROOT / "UOpenGolf.uproject", args.platform, args.course, work,
-                                     Path(temp), release, base_release=bool(args.base_release)):
-            subprocess.run(command, check=True)
+        commands = cook_commands(args.engine, ROOT / "UOpenGolf.uproject", args.platform, args.course, work,
+                                 Path(temp), release, base_release=bool(args.base_release))
+        for command in commands:
+            run_cook(command, dlc=command is commands[-1])
         paks = list(Path(temp).rglob("*.pak"))
         if len(paks) != 1:
             raise ValueError(f"Expected one standalone course container, found {paks}")

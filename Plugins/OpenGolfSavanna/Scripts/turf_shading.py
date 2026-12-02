@@ -11,9 +11,10 @@ import turf_palette as palette
 import training_turf as training
 
 MATERIALS = '/OpenGolfSavanna/CutTurf/Materials/'
-# The fairway's first cut was removed on 2026-11-23; its MI_TurfFirstCut* instances and presets stay on disk as a
-# rollback and are no longer configured.
 GROUND_FAMILIES = ('Fairway', 'Collar', 'Green')
+# Ground of Training's boundary kinds with no region of their own: the first cut's mesh (MI_TurfFirstCut, which plays as
+# rough through DA_TurfFirstCut) draws the first cut tone (turf_field.FIXED_CUTS).
+BOUNDARY_GROUND_FAMILIES = ('FirstCut',)
 # The rough's ground is MI_TurfRough (ApplyCutTurf.py), so Rough has blades but no surface preset.
 BLADE_FAMILIES = ('Fairway', 'Collar', 'Rough')
 # Per-blade tone fades out before the instances cull, so the last visible blades match the ground.
@@ -24,7 +25,7 @@ BLADE_GRADIENT = {'BladeThatchTint': (1, 1, 1, 1), 'BladeTipTint': (1, 1, 1, 1),
 # The Training turf sample's blade settings (training_turf.BLADES). These defaults keep the maintained blades as they
 # were: straight-up normals, no per-blade hue or dry blades, never mowed. They act only while the sample is on.
 BLADE_SAMPLE = {'BladeNormalUp': 1.0, 'BladeHueVariation': 0.0, 'BladeDryShare': 0.0, 'BladeZone': 0.0,
-                'BladeEdgeJitterM': training.EDGE_JITTER_M}
+                'BladeEdgeJitterM': training.EDGE_JITTER_M, 'BladeRooted': 1.0}
 
 
 def _rough_style_blades(family, fade):
@@ -40,6 +41,9 @@ def _rough_style_blades(family, fade):
 FAMILY_BLADES = {'Rough': _rough_style_blades('Rough', {'FadeStartCm': 800, 'FadeEndCm': 1400, 'FadeJitterCm': 200}),
                  'Fairway': _rough_style_blades('Fairway', BLADE_FADE),
                  **training.BLADES}
+# Training's edge-folded copies look exactly like the maintained blades they copy.
+FAMILY_BLADES.update({family: {**FAMILY_BLADES.get(base, {}), **training.EDGE_FOLDED_BLADES[family]}
+                      for family, base in training.EDGE_FOLDED.items()})
 
 
 def surface_color(material):
@@ -107,20 +111,39 @@ def blade_normal(material):
 # ground's own edge wobble and a small per-blade jitter, so the line follows the field's smooth outlines. A blade
 # outside its zone folds onto its root; the rough rises from Training.w of its height to full height over Training.z
 # metres beyond the first cut (or the fringe). The offset never changes over time.
+# Tiles of a boundary kind carry their kind's edge as lines (ApplyBoundaryGrassEdges, OpenGolfTerrainBoundaries.h):
+# Edge 1 keeps blades inside both lines, 2 inside either, 3 is well inside. Those lines cut each blade exactly, with no
+# jitter or wobble, and the rough rises from the lines Rise marks. Tiles without them (Edge 0, every other course) are
+# mowed by the course field as before.
 BLADE_MOWING_HLSL = '''if (Training.x<=0.0 || Zone<0.5) return float3(0,0,0);
+float2 q=(Root.xy-O.xy)/100.0; float2 L=float2(dot(q,F.xy),dot(q,float2(-F.y,F.x)));
+float2 t=abs(L-TeeBox.xy)-TeeBox.zw;
+float tb=(TeeBox.z>0&&TeeBox.w>0)?length(max(t,0))+min(max(t.x,t.y),0):100.0;
+float k=1.0;
+if (Edge>0.5)
+{
+    // Boundary tiles fold along their kind's own lines only: a tee box is a kind of its own.
+    float e=100.0;
+    if (Edge<2.5)
+    {
+        float sa=dot(A.xy,L)-A.z, sb=dot(B.xy,L)-B.z;
+        bool both=Edge<1.5;
+        if ((both?max(sa,sb):min(sa,sb))>0.0) return Off;
+        float ra=fmod(Rise,2.0)>=0.5?-sa:100.0, rb=Rise>=1.5?-sb:100.0;
+        e=min(e,both?min(ra,rb):max(ra,rb));
+    }
+    if (Zone>2.5) k=lerp(Training.w,1.0,smoothstep(0.0,max(Training.z,0.01),e));
+    return (1.0-k)*Off;
+}
 float4 d=(S-0.5)*2*R;
 d.xyz+=(N-0.5)*Wob;
 float j=Jit*clamp((V.g-0.535)/0.415,-1.0,1.0);
 float dx=d.x+j, dz=d.z+j;
 float W=Training.y;
-float2 q=(Root.xy-O.xy)/100.0; float2 L=float2(dot(q,F.xy),dot(q,float2(-F.y,F.x)));
-float2 t=abs(L-TeeBox.xy)-TeeBox.zw;
-float tb=(TeeBox.z>0&&TeeBox.w>0)?length(max(t,0))+min(max(t.x,t.y),0):100.0;
 bool maintained=dz<0.0||d.w<0.0||tb<0.0;
 bool fairway=dx<0.0&&!maintained;
 bool firstCut=!maintained&&dx>=0.0&&max(dx-W,1.0-dz)<0.0;
 bool rough=!maintained&&!fairway&&!firstCut;
-float k=1.0;
 if (Zone<1.5) k=fairway?1.0:0.0;
 else if (Zone<2.5) k=firstCut?1.0:0.0;
 else if (!rough) k=0.0;
@@ -132,14 +155,28 @@ else
 return (1.0-k)*Off;'''
 
 
+def boundary_edge(material):
+    """A blade tile's edge lines from its per-instance custom data (OpenGolfTerrainBoundaries::EdgeDataFloats);
+    zeros for instances without any."""
+    def data(desc, cls, index):
+        default = ue.LinearColor(0, 0, 0, 0) if cls is ue.MaterialExpressionPerInstanceCustomData3Vector else 0.0
+        return a.node(material, cls, desc, data_index=index, const_default_value=default), ''
+    return {'Edge': data('BladeEdgeMode', ue.MaterialExpressionPerInstanceCustomData, 0),
+            'A': data('BladeEdgeLineA', ue.MaterialExpressionPerInstanceCustomData3Vector, 1),
+            'B': data('BladeEdgeLineB', ue.MaterialExpressionPerInstanceCustomData3Vector, 4),
+            'Rise': data('BladeEdgeRise', ue.MaterialExpressionPerInstanceCustomData, 7)}
+
+
 def blade_mowing(material):
     """The Training sample's mowing fold, behind the UseBladeMowing static switch: the maintained blade instances
-    compile with no vertex offset at all. Each mowed mesh stores its blade roots in UV1 and UV2 (ExportCutTurf.py)."""
+    compile with no vertex offset at all. Each mowed mesh stores its blade roots in UV1 and UV2 (ExportCutTurf.py); a
+    mesh without them (BladeRooted 0, training_turf.EDGE_FOLDED) folds each vertex where it stands."""
     position = a.node(material, ue.MaterialExpressionWorldPosition, 'TurfWorldPosition')
     root_xy = a.node(material, ue.MaterialExpressionTextureCoordinate, 'BladeRootUV', coordinate_index=1)
     root_z = a.node(material, ue.MaterialExpressionTextureCoordinate, 'BladeRootHeightUV', coordinate_index=2)
-    local = a.custom(material, 'BladeRootLocal', 'return float3(R.x,R.y,-H.x);',
-                     {'R': (root_xy, ''), 'H': (root_z, '')}, ue.CustomMaterialOutputType.CMOT_FLOAT3)
+    rooted = a.scalar(material, 'BladeRooted', BLADE_SAMPLE['BladeRooted'], 'Blade')
+    local = a.custom(material, 'BladeRootLocal', 'return K>0.5?float3(R.x,R.y,-H.x):float3(0,0,0);',
+                     {'R': (root_xy, ''), 'H': (root_z, ''), 'K': (rooted, '')}, ue.CustomMaterialOutputType.CMOT_FLOAT3)
     offset = a.node(material, ue.MaterialExpressionTransform, 'BladeRootWorld',
                     transform_source_type=ue.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL,
                     transform_type=ue.MaterialVectorCoordTransform.TRANSFORM_WORLD)
@@ -168,7 +205,7 @@ def blade_mowing(material):
                        'Jit': (a.scalar(material, 'BladeEdgeJitterM', BLADE_SAMPLE['BladeEdgeJitterM'], 'Blade'), ''),
                        'Root': (root, ''), 'O': inputs['O'], 'F': inputs['F'], 'TeeBox': inputs['TeeBox'],
                        'Zone': (a.scalar(material, 'BladeZone', BLADE_SAMPLE['BladeZone'], 'Blade'), ''),
-                       'Training': field.training_gate(material), 'Off': (offset, '')},
+                       'Training': field.training_gate(material), 'Off': (offset, ''), **boundary_edge(material)},
                       ue.CustomMaterialOutputType.CMOT_FLOAT3)
     switch = a.node(material, ue.MaterialExpressionStaticSwitchParameter, 'Param.UseBladeMowing',
                     parameter_name='UseBladeMowing', default_value=False, group='Blade')
@@ -246,7 +283,8 @@ def configure_field(instance, settings, texture=None):
 
 
 def _instances():
-    names = [f'MI_Turf{f}' for f in GROUND_FAMILIES] + [f'MI_Turf{f}Blades' for f in BLADE_FAMILIES] + ['MI_TurfRough']
+    names = [f'MI_Turf{f}' for f in GROUND_FAMILIES + BOUNDARY_GROUND_FAMILIES]
+    names += [f'MI_Turf{f}Blades' for f in BLADE_FAMILIES] + ['MI_TurfRough']
     names += [name for name in training.INSTANCES.values() if a.LIB.does_asset_exist(MATERIALS + name)]
     for name in names:
         instance = ue.load_asset(MATERIALS + name)
@@ -283,6 +321,7 @@ def configure_blade(instance, family):
             _set_vector(instance, key, value)
         else:
             a.MAT.set_material_instance_scalar_parameter_value(instance, key, value)
-    a.MAT.set_material_instance_static_switch_parameter_value(instance, 'UseBladeMowing', family in training.MOWED)
+    a.MAT.set_material_instance_static_switch_parameter_value(instance, 'UseBladeMowing',
+                                                              family in training.MOWED or family in training.EDGE_FOLDED)
     a.MAT.update_material_instance(instance)
     return a.save(instance)

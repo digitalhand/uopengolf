@@ -94,32 +94,54 @@ BLADES = {
 }
 # Instances that run the mowing fold (a static switch, so the maintained blades compile without any vertex offset).
 MOWED = tuple(BLADES)
-INSTANCES = {family: f'MI_Turf{family}Blades' for family in BLADES}
+# Training's fairway, tee box and collar blades are the maintained meshes, which store no blade roots. These Training
+# instances of them (Training family: maintained family) fold each vertex past its kind's edge (BladeRooted 0), so the
+# blades stop on the boundary line while their tiles overlap it and cover the ground right up to it. The shared
+# instances and presets other courses use stay as they are.
+EDGE_FOLDED = {'FairwayTraining': 'Fairway', 'CollarTraining': 'Collar'}
+EDGE_FOLDED_BLADES = {family: {'BladeRooted': 0.0, 'BladeZone': ZONES['Fairway']} for family in EDGE_FOLDED}
+EDGE_INSTANCES = {family: f'MI_Turf{family}Blades' for family in EDGE_FOLDED}
+INSTANCES = {**{family: f'MI_Turf{family}Blades' for family in BLADES}, **EDGE_INSTANCES}
+
+# Training's ground is cut along its spline boundaries (TrainingSplines.py): each preset grows on its boundary kind's
+# faces (UOpenGolfVegetationPreset::BoundaryKind), and its blades are folded along that kind's own edge lines. The first
+# cut's distance band reaches this far, so a first cut widened by hand still gets its blades.
+FIRST_CUT_REACH_M = FIRST_CUT_WIDTH_M + 2.0
+BOUNDARY_KINDS = {'DA_TurfFairwayTrainingGrass': 'fairway', 'DA_TurfTeeBoxTrainingGrass': 'teebox',
+                  'DA_TurfCollarTrainingGrass': 'collar', 'DA_TurfFirstCutTrainingGrass': 'first_cut',
+                  **{name: 'rough' for key in roughs.ROUGHS for name in roughs.preset_names(key)}}
 
 # Vegetation presets for the sample, by asset name. The rooted tiled presets overlap each mowing line: the first cut's
 # distance band reaches past its outer line, and their edge tiles cross every region outline by
 # turf_roughs.EDGE_OVERLAP_M. The blade material cuts each line where the field puts it (turf_roughs.ROOTED explains
-# the wind-motion settings). The fairway and collar blades have no fold and stop at their own outlines.
+# the wind-motion settings). The fairway, tee box and collar blades fold the same way through their EDGE_FOLDED
+# instances (blade_material), which need the same wind motion: the fold is a vertex offset.
 _ROOTED = {**roughs.ROOTED, **roughs.TILED_EDGE}
+_FAIRWAY = {**_ROOTED, 'family': 'Fairway', 'surface': 'FAIRWAY', 'cull_distance_m': 10, 'boundary_clearance_m': 0.0,
+            'tile_sink_m': .0005, 'maximum_tile_tilt_deg': 3, 'blade_material': INSTANCES['FairwayTraining']}
 PRESETS = {
-    'DA_TurfFairwayTrainingGrass': {
-        'family': 'Fairway', 'surface': 'FAIRWAY', 'cull_distance_m': 10, 'boundary_clearance_m': 0.0,
-        'tile_sink_m': .0005, 'maximum_tile_tilt_deg': 3},
+    'DA_TurfFairwayTrainingGrass': _FAIRWAY,
+    'DA_TurfTeeBoxTrainingGrass': {**_FAIRWAY, 'seed': 1741},
+    'DA_TurfCollarTrainingGrass': {
+        **_FAIRWAY, 'family': 'Collar', 'surface': 'FRINGE', 'seed': 1751, 'blade_material': INSTANCES['CollarTraining']},
     'DA_TurfFirstCutTrainingGrass': {
         **_ROOTED, 'family': 'FirstCutTraining', 'surface': 'ROUGH', 'cull_distance_m': 16,
         'boundary_clearance_m': 0.0, 'use_distance_surface': True, 'distance_surface': 'FAIRWAY',
-        'maximum_distance_from_play_m': FIRST_CUT_WIDTH_M + .2, 'tile_sink_m': .002, 'maximum_tile_tilt_deg': 3},
+        'maximum_distance_from_play_m': FIRST_CUT_REACH_M, 'tile_sink_m': .002, 'maximum_tile_tilt_deg': 3},
     # Both roughs, so either can be placed (sample_presets).
     **{name: settings for key in roughs.ROUGHS
        for name, settings in roughs.presets(key, FIRST_CUT_WIDTH_M, ROUGH_BAND_M).items()},
 }
+for _name, _kind in BOUNDARY_KINDS.items():
+    if _name in PRESETS:
+        PRESETS[_name] = {**PRESETS[_name], 'boundary_kind': _kind}
 PRESETS_PATH = '/OpenGolfSavanna/CutTurf/Presets/'
 
 
 def sample_presets(rough=ROUGH):
     """The course grass presets on the Training terrain with the sample on, placing the given rough."""
-    return ('DA_TurfFairwayTrainingGrass', 'DA_TurfCollarGrass', 'DA_TurfFirstCutTrainingGrass',
-            *roughs.preset_names(rough))
+    return ('DA_TurfFairwayTrainingGrass', 'DA_TurfTeeBoxTrainingGrass', 'DA_TurfCollarTrainingGrass',
+            'DA_TurfFirstCutTrainingGrass', *roughs.preset_names(rough))
 
 
 def rough_preset(rough=ROUGH):
@@ -128,6 +150,8 @@ def rough_preset(rough=ROUGH):
 
 
 SAMPLE_PRESETS = sample_presets()
+# Shared presets an earlier sample gave a boundary kind; they lose it, so other courses place them as before.
+UNBOUND_SHARED_PRESETS = ('DA_TurfCollarGrass',)
 
 # Light that matches the reference screenshot's late sun, for judging the sample (AOpenGolfEnvironment Daylight:
 # 0.5 is the range's day light, 1 is sunset). The grade is an unbound post-process volume, on only when asked.
@@ -149,6 +173,13 @@ def check():
         raise ValueError('The rough must reach full height inside the course field\'s fairway range')
     if not 0 < ROUGH_RISE_START < 1:
         raise ValueError('The rough starts its rise at a share of its height')
-    if set(BLADES) != {p['family'] for p in PRESETS.values() if p.get('wind_motion')}:
+    if set(BLADES) | set(EDGE_FOLDED.values()) != {p['family'] for p in PRESETS.values() if p.get('wind_motion')}:
         raise ValueError('Every mowed family needs a preset that runs its vertex offset')
+    for name, preset in PRESETS.items():
+        material = preset.get('blade_material')
+        if material and (material not in (INSTANCES[f] for f in EDGE_FOLDED)
+                         or EDGE_FOLDED[material[len('MI_Turf'):-len('Blades')]] != preset['family']):
+            raise ValueError(f'{name}: its blade material must be its family\'s edge-folded Training instance')
+        if material and (not preset.get('wind_motion') or not preset.get('edge_overlap_m')):
+            raise ValueError(f'{name}: an edge-folded preset needs wind motion and an edge overlap')
     return True

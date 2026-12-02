@@ -94,9 +94,11 @@ def backup(map_path, definition):
 
 
 def apply(map_path, generated, grass_presets=(), boundary_preset=None, surface_presets=(), finished=None, cleanup=None,
-          rebuild=True):
+          rebuild=True, before_save=None, backup_map=True, save_level=True, failed=None):
     """cleanup lists the folders whose unreferenced generated runs are deleted after saving; default [generated].
-    rebuild=False bakes and saves grass already placed with these presets, after an earlier bake stopped before saving."""
+    rebuild=False bakes and saves grass already placed with these presets, after an earlier bake stopped before saving.
+    save_level=False leaves the map unsaved and removes no folders, since the saved map is not the one in memory;
+    backup_map=False skips the backup. failed is called with the error when the bake or save fails."""
     area = terrain_area(map_path)
     definition = area.definition
     grass = load_presets(grass_presets, ue.OpenGolfVegetationPreset, 'Grass preset')
@@ -105,9 +107,11 @@ def apply(map_path, generated, grass_presets=(), boundary_preset=None, surface_p
     if not grass and not boundary and not surfaces:
         raise RuntimeError('Choose grass, boundary and/or surface presets')
     targets = surface_targets(area, surfaces)
-    folder = backup(map_path, definition)
+    folder = backup(map_path, definition) if backup_map else None
 
     def save():
+        if before_save:
+            before_save()
         if surfaces:
             definition.modify()
             regions = list(definition.regions)
@@ -121,7 +125,7 @@ def apply(map_path, generated, grass_presets=(), boundary_preset=None, surface_p
                 component.set_material(slot, material)
             if not LIB.save_loaded_asset(definition):
                 raise RuntimeError('Could not save the terrain definition')
-        if not ue.get_editor_subsystem(ue.LevelEditorSubsystem).save_current_level():
+        if save_level and not ue.get_editor_subsystem(ue.LevelEditorSubsystem).save_current_level():
             raise RuntimeError('Could not save the map')
         layer = [c for a in area.generated_actors if a and a.actor_has_tag(COURSE_GRASS_TAG)
                  for c in a.get_components_by_class(ue.InstancedStaticMeshComponent)]
@@ -131,12 +135,14 @@ def apply(map_path, generated, grass_presets=(), boundary_preset=None, surface_p
             if c.static_mesh:
                 counts[c.static_mesh.get_name()] = counts.get(c.static_mesh.get_name(), 0) + c.get_instance_count()
         summary = f'course_grass={sum(counts.values())} surfaces={len(targets)} meshes={counts}'
-        (folder / 'completed.txt').write_text(summary + '\n', encoding='utf-8')
+        if folder:
+            (folder / 'completed.txt').write_text(summary + '\n', encoding='utf-8')
         ue.log(f'OPEN_GOLF_COURSE_GRASS_COMPLETE {summary}')
         if finished:
             finished()
         # Every save is done, so the registry now matches the map: earlier runs' folders are unused.
-        generated_folders.remove_unreferenced(LIB, [generated] if cleanup is None else cleanup, log=ue.log)
+        if save_level:
+            generated_folders.remove_unreferenced(LIB, [generated] if cleanup is None else cleanup, log=ue.log)
 
     if not grass and not boundary:
         save()
@@ -146,7 +152,8 @@ def apply(map_path, generated, grass_presets=(), boundary_preset=None, surface_p
         area.set_editor_property('course_grass_presets', grass)
         area.set_editor_property('boundary_grass_preset', boundary[0] if boundary else None)
         if ue.OpenGolfTerrainBuilder.rebuild_course_grass(area, generated) is None:
-            raise RuntimeError(f'Course grass placement failed (see LogTemp); the map was not saved. Backup: {folder}')
+            raise RuntimeError('Course grass placement failed (see LogTemp); the map was not saved.'
+                               + (f' Backup: {folder}' if folder else ''))
     else:
         placed = [p.get_path_name() for p in area.course_grass_presets if p]
         placed_boundary = area.boundary_grass_preset.get_path_name() if area.boundary_grass_preset else None
@@ -174,7 +181,9 @@ def apply(map_path, generated, grass_presets=(), boundary_preset=None, surface_p
             save()
         except Exception as error:
             ue.unregister_slate_post_tick_callback(handle)
-            ue.log_error(f'{error}; backup: {folder}')
+            ue.log_error(f'{error}; backup: {folder}' if folder else str(error))
+            if failed:
+                failed(str(error))
 
     handle = ue.register_slate_post_tick_callback(tick)
 

@@ -72,6 +72,31 @@ The current revision fixes those and is applied to the public range:
 The maintained fairway is 15 mm and the green fringe is 20 mm. The green uses a 4 mm blade family for texture
 baking. Training adds a separate 34 mm fairway collar beside the fairway. The shared 50 mm rough is described below.
 
+## Turf that follows its boundaries — 2026-12-02
+
+Training's spline boundaries could only be applied with a full rebuild. That rebuild took about 25 s, backed up and
+saved the map, and allowed one boundary of each kind. Two things also looked wrong:
+
+- jagged bare wedges along the fairway and collar edges;
+- no tee box ground.
+
+Now:
+
+- **Edits regenerate the turf.** `UOpenGolfBoundaryEditorSubsystem` regenerates the turf after each finished edit,
+  undo or redo, when the boundaries' fingerprint no longer matches the one the turf was drawn from.
+  - The ground is rebuilt whole.
+  - The blades are placed again only in the 64 m squares the edit reached (`PatchCourseGrass`). Each top tile cell has
+    its own random stream, so a patch places exactly the tiles a full placement would.
+- **Any number of boundaries per kind.** Each green gets its own collar, and each stretch of fairway its own first cut.
+- **Coverage up to the line.** A larger tile that leaves its kind and crosses the line is now split into smaller
+  tiles rather than dropped. The smallest tiles overlap the line by 5 cm.
+- **Fairway and collar blades fold at the line.** They fold like the rooted families, through Training-only
+  instances: `MI_TurfFairwayTrainingBlades` and `MI_TurfCollarTrainingBlades` (`BladeRooted` 0 folds each vertex). The
+  shared presets other courses use are unchanged.
+- **Tee boxes.** Tee boxes are their own kind, `teebox`, with ground cut 6, the tee colour and fairway blades.
+
+[Turf boundaries](TurfBoundaries.md) explains how to use them.
+
 ## Training turf sample — 2026-11-30
 
 The owner found the first Training attempt wrong against a reference screenshot (an OpenTeeGolf tee view):

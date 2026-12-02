@@ -1,0 +1,219 @@
+# Turf boundaries
+
+Training's turf is drawn by spline boundaries. Each boundary is a closed spline actor
+(`AOpenGolfSurfaceBoundary`) in the Training map, `L_SavannaRange`. The ground inside it becomes its own mesh, with the
+turf material, blades and physical surface of its kind.
+
+When you edit a boundary, the turf follows within a few seconds. This page explains how to create, resize, stretch,
+duplicate and regenerate boundaries. For the turf's look, see the [course turf recipe](CourseTurf.md).
+
+## Before you start
+
+- Open `L_SavannaRange` and stop Play. The boundaries are in the Outliner folder `Terrain/Boundaries`.
+- Regeneration runs a system Python with NumPy and Shapely. On a fresh Windows checkout, install them from the project
+  root:
+
+  ```
+  python -m pip install --target Saved/TrainingSplinePython numpy shapely
+  ```
+
+  To use another Python environment that has both libraries, set `OPEN_GOLF_NUMPY_PYTHON` to its `python`.
+- **First time only.** The Training blade instances and presets for the fairway, tee box and collar must exist. Run
+  these in the editor's Python console, in this order:
+
+  ```
+  py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --materials
+  py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --presets
+  ```
+
+  Then select any boundary and click **Rebuild Training Surfaces**.
+
+## Kinds
+
+Each boundary has a **Surface Kind**. The kind's tag is set on the boundary actor and on the ground mesh it makes.
+
+| Surface Kind | Tag | Plays as | Notes |
+| --- | --- | --- | --- |
+| Bunker | `bunker` | sand | The greenside bunker. |
+| Fairway Bunker | `bunker_fairway` | sand | |
+| Green | `green` | green | |
+| Tee Box | `teebox` | fairway | Drawn in the tee colour, with fairway blades. |
+| Collar | `collar` | fringe | Follows the standard round each green, unless you draw it by hand. |
+| Fairway | `fairway` | fairway | |
+| First Cut | `first_cut` | rough | Follows the standard round each fairway, unless you draw it by hand. |
+| (none) | `rough` | rough | All detailed ground that no boundary covers. |
+
+- **Overlaps.** Where boundaries overlap, the kind higher in the table wins.
+- **Same kind.** Boundaries of the same kind that overlap join into one shape.
+- **Clearances.** The fairway always stops 0.5 m short of every bunker and 1 m short of every collar. That space
+  becomes first cut.
+- **Height.** Only the outline in plan view counts. The height of the points does not matter.
+
+## How the turf follows an edit
+
+These edits each trigger a regeneration:
+
+- moving one or several points;
+- adding or deleting points;
+- changing a tangent or a point type;
+- moving, rotating or scaling the actor, with the gizmo or the Details panel;
+- changing **Surface Kind** or **Follow Standard**;
+- duplicating, pasting, placing or deleting a boundary;
+- Grow Outline and Shrink Outline;
+- undo and redo;
+- opening the map with turf that doesn't match its boundaries.
+
+**When it starts.** It starts once the edit is finished: you've released the mouse, no editor action is in progress,
+and 0.75 s have passed. A run of quick edits therefore regenerates once. It never starts during Play.
+
+**What it rebuilds.**
+
+1. Every ground mesh, which takes about a second.
+2. The terrain regions and the turf textures.
+3. The blades, but only in the 64 m squares that the edit reached. A small edit takes a few seconds.
+
+All course grass is placed again instead, which takes about 25 s, in these cases:
+
+- the edit reached more than 40% of the detailed area;
+- the grass was baked before this feature existed;
+- the last regeneration failed or was stopped before it finished;
+- a boundary strip preset is in use.
+
+**Progress.** A notification in the lower right shows when a regeneration starts and how it ends, or why it failed.
+The Output Log records `OPEN_GOLF_BOUNDARY_REGENERATED` or `OPEN_GOLF_BOUNDARY_REGENERATION_FAILED`. A failed
+regeneration isn't retried until you change a boundary again.
+
+**Settings.** Go to **Editor Preferences > Plugins > Open Golf Boundaries**:
+
+- **Auto Regenerate** turns automatic regeneration off. Rebuild Training Surfaces still works.
+- **Delay Seconds** sets how long to wait after an edit.
+
+## Create a boundary
+
+- **Duplicate.** The easiest way is to duplicate a boundary of the kind you want and reshape the copy. Select it, then
+  press Ctrl+D, or hold Alt while you drag the move gizmo.
+- **Place a new one.** In the Place Actors panel, search for **Open Golf Surface Boundary** and drag it into the level.
+  Then:
+  - set its **Surface Kind**;
+  - keep **Closed Loop** on;
+  - give it at least three points;
+  - move it to the `Terrain/Boundaries` folder.
+- **Seed from the terrain.** To add any fairway, green, bunker or tee box boundary the map is missing, using the
+  terrain regions and the level tee:
+
+  ```
+  py "<project>/Plugins/OpenGolfSavanna/Scripts/TrainingSplines.py" --seed
+  ```
+
+## Reshape a boundary
+
+Select the boundary, then click a point in the viewport.
+
+- **Move points.** Drag them with the move gizmo. Ctrl-click to select several points and move them together.
+- **Add a point.** Right-click the spline and choose **Add Spline Point Here**, or hold Alt while you drag a point.
+- **Delete a point.** Select it and press Delete.
+- **Curves.** Drag a point's tangent handles to change the curve on either side of it.
+- **Point type.** Right-click a point and choose a type under **Spline Point Type**. **Linear** gives sharp corners,
+  which suits a tee box.
+
+## Resize, stretch and rotate
+
+- **Resize.** Use the scale gizmo (R) with uniform scale, or set the same X and Y scale under Details > Transform.
+  Scaling works about the actor's pivot. A seeded boundary's pivot is at the centre of its points.
+- **Stretch.** Scale X or Y on its own.
+- **Rotate.** Use the rotate gizmo (E) about Z.
+- **Grow or shrink evenly.** Under Details > Boundary > Resize, click **Grow Outline** or **Shrink Outline**.
+  - Every point moves **Grow By M** (0.5 m by default) square to the outline.
+  - Scaling a large shape moves its edges further than scaling a small one. Grow and Shrink widen or narrow every edge
+    by the same distance.
+  - Each click is one undo step.
+
+## Duplicate
+
+| You duplicate | What the turf does |
+| --- | --- |
+| Fairway | An overlapping copy joins the fairway. A separate copy becomes a second fairway, `Fairway2`, with its own first cut, `Boundary_FirstCut2`. |
+| Green | The copy becomes a second green with its own collar, `Boundary_Collar2`, and its own `Green2` and `Fringe2` regions. |
+| Fairway Bunker, Bunker | The copy becomes another sand region (`Bunker2`, `GreensideBunker2`). The fairway keeps 0.5 m clear of it, and the collar 1.5 m. |
+| Tee Box | The copy becomes another tee box. |
+| Collar, First Cut | The copy is a hand-drawn ring, because it has moved. It replaces the standard ring of each green or fairway it overlaps. |
+
+**Deleting.**
+
+- The map always needs at least one fairway, green, fairway bunker and greenside bunker. Deleting the last one fails
+  with a message; undo the delete.
+- If a collar or first cut follows the standard but has no green or fairway left to ring, it builds nothing and the
+  Output Log names it. Delete it.
+
+## Collar and first cut
+
+- **The standard.** While a collar or first cut follows the map building standard, every regeneration redraws it
+  around its green or stretch of fairway. These are the standard's widths:
+
+  | Ring | Width |
+  | --- | --- |
+  | Collar | 2 m wide, narrowing to stay 1.5 m from sand and tee boxes, but never below 0.5 m. |
+  | First cut | 1.5 m wide. It also fills the approach strip up to the collar. |
+
+- **Drawn by hand.** Move, scale, reshape or grow a ring and it keeps your shape from then on.
+- **Undo.** Undoing the hand edit makes the ring follow the standard again.
+- **Reset To Standard** makes a hand-drawn ring follow the standard again. The ring is redrawn at once.
+- **Follow Standard.** Clear it to keep a ring exactly as it is.
+
+## Undo and redo
+
+Ctrl+Z and Ctrl+Y restore the boundary, and the turf regenerates to match it. The regeneration itself isn't an undo
+step.
+
+## Saving
+
+- **What is saved straight away.** A regeneration saves the ground meshes, the terrain definition and the turf
+  textures.
+- **What you save.** The map stays unsaved (its tab shows an asterisk). Save it to keep the edit.
+- **Closing without saving.** If you close the map without saving, the terrain definition no longer matches the
+  boundaries. The turf regenerates the next time you open the map.
+- **Cleanup.** After you save the map, generated ground and grass folders that nothing uses are removed. A folder
+  still loaded in the editor is kept until you restart the editor.
+- **Backups.** Automatic regeneration makes no backup. Rebuild Training Surfaces makes one.
+
+## Rebuild Training Surfaces
+
+**Rebuild Training Surfaces** is in the Details panel of any boundary. It runs a full rebuild:
+
+1. It backs up the map and terrain definition to `Saved/TerrainBackups`.
+2. It adds a tee box on the level tee if the map has none.
+3. It rebuilds all the ground.
+4. It places and bakes all course grass.
+5. It saves the map.
+
+Use it after changing turf presets or blade materials, or whenever the turf looks wrong. The Output Log shows
+`OPEN_GOLF_COURSE_GRASS_COMPLETE` when it finishes.
+
+You can also run the same scripts from the editor's Python console:
+
+```
+py "<project>/Plugins/OpenGolfSavanna/Scripts/TrainingSplines.py"           # full rebuild
+py "<project>/Plugins/OpenGolfSavanna/Scripts/TrainingSplines.py" --auto    # what an edit runs
+```
+
+## Tee box
+
+- **Ground.** A tee box is ground of its own: tag `teebox`, drawn in the tee colour, with Training's fairway blades. It
+  plays as fairway.
+- **Collar.** The collar keeps 1.5 m clear of every tee box.
+- **Levelled ground.** The levelled ground under the tee is set by **Level Tee Center M** and **Level Tee Half Size M**
+  in the terrain definition. Moving the tee box changes the turf only, not that ground. Move the levelled ground
+  separately if you need to.
+
+## Troubleshooting
+
+| Message or symptom | What to do |
+| --- | --- |
+| `Training needs at least one ... boundary` | Undo the delete, or duplicate a boundary of that kind. |
+| `Boundary_...: invalid outline (Self-intersection ...)` | The outline crosses itself. Move the points apart until it doesn't. |
+| `...: its boundary crosses ...; keep it inside or apart` | Two regions partly overlap. For example, a green poking out of its hand-drawn collar. Keep one inside the other, or apart. |
+| `...: the other boundaries cover it completely` | A higher kind hides this one entirely. Move one of them. |
+| `Training turf assets are missing` | Run the first-time steps under [Before you start](#before-you-start). |
+| `A grass bake is pending` | Wait for the running bake to finish. |
+| `No module named 'shapely'` | Install it as shown under [Before you start](#before-you-start). |
+| The turf doesn't follow edits | Check that Play is stopped and that **Auto Regenerate** is on, then read the notification and the Output Log. |

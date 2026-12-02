@@ -79,7 +79,7 @@ bool FTerrainBoundaryGrassTest::RunTest(const FString& Parameters)
     using namespace TerrainBoundaryGrassTestDetail;
     UOpenGolfTerrainDefinition* D = MakeDefinition();
     auto* P = NewObject<UOpenGolfVegetationPreset>();
-    P->BoundaryClearanceM = Clearance;
+    P->BoundaryClearanceM = static_cast<float>(Clearance);
     P->EdgeStripSizeM = FVector2D(Length, Depth);
     P->ScaleRange = FVector2D(1, 1);
     FString Error;
@@ -139,7 +139,7 @@ bool FTerrainBoundaryGrassTest::RunTest(const FString& Parameters)
     Missed = MissedAlong(D->Regions[0].OutlineM, BeyondCut, FirstCut + Depth * 0.5, Samples);
     TestTrue(FString::Printf(TEXT("The row beyond the first cut is continuous (%d of %d samples missed)"), Missed, Samples),
         Samples > 500 && Missed == 0);
-    P->BoundaryClearanceM = Clearance;
+    P->BoundaryClearanceM = static_cast<float>(Clearance);
     P->FairwayClearanceM = 0;
 
     TArray<FOpenGolfScatterPoint> Turned;

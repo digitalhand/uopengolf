@@ -95,6 +95,16 @@ namespace OpenGolfAssetNames
         return TEXT("SM_Surface_") + Variant(Index);
     }
 
+    /** A boundary kind as one PascalCase segment: first_cut -> FirstCut. */
+    inline FString BoundaryKind(FName Kind)
+    {
+        return Segment(Kind.ToString().Replace(TEXT("_"), TEXT(" ")));
+    }
+    /** Ground mesh of one boundary kind, and the label of the actor showing it: SM_Boundary_FirstCut. */
+    inline FString BoundaryMesh(FName Kind)
+    {
+        return TEXT("SM_Boundary_") + BoundaryKind(Kind);
+    }
     /** Label of a whole-area ground actor for a surface: SM_Fairway_Ground. */
     inline FString GroundLabel(const FString& Surface)
     {
