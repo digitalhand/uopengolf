@@ -426,8 +426,11 @@ Not verified yet: a workflow run with the course steps, the first Windows pack, 
   A failed live course check uploads `course-live-logs-<platform>`. Like other artifacts they are public, and they
   contain the runner's local paths and machine name.
 - If Publish course pack fails at "Check publisher role", set the `COURSE_PUBLISH_ROLE_ARN` variable. If AWS refuses
-  the role, check that the job ran in the `course-publish` environment from a `v*` tag: the role trusts only
-  `repo:digitalhand/uopengolf:environment:course-publish`.
+  the role ("Not authorized to perform sts:AssumeRoleWithWebIdentity"), check that the job ran in the
+  `course-publish` environment from a `v*` tag. This repository issues immutable OIDC subjects, and the role trusts
+  only `repo:digitalhand@5245988/uopengolf@1429154840:environment:course-publish`. If the repository's subject
+  setting changes (`GET /repos/digitalhand/uopengolf/actions/oidc/customization/sub`), update `course_publishers` in
+  `digitalhand_platform` to match.
 - The start check writes a `Saved/` folder inside the package. The workflow deletes it
   before archiving, so releases don't carry the runner's log or settings.
 - Shipping builds and code signing are not set up. Windows archives and the installer are

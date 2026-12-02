@@ -61,17 +61,36 @@ Windows packs together. See [Course packs](Releases.md#course-packs).
   - The role `uopengolf-course-publisher` and the bucket exist.
   - `https://d1f6j10415uajr.cloudfront.net/courses/catalog.json` answers 403 while the bucket is empty.
 - **`BaseUrl`** is set to that host. `course_catalog.py` reads it back, and `publish_course.py label` reads the live
-  (empty) catalog and picks label 1. `UOpenGolf.Course.CatalogAddress` has not been run.
+  (empty) catalog and picks label 1. `UOpenGolf.Course.CatalogAddress` passed headless (`ue.sh test`, Development
+  editor, report `Saved/Automation/20261201-202616-67kty5`). Its only warning is the engine's SDL/Wayland startup
+  line.
+- **GitHub (owner):** environment `course-publish`, limited to tags `v*`, with the environment variable
+  `COURSE_PUBLISH_ROLE_ARN`. The Hunter Ranch rebuild and its snapshot are committed.
+- **First tag run, `v0.2.4-rc.1` · 2026-12-02 (Package Linux):**
+  - The Linux package job passed: package and start check, course label (1), course cook and local install check,
+    `course-pack-linux` upload, archive.
+  - Publish course pack failed: AWS refused `sts:AssumeRoleWithWebIdentity`. The repository issues immutable OIDC
+    subjects (`repo:digitalhand@5245988/uopengolf@1429154840:...`), but the role trusted
+    `repo:digitalhand/uopengolf:...`.
+  - Fix: `github_oidc_s3_publisher` takes `github_owner_id` and `github_repository_id`. The rendered trust subject is
+    `repo:digitalhand@5245988/uopengolf@1429154840:environment:course-publish`, and after the owner's apply the live
+    role's condition shows it.
+  - Re-run of the failed jobs (attempt 2,
+    [run 46810750584](https://github.com/digitalhand/uopengolf/actions/runs/46810750584)): Publish course pack
+    (Linux) passed, then Install course from the live host (Linux) passed in 4 min. The package job took 8 min.
+  - Live host after publishing:
+    - `courses/catalog.json` answers 200 with `application/json` and `Cache-Control: public, max-age=300`.
+    - It has one entry, HunterRanch `1` for Linux with game `0.2.4-rc.1`, which passes the game's catalog rules and
+      carries the OpenStreetMap attribution.
+    - The three pack files answer 200 through CloudFront with their catalog sizes and an immutable cache header.
+    - All four layout files are published under `HunterRanch/1/layout/`.
+    - The pack is 141 MB (`Course.ucas`), up from 92 MB before the Hunter Ranch turf rebuild.
 - **Never run:**
-  - any workflow with the course steps;
-  - a cook against the shipped release version;
   - the first Windows pack;
   - `ue.ps1 -ReleaseVersion` and the PowerShell workflow steps (no PowerShell on this machine);
-  - OIDC, the upload, the conditional catalog write against real S3, and the live install check.
+  - the Courses page with a live catalog entry, by hand: download, play and uninstall in the packaged game.
 - actionlint was not run.
 - The `-DisableAdaptiveUnity` build was not run. The new test file defines only its own test class.
-- **The current Hunter Ranch rebuild is uncommitted.** A tag cooks whatever is committed, so commit it with its
-  snapshot before the first release tag.
 
 ## Hunter Ranch turf: ground look and hole 1 blade preview · 2026-12-01
 
