@@ -2,6 +2,8 @@
 #include "OpenGolfTerrainBuilder.h"
 #include "OpenGolfTerrain.h"
 #include "OpenGolfAssetNames.h"
+#include "OpenGolfBoundaryIndex.h"
+#include "OpenGolfTerrainBoundaries.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
@@ -57,6 +59,8 @@ namespace
         bool bCourseGrass = false;
         /** The meshes these points use: one tile size of a tiled preset, otherwise the preset's meshes. */
         TArray<UStaticMesh*> Meshes;
+        /** The tile size of a tiled preset's part, or INDEX_NONE. */
+        int32 Tile = INDEX_NONE;
     };
 
     bool HasValidMeshes(const UOpenGolfVegetationPreset& Preset)
@@ -91,6 +95,7 @@ namespace
                 Part.OutlineM = Job.OutlineM;
                 Part.bCourseGrass = Job.bCourseGrass;
                 Part.Meshes = TArray<UStaticMesh*>(Job.Preset->Tiles[Tile].Meshes);
+                Part.Tile = Tile;
                 Part.Points = Job.Points.FilterByPredicate([Tile](const FOpenGolfScatterPoint& Point) { return Point.Tile == Tile; });
             }
         }
@@ -288,6 +293,8 @@ namespace
                 // Trees are never culled, so a visible tree always matches its trunk collider.
                 Entry.Descriptor.InstanceStartCullDistance = bTree ? 0 : Preset.CullDistanceM * 75;
                 Entry.Descriptor.InstanceEndCullDistance = bTree ? 0 : Preset.CullDistanceM * 100;
+                if (Preset.BladeMaterial)
+                    Entry.Descriptor.OverrideMaterials.Init(TSoftObjectPtr<UMaterialInterface>(Preset.BladeMaterial.Get()), Mesh->GetStaticMaterials().Num());
                 Entry.Weight = 1;
             }
             Graph->AddEdge(LoadNode, TEXT("Out"), SpawnNode, TEXT("In"));
@@ -303,7 +310,10 @@ namespace
             // Tells BakeVegetation which kind of vegetation this graph produces.
             Actor->Tags.Add(bTree ? AOpenGolfTerrainArea::TreesTag : AOpenGolfTerrainArea::VegetationTag);
             if (Jobs[Index].bCourseGrass)
-                Actor->Tags.Append({CourseGrassTag, PendingCourseGrassTag});
+                Actor->Tags.Append({CourseGrassTag, PendingCourseGrassTag, AOpenGolfTerrainArea::GrassJobTag(Preset, Jobs[Index].Tile)});
+            // ApplyBoundaryGrassEdges finds the baked tiles of a boundary kind by this tag.
+            if (!Preset.BoundaryKind.IsNone() && !D.BoundaryFaces.IsEmpty())
+                Actor->Tags.Add(AOpenGolfTerrainArea::BoundaryGrassTag(Preset.BoundaryKind));
             Actor->SetActorLabel(OpenGolfAssetNames::KindLabel(TEXT("PCG"), OpenGolfAssetNames::WithoutPrefix(Jobs[Index].Name)));
             Actor->SetFolderPath(bTree ? TEXT("Terrain/Trees") : TEXT("Terrain/Vegetation"));
             auto* Root = NewObject<UBoxComponent>(Actor, TEXT("Bounds"), RF_Transactional);
@@ -515,6 +525,292 @@ bool UOpenGolfTerrainBuilder::RebuildCourseGrass(AOpenGolfTerrainArea* Area, con
     return false;
 }
 
+double UOpenGolfTerrainBuilder::GrassReachM(const TArray<const UOpenGolfVegetationPreset*>& Presets)
+{
+    // A tile reads the faces and regions up to its distance band, taper or clearance away; 4 m more covers its own size,
+    // its edge lines and a smallest tile's grown corners.
+    double Reach = 0;
+    for (const UOpenGolfVegetationPreset* Preset : Presets)
+        if (Preset)
+            Reach = FMath::Max(Reach, FMath::Max(FMath::Max<double>(Preset->MaximumDistanceFromPlayM, Preset->MinimumDistanceFromPlayM),
+                FMath::Max3<double>(Preset->RoughEdgeTaperM, Preset->FairwayClearanceM + Preset->VisualFairwayCollarWidthM, 1.0 + Preset->BoundaryClearanceM)));
+    return Reach + 4.0;
+}
+
+void UOpenGolfTerrainBuilder::ConfigureGrassComponent(UInstancedStaticMeshComponent& Component, const UOpenGolfVegetationPreset& Preset, UStaticMesh* Mesh)
+{
+    Component.SetMobility(EComponentMobility::Static);
+    Component.SetStaticMesh(Mesh);
+    Component.SetCollisionProfileName(TEXT("NoCollision"));
+    Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Component.SetCanEverAffectNavigation(false);
+    Component.SetCastShadow(false);
+    Component.bEvaluateWorldPositionOffset = Preset.bWindMotion;
+    Component.WorldPositionOffsetDisableDistance = Preset.bWindMotion ? FMath::RoundToInt(Preset.WindMotionDisableDistanceM * 100) : 0;
+    Component.InstanceStartCullDistance = FMath::RoundToInt(Preset.CullDistanceM * 75);
+    Component.InstanceEndCullDistance = FMath::RoundToInt(Preset.CullDistanceM * 100);
+    if (Preset.BladeMaterial && Mesh)
+        for (int32 Slot = 0; Slot < Mesh->GetStaticMaterials().Num(); ++Slot)
+            Component.SetMaterial(Slot, Preset.BladeMaterial);
+}
+
+namespace OpenGolfGrassPatch
+{
+    struct FJob
+    {
+        const UOpenGolfVegetationPreset* Preset = nullptr;
+        int32 Tile = INDEX_NONE;
+        AActor* Actor = nullptr;
+        /** Instances to remove from each of the actor's components. */
+        TMap<UInstancedStaticMeshComponent*, TArray<int32>> Remove;
+        /** New tiles by mesh, and their edge data when the preset has a kind. */
+        TMap<UStaticMesh*, TArray<FTransform>> Add;
+        TMap<UStaticMesh*, TArray<float>> AddData;
+    };
+
+    FVector2D TerrainXY(const FTransform& Terrain, const FVector& World)
+    {
+        const FVector Local = Terrain.InverseTransformPosition(World) / 100;
+        return FVector2D(Local.X, Local.Y);
+    }
+
+    int32 Instances(const AActor& Actor)
+    {
+        int32 Total = 0;
+        TArray<UInstancedStaticMeshComponent*> Components;
+        Actor.GetComponents(Components);
+        for (const UInstancedStaticMeshComponent* Component : Components)
+            Total += Component->GetInstanceCount();
+        return Total;
+    }
+}
+
+bool UOpenGolfTerrainBuilder::PatchCourseGrass(AOpenGolfTerrainArea* Area, const TArray<FBox2D>& ChangedM, float RiseM, int32& Squares, int32& Count,
+    FString& Error)
+{
+    using namespace OpenGolfGrassPatch;
+    Squares = 0;
+    Count = 0;
+    Error.Reset();
+    const double StartS = FPlatformTime::Seconds();
+    auto Skip = [&Error](const FString& Why)
+    {
+        Error = Why;
+        UE_LOG(LogTemp, Display, TEXT("OpenGolf course grass patch skipped, rebuild all course grass instead: %s"), *Error);
+        return false;
+    };
+    if (!IsValid(Area) || !Area->Definition || !Area->GetWorld() || Area->GetWorld()->IsGameWorld() || !FMath::IsFinite(RiseM) || RiseM < 0)
+        return Skip(TEXT("it needs an editor terrain area with a definition and a rise of zero or more"));
+    const UOpenGolfTerrainDefinition& D = *Area->Definition;
+    if (Area->BoundaryGrassPreset)
+        return Skip(TEXT("boundary strips run along whole outlines, not squares"));
+    if (Area->CourseGrassPresets.IsEmpty() || Area->CourseGrassPresets.Contains(nullptr))
+        return Skip(TEXT("the area has no course grass presets"));
+    TArray<const UOpenGolfVegetationPreset*> Presets;
+    for (const UOpenGolfVegetationPreset* Preset : Area->CourseGrassPresets)
+    {
+        if (Preset->Kind != EOpenGolfVegetationKind::GroundCover || !HasValidMeshes(*Preset))
+            return Skip(FString::Printf(TEXT("%s is not ground cover with valid meshes"), *Preset->GetName()));
+        Presets.Add(Preset);
+    }
+
+    // The baked jobs: every course grass actor names its preset, which must still be one of the area's.
+    TArray<FJob> Jobs;
+    for (AActor* Actor : Area->GeneratedActors)
+    {
+        if (!IsValid(Actor) || !Actor->ActorHasTag(CourseGrassTag))
+            continue;
+        if (Actor->ActorHasTag(PendingCourseGrassTag) || Actor->FindComponentByClass<UPCGComponent>())
+            return Skip(TEXT("a course grass bake is still pending"));
+        FString Path;
+        int32 Tile = INDEX_NONE;
+        if (!AOpenGolfTerrainArea::GrassJob(*Actor, Path, Tile))
+            return Skip(FString::Printf(TEXT("%s was baked before grass jobs were tagged"), *Actor->GetActorLabel()));
+        const UOpenGolfVegetationPreset* const* Preset = Presets.FindByPredicate([&Path](const UOpenGolfVegetationPreset* P) { return P->GetPathName() == Path; });
+        if (!Preset)
+            return Skip(FString::Printf(TEXT("%s comes from a preset the area no longer uses"), *Actor->GetActorLabel()));
+        if (Jobs.ContainsByPredicate([&](const FJob& Job) { return Job.Preset == *Preset && Job.Tile == Tile; }))
+            return Skip(FString::Printf(TEXT("two actors hold %s tile %d"), *(*Preset)->GetName(), Tile));
+        FJob& Job = Jobs.AddDefaulted_GetRef();
+        Job.Preset = *Preset;
+        Job.Tile = Tile;
+        Job.Actor = Actor;
+    }
+    if (Jobs.IsEmpty())
+        return Skip(TEXT("there is no baked course grass yet"));
+
+    // The squares the change reaches, inside the detailed area.
+    const FBox2D Detail(D.DetailMinimumM, D.DetailMaximumM);
+    const double Reach = GrassReachM(Presets);
+    TSet<FIntPoint> Patch;
+    for (const FBox2D& Box : ChangedM)
+    {
+        if (!Box.bIsValid)
+            continue;
+        const FBox2D Grown(FVector2D::Max(Box.Min - FVector2D(Reach), Detail.Min), FVector2D::Min(Box.Max + FVector2D(Reach), Detail.Max));
+        if (Grown.Min.X > Grown.Max.X || Grown.Min.Y > Grown.Max.Y)
+            continue;
+        const FIntPoint Low = UOpenGolfTerrainDefinition::SquareAt(Grown.Min), High = UOpenGolfTerrainDefinition::SquareAt(Grown.Max);
+        for (int32 Y = Low.Y; Y <= High.Y; ++Y)
+            for (int32 X = Low.X; X <= High.X; ++X)
+                Patch.Add(FIntPoint(X, Y));
+    }
+    if (Patch.IsEmpty())
+    {
+        UE_LOG(LogTemp, Display, TEXT("OpenGolf course grass patch: nothing changed inside the detailed area."));
+        return true;
+    }
+    const FIntPoint DetailLow = UOpenGolfTerrainDefinition::SquareAt(Detail.Min), DetailHigh = UOpenGolfTerrainDefinition::SquareAt(Detail.Max);
+    const int32 DetailSquares = (DetailHigh.X - DetailLow.X + 1) * (DetailHigh.Y - DetailLow.Y + 1);
+    if (Patch.Num() > MaxPatchShare * DetailSquares)
+        return Skip(FString::Printf(TEXT("the change reaches %d of %d squares"), Patch.Num(), DetailSquares));
+
+    // Plan everything first, so a failure changes nothing.
+    const FTransform Terrain = Area->GetActorTransform();
+    const double Yaw = Area->GetActorRotation().Yaw;
+    auto Ground = [Area, &D](FVector2D XY, FVector& Position, FVector& Normal)
+    {
+        return Area->GroundAt(Area->GetActorTransform().TransformPosition(FVector(XY.X * 100, XY.Y * 100, D.HeightAt(XY) * 100)), Position, Normal);
+    };
+    const bool bFaces = !D.BoundaryFaces.IsEmpty();
+    TOptional<FOpenGolfBoundaryIndex> Index;
+    if (bFaces)
+        Index.Emplace(D.BoundaryFaces);
+    for (const UOpenGolfVegetationPreset* Preset : Presets)
+    {
+        TArray<FOpenGolfScatterPoint> Points;
+        if (!D.Scatter(*Preset, nullptr, Ground, Points, Error, Yaw, &Patch))
+            return Skip(FString::Printf(TEXT("%s: %s"), *Preset->GetName(), *Error));
+        const FName Kind = bFaces ? Preset->BoundaryKind : NAME_None;
+        for (const FOpenGolfScatterPoint& Point : Points)
+        {
+            const int32 Tile = Preset->PlacementPattern == EOpenGolfPlacementPattern::Tiled ? Point.Tile : INDEX_NONE;
+            const TArray<TObjectPtr<UStaticMesh>>& Meshes = Preset->Tiles.IsValidIndex(Tile) ? Preset->Tiles[Tile].Meshes : Preset->Meshes;
+            UStaticMesh* Mesh = Meshes.IsEmpty() ? nullptr : Meshes[FMath::Abs(Point.Seed) % Meshes.Num()].Get();
+            if (!Mesh)
+                continue;
+            FJob* Job = Jobs.FindByPredicate([&](const FJob& J) { return J.Preset == Preset && J.Tile == Tile; });
+            if (!Job)
+            {
+                Job = &Jobs.AddDefaulted_GetRef();
+                Job->Preset = Preset;
+                Job->Tile = Tile;
+            }
+            if (!Kind.IsNone())
+            {
+                TArray<float> Data;
+                const FVector Scale = Point.Transform.GetScale3D();
+                const double TileReach = OpenGolfTerrainBoundaries::PivotReachM(Mesh->GetBoundingBox()) * FMath::Max(FMath::Abs(Scale.X), FMath::Abs(Scale.Y));
+                if (!OpenGolfTerrainBoundaries::TileEdgeData(*Index, Kind, TerrainXY(Terrain, Point.Transform.GetLocation()), TileReach, RiseM, Data))
+                    continue;
+                Job->AddData.FindOrAdd(Mesh).Append(Data);
+            }
+            Job->Add.FindOrAdd(Mesh).Add(Point.Transform);
+        }
+        // The budget holds for the preset as a whole, as for a full placement.
+        int32 Total = 0;
+        for (FJob& Job : Jobs)
+        {
+            if (Job.Preset != Preset)
+                continue;
+            for (const auto& Pair : Job.Add)
+                Total += Pair.Value.Num();
+            if (!Job.Actor)
+                continue;
+            Total += Instances(*Job.Actor);
+            TArray<UInstancedStaticMeshComponent*> Components;
+            Job.Actor->GetComponents(Components);
+            for (UInstancedStaticMeshComponent* Component : Components)
+            {
+                TArray<int32>& Remove = Job.Remove.FindOrAdd(Component);
+                for (int32 I = 0; I < Component->GetInstanceCount(); ++I)
+                {
+                    FTransform Instance;
+                    Component->GetInstanceTransform(I, Instance, true);
+                    if (Patch.Contains(UOpenGolfTerrainDefinition::SquareAt(TerrainXY(Terrain, Instance.GetLocation()))))
+                        Remove.Add(I);
+                }
+                Total -= Remove.Num();
+            }
+        }
+        if (Total > UOpenGolfTerrainDefinition::MaxScatterPoints)
+            return Skip(FString::Printf(TEXT("%s would exceed 100,000 tiles"), *Preset->GetName()));
+    }
+
+    // Apply: an actor or component where a job or mesh had none, then the swap in each component.
+    int32 Removed = 0;
+    Area->Modify();
+    for (FJob& Job : Jobs)
+    {
+        if (!Job.Actor)
+        {
+            if (Job.Add.IsEmpty())
+                continue;
+            FActorSpawnParameters Params;
+            Params.ObjectFlags |= RF_Transactional;
+            Job.Actor = Area->GetWorld()->SpawnActor<AActor>(Params);
+            auto* Root = NewObject<USceneComponent>(Job.Actor, TEXT("Root"), RF_Transactional);
+            Job.Actor->SetRootComponent(Root);
+            Job.Actor->AddInstanceComponent(Root);
+            Root->RegisterComponent();
+            Job.Actor->SetActorTransform(Terrain);
+            Job.Actor->SetOwner(Area);
+            Job.Actor->Tags.Append({AOpenGolfTerrainArea::GeneratedTag, AOpenGolfTerrainArea::VegetationTag, CourseGrassTag,
+                AOpenGolfTerrainArea::GrassJobTag(*Job.Preset, Job.Tile)});
+            if (bFaces && !Job.Preset->BoundaryKind.IsNone())
+                Job.Actor->Tags.Add(AOpenGolfTerrainArea::BoundaryGrassTag(Job.Preset->BoundaryKind));
+            const FString Name = Job.Preset->Tiles.IsValidIndex(Job.Tile)
+                ? FString::Printf(TEXT("%s %gm"), *Job.Preset->GetName(), Job.Preset->Tiles[Job.Tile].SizeM) : Job.Preset->GetName();
+            Job.Actor->SetActorLabel(OpenGolfAssetNames::KindLabel(TEXT("CourseGrass"), OpenGolfAssetNames::WithoutPrefix(Name)));
+            Job.Actor->SetFolderPath(TEXT("Terrain/Vegetation"));
+            Area->GeneratedActors.Add(Job.Actor);
+        }
+        for (auto& [Component, Remove] : Job.Remove)
+            if (!Remove.IsEmpty())
+            {
+                Component->Modify();
+                // Custom data travels with its instance when removal reorders them.
+                Component->RemoveInstances(Remove);
+                Removed += Remove.Num();
+                Component->MarkRenderStateDirty();
+            }
+        for (auto& [Mesh, Transforms] : Job.Add)
+        {
+            TArray<UInstancedStaticMeshComponent*> Components;
+            Job.Actor->GetComponents(Components);
+            UInstancedStaticMeshComponent* const* Found = Components.FindByPredicate([Mesh](const UInstancedStaticMeshComponent* C) { return C->GetStaticMesh() == Mesh; });
+            UInstancedStaticMeshComponent* Component = Found ? *Found : nullptr;
+            if (!Component)
+            {
+                Component = NewObject<UInstancedStaticMeshComponent>(Job.Actor, NAME_None, RF_Transactional);
+                ConfigureGrassComponent(*Component, *Job.Preset, Mesh);
+                Component->SetupAttachment(Job.Actor->GetRootComponent());
+                Job.Actor->AddInstanceComponent(Component);
+                Component->RegisterComponent();
+            }
+            Component->Modify();
+            const TArray<float>* Data = Job.AddData.Find(Mesh);
+            if (Data)
+            {
+                Component->SetNumCustomDataFloats(OpenGolfTerrainBoundaries::EdgeDataFloats);
+                Component->SetDefaultCustomPrimitiveDataFloat(0, OpenGolfTerrainBoundaries::GroundCut(Job.Preset->BoundaryKind));
+            }
+            const TArray<int32> Added = Component->AddInstances(Transforms, true, true);
+            if (Data)
+                for (int32 I = 0; I < Added.Num(); ++I)
+                    Component->SetCustomData(Added[I], TArrayView<const float>(Data->GetData() + I * OpenGolfTerrainBoundaries::EdgeDataFloats,
+                        OpenGolfTerrainBoundaries::EdgeDataFloats), false);
+            Component->MarkRenderStateDirty();
+            Count += Added.Num();
+        }
+    }
+    Area->MarkPackageDirty();
+    Squares = Patch.Num();
+    UE_LOG(LogTemp, Display, TEXT("OpenGolf course grass patch: %d of %d squares, %d tiles removed, %d placed, %.2f s."), Squares, DetailSquares,
+        Removed, Count, FPlatformTime::Seconds() - StartS);
+    return true;
+}
+
 bool UOpenGolfTerrainBuilder::RebuildTreeCanopy(AOpenGolfTerrainArea* Area, UStaticMesh* TreeMesh, UStaticMesh* CanopyMesh, int32& Count, FString& Error)
 {
     Error.Reset();
@@ -631,6 +927,12 @@ bool UOpenGolfTerrainBuilder::BakeVegetation(AOpenGolfTerrainArea* Area, FString
                 Baked->Tags.AddUnique(bTrees ? AOpenGolfTerrainArea::TreesTag : AOpenGolfTerrainArea::VegetationTag);
                 if (Actor->ActorHasTag(CourseGrassTag))
                     Baked->Tags.Append({CourseGrassTag, PendingCourseGrassTag});
+                if (const FName Kind = AOpenGolfTerrainArea::BoundaryGrassKind(*Actor); !Kind.IsNone())
+                    Baked->Tags.AddUnique(AOpenGolfTerrainArea::BoundaryGrassTag(Kind));
+                // PatchCourseGrass finds the preset and tile size of baked grass by this tag.
+                for (const FName Tag : Actor->Tags)
+                    if (Tag.ToString().StartsWith(AOpenGolfTerrainArea::GrassJobPrefix))
+                        Baked->Tags.AddUnique(Tag);
                 // The PCG actor's label names its job: PCG_SavannaTree_Near_00 bakes to Trees_SavannaTree_Near_00.
                 FString Job = Actor->GetActorLabel();
                 Job.RemoveFromStart(TEXT("PCG_"));

@@ -156,7 +156,7 @@ def fix(copy_assets=True):
             turf.blade_material()
             apply_turf.rough_material(area.definition.default_surface.material)
             shading.configure_all(area, turf.SOURCE)
-            for family in shading.GROUND_FAMILIES:
+            for family in shading.GROUND_FAMILIES + shading.BOUNDARY_GROUND_FAMILIES:
                 instance = ue.load_asset(shading.MATERIALS + 'MI_Turf' + family)
                 strength = .18 if family == 'Green' else .55
                 turf.a.MAT.set_material_instance_scalar_parameter_value(instance, 'FairwayReliefStrength', strength)

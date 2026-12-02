@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import ast
 import re
 import sys
 from pathlib import Path
@@ -76,8 +77,24 @@ class TrainingTurfTest(unittest.TestCase):
         self.assertEqual(fairway['boundary_clearance_m'], 0)
         self.assertEqual(rough['cull_distance_m'], 60)
         self.assertEqual(training.PRESETS[tuft_name]['cull_distance_m'], 150)
-        self.assertEqual(training.SAMPLE_PRESETS[:2], ('DA_TurfFairwayTrainingGrass', 'DA_TurfCollarGrass'))
-        self.assertTrue(set(training.SAMPLE_PRESETS) - {'DA_TurfCollarGrass'} <= set(training.PRESETS))
+        self.assertEqual(training.SAMPLE_PRESETS[:3], ('DA_TurfFairwayTrainingGrass', 'DA_TurfTeeBoxTrainingGrass',
+                                                       'DA_TurfCollarTrainingGrass'))
+        # Training owns every preset it places; the shared collar preset other courses use is left alone.
+        self.assertTrue(set(training.SAMPLE_PRESETS) <= set(training.PRESETS))
+        self.assertIn('DA_TurfCollarGrass', training.UNBOUND_SHARED_PRESETS)
+        self.assertNotIn('DA_TurfCollarGrass', training.BOUNDARY_KINDS)
+
+    def test_boundary_kinds_and_ground_cuts(self):
+        # Every placed preset grows on one boundary kind, and the C++ ground cut table matches the material's.
+        self.assertEqual(set(training.SAMPLE_PRESETS), set(training.SAMPLE_PRESETS) & set(training.BOUNDARY_KINDS))
+        for name, kind in training.BOUNDARY_KINDS.items():
+            if name in training.PRESETS:
+                self.assertEqual(training.PRESETS[name]['boundary_kind'], kind)
+        self.assertGreater(training.FIRST_CUT_REACH_M, training.FIRST_CUT_WIDTH_M)
+        cuts = ast.literal_eval(re.search(r'FIXED_CUTS = (\{[^}]*\})', (HERE / 'turf_field.py').read_text()).group(1))
+        source = (HERE.parents[1] / 'OpenGolfCourse/Source/OpenGolfCourseEditor/Private/OpenGolfTerrainBoundaries.cpp').read_text()
+        table = dict(re.findall(r'\{TEXT\("(\w+)"\), ([\d.]+)f\}', source[source.index('float GroundCut'):]))
+        self.assertEqual({kind: float(value) for kind, value in table.items()}, {k: float(v) for k, v in cuts.items()})
 
     def test_folded_tiles_cross_region_edges_by_more_than_the_fold_moves_the_line(self):
         # The fold moves each blade's line by its jitter, half the ground's edge wobble and half an 8-bit step of the
@@ -91,12 +108,37 @@ class TrainingTurfTest(unittest.TestCase):
         self.assertEqual(first_cut['edge_overlap_surfaces'], roughs.FOLDED_SURFACES)
         self.assertEqual(training.PRESETS[roughs.preset_names(training.ROUGH)[0]]['edge_overlap_m'],
                          roughs.EDGE_OVERLAP_M)
-        # Families without the fold keep the centre test: their blades would stand past the line.
+        # Families without the fold keep the centre test: their blades would stand past the line. The fairway, tee box
+        # and collar fold through their edge-folded Training instances, so they overlap like the rooted families.
+        folded = set(training.EDGE_FOLDED.values())
         for name, preset in training.PRESETS.items():
             tiled = preset.get('placement_pattern', 'TILED') == 'TILED'
-            if preset['family'] not in training.MOWED or not tiled:
+            if preset.get('blade_material'):
+                self.assertIn(preset['family'], folded, name)
+                self.assertEqual(preset['edge_overlap_m'], roughs.EDGE_OVERLAP_M, name)
+            elif preset['family'] not in training.MOWED or not tiled:
                 self.assertNotIn('edge_overlap_m', preset, name)
                 self.assertNotIn('edge_overlap_surfaces', preset, name)
+
+    def test_edge_folded_blades_fold_where_each_vertex_stands(self):
+        # The maintained fairway and collar meshes store no roots, so their Training instances fold each vertex, from
+        # the edge lines only (zone 1 keeps every blade inside its kind).
+        for family, base in training.EDGE_FOLDED.items():
+            self.assertEqual(training.INSTANCES[family], f'MI_Turf{family}Blades')
+            self.assertNotIn(family, training.MOWED)
+            self.assertEqual(training.EDGE_FOLDED_BLADES[family], {'BladeRooted': 0.0, 'BladeZone': training.ZONES['Fairway']})
+        for name in ('DA_TurfFairwayTrainingGrass', 'DA_TurfTeeBoxTrainingGrass', 'DA_TurfCollarTrainingGrass'):
+            preset = training.PRESETS[name]
+            self.assertTrue(preset['wind_motion'], name)
+            self.assertEqual(preset['wind_motion_disable_distance_m'], 0, name)
+        seeds = [training.PRESETS[n].get('seed') for n in ('DA_TurfFairwayTrainingGrass', 'DA_TurfTeeBoxTrainingGrass',
+                                                           'DA_TurfCollarTrainingGrass')]
+        self.assertEqual(len(set(seeds)), 3)
+        shading = (HERE / 'turf_shading.py').read_text()
+        self.assertIn("'BladeRooted': 1.0", shading)
+        self.assertIn('K>0.5?float3(R.x,R.y,-H.x):float3(0,0,0)', shading)
+        edge = shading[shading.index('if (Edge>0.5)'):shading.index('d.xyz+=(N-0.5)*Wob;')]
+        self.assertNotIn('tb', edge)
 
     def test_rough_blades_catch_light_but_short_cuts_stay_upright(self):
         rough = training.BLADES[roughs.ROUGHS[training.ROUGH].blade]

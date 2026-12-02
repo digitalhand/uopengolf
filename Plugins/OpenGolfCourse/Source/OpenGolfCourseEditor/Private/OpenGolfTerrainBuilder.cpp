@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfTerrainBuilder.h"
 #include "OpenGolfTerrainTiles.h"
+#include "OpenGolfTerrainBoundaries.h"
+#include "OpenGolfBoundaryIndex.h"
+#include "OpenFairwayBall.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/MemoryReader.h"
 #include "ScopedTransaction.h"
@@ -184,11 +188,12 @@ namespace
     }
 
     /**
-     * A ground mesh for Preset. The detail area keeps only triangles on Preset and matches the Landscape's height steps
-     * at its border; a course square (bTile) passes triangles already sorted by surface and has no Landscape beside it.
+     * A ground mesh for Preset. The detail area keeps only triangles on Preset (all of them when bPresorted) and matches
+     * the Landscape's height steps at its border; a course square (bTile) passes triangles already sorted by surface and
+     * has no Landscape beside it.
      */
     UStaticMesh* MakeMesh(const UOpenGolfTerrainDefinition& D, UOpenGolfSurfacePreset* Preset, const TArray<FVector2D>& Points,
-        const TArray<FIndex3i>& Triangles, const FString& PackageName, bool bTile = false)
+        const TArray<FIndex3i>& Triangles, const FString& PackageName, bool bTile = false, bool bPresorted = false)
     {
         FMeshDescription Description;
         FStaticMeshAttributes Attributes(Description);
@@ -205,7 +210,7 @@ namespace
         for (auto T : Triangles)
         {
             const FVector2D P = (Points[T.A] + Points[T.B] + Points[T.C]) / 3;
-            if (!bTile && D.SurfaceAt(P) != Preset)
+            if (!bTile && !bPresorted && D.SurfaceAt(P) != Preset)
                 continue;
             const FVector2D AB = Points[T.B] - Points[T.A], AC = Points[T.C] - Points[T.A];
             if (AB.X * AC.Y - AB.Y * AC.X > 0)
@@ -346,6 +351,158 @@ bool UOpenGolfTerrainBuilder::BuildTerrain(AOpenGolfTerrainArea* Area, const FSt
     Area->GenerationId = NewId;
     Area->MarkPackageDirty();
     UE_LOG(LogTemp, Display, TEXT("OpenGolf terrain built: %d vertices, %d triangles, %d actors. Save the level to keep the result."), Points.Num(), Triangles.Num(), Area->GeneratedActors.Num());
+    return true;
+}
+
+bool UOpenGolfTerrainBuilder::BuildBoundarySurfaces(AOpenGolfTerrainArea* Area, const FString& OutputFolder, FString& Error)
+{
+    Error.Reset();
+    auto Fail = [&Error]()
+    {
+        UE_LOG(LogTemp, Error, TEXT("OpenGolf boundary ground failed; the existing ground was kept: %s"), *Error);
+        return false;
+    };
+    if (!IsValid(Area) || !Area->Definition || !Area->GetWorld() || Area->GetWorld()->IsGameWorld() ||
+        !FPackageName::IsValidLongPackageName(OutputFolder))
+    {
+        Error = TEXT("Select a terrain area with a definition in an editor world, and a valid content folder.");
+        return Fail();
+    }
+    const auto& D = *Area->Definition;
+    if (!D.Validate(Error))
+        return Fail();
+    OpenGolfTerrainBoundaries::FGround Ground;
+    if (!OpenGolfTerrainBoundaries::Triangulate(D, Ground, Error))
+        return Fail();
+    TArray<FName> Kinds;
+    TMap<FName, TArray<FIndex3i>> Triangles;
+    TMap<FName, UOpenGolfSurfacePreset*> Surfaces;
+    for (int32 I = 0; I < Ground.Triangles.Num(); ++I)
+    {
+        const FOpenGolfBoundaryFace& Face = D.BoundaryFaces[Ground.Faces[I]];
+        if (!Triangles.Contains(Face.Kind))
+        {
+            Kinds.Add(Face.Kind);
+            Surfaces.Add(Face.Kind, Face.Surface);
+        }
+        Triangles.FindOrAdd(Face.Kind).Add(Ground.Triangles[I]);
+    }
+    for (const FName Kind : Kinds)
+        if (!Physical(Surfaces[Kind]))
+        {
+            Error = FString::Printf(TEXT("The '%s' surface has no OpenFairway physical material."), *Kind.ToString());
+            return Fail();
+        }
+    const FString Folder = OutputFolder / (TEXT("Build_") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
+    TArray<UStaticMesh*> Meshes;
+    for (const FName Kind : Kinds)
+    {
+        UStaticMesh* Mesh = MakeMesh(D, Surfaces[Kind], Ground.Points, Triangles[Kind], Folder / OpenGolfAssetNames::BoundaryMesh(Kind), false, true);
+        if (!Mesh)
+        {
+            Error = FString::Printf(TEXT("The '%s' ground mesh could not be built or saved."), *Kind.ToString());
+            return Fail();
+        }
+        Meshes.Add(Mesh);
+    }
+    Area->Modify();
+    for (int32 I = Area->GeneratedActors.Num() - 1; I >= 0; --I)
+    {
+        AActor* Actor = Area->GeneratedActors[I];
+        if (IsValid(Actor) && Actor->GetOwner() == Area &&
+            (SurfaceMeshIndex(*Actor) != INDEX_NONE || Actor->ActorHasTag(AOpenGolfTerrainArea::BoundarySurfaceTag)))
+        {
+            Area->GetWorld()->DestroyActor(Actor);
+            Area->GeneratedActors.RemoveAt(I);
+        }
+    }
+    for (int32 I = 0; I < Kinds.Num(); ++I)
+    {
+        const FName Kind = Kinds[I];
+        UOpenGolfSurfacePreset* Preset = Surfaces[Kind];
+        const FName SurfaceTag = AOpenFairwayBall::GetSurfaceTag(Preset->Surface);
+        auto* Actor = Area->GetWorld()->SpawnActor<AStaticMeshActor>();
+        OwnActor(Actor, Area, OpenGolfAssetNames::BoundaryMesh(Kind), OpenGolfAssetNames::SurfaceFolder(OpenGolfAssetNames::BoundaryKind(Kind)));
+        Actor->Tags.Append({AOpenGolfTerrainArea::BoundarySurfaceTag, Kind, SurfaceTag});
+        Actor->SetActorTransform(Area->GetActorTransform());
+        auto* Component = Actor->GetStaticMeshComponent();
+        Component->SetStaticMesh(Meshes[I]);
+        Component->SetCollisionProfileName(TEXT("BlockAll"));
+        Component->SetPhysMaterialOverride(Physical(Preset));
+        Component->SetCanEverAffectNavigation(false);
+        Component->ComponentTags.Append({Kind, SurfaceTag});
+        // The ground material draws this kind's cut alone; its edges are the mesh's.
+        Component->SetDefaultCustomPrimitiveDataFloat(0, OpenGolfTerrainBoundaries::GroundCut(Kind));
+        Area->GeneratedActors.Add(Actor);
+        TSet<int32> Vertices;
+        for (const FIndex3i& T : Triangles[Kind])
+            Vertices.Append({T.A, T.B, T.C});
+        UE_LOG(LogTemp, Display, TEXT("OpenGolf boundary ground %s: %d vertices, %d triangles, %s."), *Kind.ToString(), Vertices.Num(),
+            Triangles[Kind].Num(), *SurfaceTag.ToString());
+    }
+    Area->MarkPackageDirty();
+    UE_LOG(LogTemp, Display, TEXT("OpenGolf boundary ground built in %s: %d kinds, %d vertices. Save the level to keep the result."),
+        *Folder, Kinds.Num(), Ground.Points.Num());
+    return true;
+}
+
+bool UOpenGolfTerrainBuilder::ApplyBoundaryGrassEdges(AOpenGolfTerrainArea* Area, float RiseM, int32& Count, FString& Error)
+{
+    Count = 0;
+    Error.Reset();
+    if (!IsValid(Area) || !Area->Definition || Area->Definition->BoundaryFaces.IsEmpty() || !FMath::IsFinite(RiseM) || RiseM < 0)
+    {
+        Error = TEXT("Boundary grass edges need a terrain area with boundary faces and a rise of zero or more.");
+        UE_LOG(LogTemp, Error, TEXT("%s"), *Error);
+        return false;
+    }
+    const FOpenGolfBoundaryIndex Index(Area->Definition->BoundaryFaces);
+    const FTransform Terrain = Area->GetActorTransform();
+    int32 Removed = 0;
+    TArray<float> Data;
+    for (AActor* Actor : Area->GeneratedActors)
+    {
+        const FName Kind = IsValid(Actor) ? AOpenGolfTerrainArea::BoundaryGrassKind(*Actor) : NAME_None;
+        if (Kind.IsNone())
+            continue;
+        TArray<UInstancedStaticMeshComponent*> Components;
+        Actor->GetComponents(Components);
+        for (UInstancedStaticMeshComponent* Component : Components)
+        {
+            const UStaticMesh* Mesh = Component->GetStaticMesh();
+            if (!Mesh)
+                continue;
+            // The farthest a blade roots from the tile's pivot: the tile's half diagonal for a centred tile.
+            const double HalfDiagonalM = OpenGolfTerrainBoundaries::PivotReachM(Mesh->GetBoundingBox());
+            Component->Modify();
+            Component->SetNumCustomDataFloats(OpenGolfTerrainBoundaries::EdgeDataFloats);
+            // The blades take their kind's colour alone, like the ground mesh under them, so the tone changes on the line.
+            Component->SetDefaultCustomPrimitiveDataFloat(0, OpenGolfTerrainBoundaries::GroundCut(Kind));
+            TArray<int32> Remove;
+            for (int32 I = 0; I < Component->GetInstanceCount(); ++I)
+            {
+                FTransform Instance;
+                Component->GetInstanceTransform(I, Instance, true);
+                const FVector Local = Terrain.InverseTransformPosition(Instance.GetLocation()) / 100;
+                const FVector Scale = Instance.GetScale3D();
+                const double Reach = HalfDiagonalM * FMath::Max(FMath::Abs(Scale.X), FMath::Abs(Scale.Y));
+                if (!OpenGolfTerrainBoundaries::TileEdgeData(Index, Kind, FVector2D(Local.X, Local.Y), Reach, RiseM, Data))
+                {
+                    Remove.Add(I);
+                    continue;
+                }
+                Component->SetCustomData(I, Data, false);
+                ++Count;
+            }
+            // Custom data travels with its instance if removal reorders them.
+            if (!Remove.IsEmpty())
+                Component->RemoveInstances(Remove);
+            Removed += Remove.Num();
+            Component->MarkRenderStateDirty();
+        }
+    }
+    Area->MarkPackageDirty();
+    UE_LOG(LogTemp, Display, TEXT("OpenGolf boundary grass edges: %d tiles lined, %d off their kind removed."), Count, Removed);
     return true;
 }
 

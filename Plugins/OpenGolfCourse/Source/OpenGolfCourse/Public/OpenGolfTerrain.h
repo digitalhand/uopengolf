@@ -186,6 +186,22 @@ public:
     /** Boundary grass: strip footprint, X along the play edge and Y into the rough. Its inner edge sits at BoundaryClearanceM. */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Boundary", meta = (Units = "m"))
     FVector2D EdgeStripSizeM = FVector2D(1, 0.25);
+
+    /**
+     * A boundary kind (FOpenGolfBoundaryFace::Kind, such as first_cut or rough). On a terrain with boundary faces the
+     * preset grows on that kind's faces instead of on Surface, and its tiles are judged against the faces' edges:
+     * with EdgeOverlapM, an edge tile reaches across the line, which the blade material then draws (ApplyBoundaryGrassEdges);
+     * without, a tile stays wholly inside. The distance band still applies. None keeps surface placement.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Boundary")
+    FName BoundaryKind;
+
+    /**
+     * Optional material for every slot of the placed meshes, in place of the meshes' own: a course's instance of the
+     * same blades that folds them along its boundary lines. None keeps the meshes' materials.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Boundary")
+    TObjectPtr<UMaterialInterface> BladeMaterial;
 };
 
 USTRUCT(BlueprintType)
@@ -226,6 +242,35 @@ struct OPENGOLFCOURSE_API FOpenGolfVegetationArea
     TArray<FVector2D> OutlineM;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vegetation")
     TObjectPtr<UOpenGolfVegetationPreset> Preset;
+};
+
+/** One closed loop of a boundary face, in terrain-local metres. */
+USTRUCT(BlueprintType)
+struct OPENGOLFCOURSE_API FOpenGolfBoundaryLoop
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boundary")
+    TArray<FVector2D> PointsM;
+};
+
+/**
+ * One piece of ground of a single boundary kind, drawn from editable boundary splines. Faces never overlap and together
+ * cover the detailed area; two faces that meet share the same points along their edge, so their ground meshes meet
+ * exactly. BuildBoundarySurfaces makes one ground mesh per kind from them.
+ */
+USTRUCT(BlueprintType)
+struct OPENGOLFCOURSE_API FOpenGolfBoundaryFace
+{
+    GENERATED_BODY()
+    /** fairway, first_cut, collar, green, bunker_fairway, bunker or rough: the tag its ground and grass carry. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boundary")
+    FName Kind;
+    /** Ground material and physical surface. Every face of one kind uses the same preset. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boundary")
+    TObjectPtr<UOpenGolfSurfacePreset> Surface;
+    /** The outer edge first, then any holes. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boundary")
+    TArray<FOpenGolfBoundaryLoop> Loops;
 };
 
 /** One scattered vegetation instance: world transform and a seed for mesh selection. */
@@ -271,6 +316,15 @@ public:
     // Scattered inside their own outlines, which may extend onto the Landscape.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain")
     TArray<FOpenGolfVegetationArea> VegetationAreas;
+    /**
+     * Ground cut along editable boundaries (Training's spline boundaries): one mesh per kind, with exact shared edges.
+     * Empty for terrain built from Regions alone. Regions still answer SurfaceAt and paint the course field's gradients.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain|Boundaries")
+    TArray<FOpenGolfBoundaryFace> BoundaryFaces;
+    /** The boundary actors' state BoundaryFaces were drawn from (AOpenGolfSurfaceBoundary::StateFingerprint). */
+    UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Terrain|Boundaries", AdvancedDisplay)
+    FString BoundaryStateFingerprint;
 
     /** Highest number of instances one preset or area may place. */
     static constexpr int32 MaxScatterPoints = 100000;
@@ -284,7 +338,11 @@ public:
      * cover follows the ground normal.
      */
     bool Scatter(const UOpenGolfVegetationPreset& Preset, const TArray<FVector2D>* AreaOutlineM, FGroundQuery Ground,
-        TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg = 0) const;
+        TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg = 0, const TSet<FIntPoint>* Squares = nullptr) const;
+
+    /** Grid squares (OpenGolfTerrainTiles::TileM wide) a tiled preset can be placed again in, one at a time. */
+    static constexpr double SquareM = 64.0;
+    static FIntPoint SquareAt(FVector2D PointM);
 
     /**
      * A continuous row of edge strips along the rough side of every play outline (fairway, fringe, green, tee, sand),
@@ -348,7 +406,7 @@ private:
      * distance band is judged at cell centres, so its outer edge stays soft. Yaw turns in 90 degree steps.
      */
     bool ScatterTiles(const UOpenGolfVegetationPreset& Preset, const TArray<FVector2D>* AreaOutlineM, FGroundQuery Ground,
-        TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg) const;
+        TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg, const TSet<FIntPoint>* Squares) const;
 };
 
 UCLASS(BlueprintType)
@@ -368,6 +426,12 @@ public:
     static const FName TreeCollidersTag;
     /** Hidden canopy volumes, one per tree, tagged as ball canopy; they overlap and never block. */
     static const FName TreeCanopyTag;
+    /** Ground built from boundary faces (BuildBoundarySurfaces), one actor per kind. */
+    static const FName BoundarySurfaceTag;
+    /** Tag of baked course grass placed for a boundary kind: OpenGolf.BoundaryGrass.first_cut. */
+    static FName BoundaryGrassTag(FName Kind);
+    /** The kind a BoundaryGrassTag names, or NAME_None. */
+    static FName BoundaryGrassKind(const AActor& Actor);
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain")
     TObjectPtr<UOpenGolfTerrainDefinition> Definition;
     /** Course grass layer: ground-cover presets (for example dense tiles near play, sparse beyond), rebuilt on their own. */
@@ -380,6 +444,15 @@ public:
     TArray<TObjectPtr<AActor>> GeneratedActors;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Terrain")
     FGuid GenerationId;
+    /** The boundary actors' state the generated turf was drawn from; the definition keeps the same value. */
+    UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Terrain|Boundaries", AdvancedDisplay)
+    FString BoundaryStateFingerprint;
+    /** Starts every GrassJobTag. */
+    static const TCHAR* GrassJobPrefix;
+    /** Tag of baked course grass from one preset and tile size: OpenGolf.GrassJob.<preset path>#<tile>; tile -1 untiled. */
+    static FName GrassJobTag(const UOpenGolfVegetationPreset& Preset, int32 Tile);
+    /** The preset path and tile a GrassJobTag names; false when the actor has none. */
+    static bool GrassJob(const AActor& Actor, FString& PresetPath, int32& Tile);
 
     /**
      * Line trace on Channel for the ground beneath WorldPosition. Ball obstacles such as trunk colliders are ignored.

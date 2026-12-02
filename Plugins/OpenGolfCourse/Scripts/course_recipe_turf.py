@@ -4,7 +4,8 @@
     "turf": {"surface_presets": {"rough": "/HunterRanch/Turf/Presets/DA_HunterRanch_TurfRough.DA_HunterRanch_TurfRough", ...},
              "mowing_collection": "/OpenGolfSavanna/CutTurf/Materials/MPC_TurfMowing"}
 
-A layout surface without an entry keeps the course kit's preset. Pure Python, so it is tested without Unreal.
+A layout surface without an entry keeps the course kit's preset, which the base game always cooks
+(/OpenGolfCourse in Config/DefaultGame.ini), so course packs can use it. Pure Python, so it is tested without Unreal.
 """
 import re
 

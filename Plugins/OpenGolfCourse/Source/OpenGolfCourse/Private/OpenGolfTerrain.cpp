@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfTerrain.h"
+#include "OpenGolfBoundaryIndex.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "OpenFairwayBall.h"
@@ -29,9 +30,11 @@ namespace
     {
         if (!FMath::IsFinite(Preset.EdgeOverlapM) || Preset.EdgeOverlapM < 0 || Preset.EdgeOverlapM > 0.25f)
             return false;
+        // A boundary kind's edge tiles cross onto whatever lies across its line, so it names no surfaces.
         return Preset.EdgeOverlapM == 0 ||
             (Preset.PlacementPattern == EOpenGolfPlacementPattern::Tiled && Preset.BoundaryClearanceM == 0 &&
-                !Preset.EdgeOverlapSurfaces.IsEmpty() && !Preset.EdgeOverlapSurfaces.Contains(Preset.Surface));
+                (!Preset.BoundaryKind.IsNone() ||
+                    (!Preset.EdgeOverlapSurfaces.IsEmpty() && !Preset.EdgeOverlapSurfaces.Contains(Preset.Surface))));
     }
 
     bool ValidPreset(const UOpenGolfVegetationPreset* Preset)
@@ -90,6 +93,55 @@ const FName AOpenGolfTerrainArea::VegetationTag(TEXT("OpenGolf.Terrain.Vegetatio
 const FName AOpenGolfTerrainArea::TreesTag(TEXT("OpenGolf.Terrain.Trees"));
 const FName AOpenGolfTerrainArea::TreeCollidersTag(TEXT("OpenGolf.Terrain.TreeColliders"));
 const FName AOpenGolfTerrainArea::TreeCanopyTag(TEXT("OpenGolf.Terrain.TreeCanopy"));
+const FName AOpenGolfTerrainArea::BoundarySurfaceTag(TEXT("OpenGolf.Terrain.BoundarySurface"));
+
+namespace
+{
+    const TCHAR* BoundaryGrassPrefix = TEXT("OpenGolf.BoundaryGrass.");
+}
+
+const TCHAR* AOpenGolfTerrainArea::GrassJobPrefix = TEXT("OpenGolf.GrassJob.");
+
+FName AOpenGolfTerrainArea::GrassJobTag(const UOpenGolfVegetationPreset& Preset, int32 Tile)
+{
+    return FName(FString::Printf(TEXT("%s%s#%d"), GrassJobPrefix, *Preset.GetPathName(), Tile));
+}
+
+bool AOpenGolfTerrainArea::GrassJob(const AActor& Actor, FString& PresetPath, int32& Tile)
+{
+    for (const FName Tag : Actor.Tags)
+    {
+        FString Text = Tag.ToString(), Index;
+        if (Text.RemoveFromStart(GrassJobPrefix) && Text.Split(TEXT("#"), &PresetPath, &Index, ESearchCase::CaseSensitive, ESearchDir::FromEnd) &&
+            !PresetPath.IsEmpty() && (Index.IsNumeric() || Index == TEXT("-1")))
+        {
+            Tile = FCString::Atoi(*Index);
+            return true;
+        }
+    }
+    return false;
+}
+
+FIntPoint UOpenGolfTerrainDefinition::SquareAt(FVector2D PointM)
+{
+    return FIntPoint(FMath::FloorToInt(PointM.X / SquareM), FMath::FloorToInt(PointM.Y / SquareM));
+}
+
+FName AOpenGolfTerrainArea::BoundaryGrassTag(FName Kind)
+{
+    return FName(FString(BoundaryGrassPrefix) + Kind.ToString());
+}
+
+FName AOpenGolfTerrainArea::BoundaryGrassKind(const AActor& Actor)
+{
+    for (const FName Tag : Actor.Tags)
+    {
+        FString Text = Tag.ToString();
+        if (Text.RemoveFromStart(BoundaryGrassPrefix) && !Text.IsEmpty())
+            return FName(*Text);
+    }
+    return NAME_None;
+}
 
 double UOpenGolfTerrainDefinition::DistanceToOutline(const TArray<FVector2D>& Outline, FVector2D Point)
 {
@@ -239,7 +291,7 @@ double UOpenGolfTerrainDefinition::DistanceFromPlay(FVector2D PointM) const
 }
 
 bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset, const TArray<FVector2D>* AreaOutlineM, FGroundQuery Ground,
-    TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg) const
+    TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg, const TSet<FIntPoint>* Squares) const
 {
     Error.Reset();
     OutPoints.Reset();
@@ -249,7 +301,27 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
         return false;
     }
     if (Preset.PlacementPattern == EOpenGolfPlacementPattern::Tiled)
-        return ScatterTiles(Preset, AreaOutlineM, Ground, OutPoints, Error, TerrainYawDeg);
+        return ScatterTiles(Preset, AreaOutlineM, Ground, OutPoints, Error, TerrainYawDeg, Squares);
+    if (Squares)
+    {
+        // Separated and grid placement is not square by square: each square is its own area.
+        TArray<FOpenGolfScatterPoint> Square;
+        for (const FIntPoint& Cell : *Squares)
+        {
+            const FVector2D Min = FVector2D(Cell) * SquareM, Max = Min + FVector2D(SquareM);
+            const TArray<FVector2D> Outline = {Min, FVector2D(Max.X, Min.Y), Max, FVector2D(Min.X, Max.Y)};
+            if (!Scatter(Preset, &Outline, Ground, Square, Error, TerrainYawDeg))
+                return false;
+            OutPoints.Append(MoveTemp(Square));
+            if (OutPoints.Num() > MaxScatterPoints)
+            {
+                OutPoints.Reset();
+                Error = TEXT("Vegetation exceeds 100,000 instances per preset.");
+                return false;
+            }
+        }
+        return true;
+    }
     FVector2D Minimum = DetailMinimumM, Maximum = DetailMaximumM;
     if (AreaOutlineM)
     {
@@ -267,14 +339,29 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
     {
         return FIntPoint(FMath::FloorToInt(P.X / Preset.MinimumSeparationM), FMath::FloorToInt(P.Y / Preset.MinimumSeparationM));
     };
+    // Boundary placement: the preset's kind of face stands in for its surface, and the faces' edges for the outlines.
+    const bool bByKind = !Preset.BoundaryKind.IsNone() && !BoundaryFaces.IsEmpty();
+    TOptional<FOpenGolfBoundaryIndex> Faces;
+    if (bByKind)
+        Faces.Emplace(BoundaryFaces);
     auto Place = [&](FVector2D P)
     {
-        if ((AreaOutlineM && !Contains(*AreaOutlineM, P)) || SurfaceAt(P)->Surface != Preset.Surface ||
-            KeepOutDistance(P) < 0.5)
+        if ((AreaOutlineM && !Contains(*AreaOutlineM, P)) || KeepOutDistance(P) < 0.5)
             return;
-        for (const auto& R : Regions)
-            if (DistanceToOutline(R.OutlineM, P) < Preset.BoundaryClearanceM)
+        if (bByKind)
+        {
+            if (Faces->KindAt(P) != Preset.BoundaryKind ||
+                Faces->DistanceToKindEdge(P, Preset.BoundaryKind, Preset.BoundaryClearanceM) < Preset.BoundaryClearanceM)
                 return;
+        }
+        else
+        {
+            if (SurfaceAt(P)->Surface != Preset.Surface)
+                return;
+            for (const auto& R : Regions)
+                if (DistanceToOutline(R.OutlineM, P) < Preset.BoundaryClearanceM)
+                    return;
+        }
         if (bBanded)
         {
             const double FromPlay = Preset.bUseDistanceSurface ? DistanceFromSurface(P, Preset.DistanceSurface) : DistanceFromPlay(P);

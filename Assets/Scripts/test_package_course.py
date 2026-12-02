@@ -2,11 +2,17 @@
 import hashlib
 import json
 from pathlib import Path
+import re
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from Assets.Scripts import package_course
-from Assets.Scripts.package_course import cook_commands, layout_files, merge_entry, parse_args, publish, sha256_file
+from Assets.Scripts.package_course import (cook_commands, layout_files, merge_entry, parse_args, publish, run_cook,
+                                           sha256_file)
+
+ROOT = Path(package_course.__file__).resolve().parents[2]
 
 
 def entry(version="3", platform="Linux", game_version="0.2.0"):
@@ -159,6 +165,49 @@ class CookCommandTests(unittest.TestCase):
                                release="Courses-0.2.4", base_release=True, windows=True)
         self.assertTrue(dlc[0].endswith("RunUAT.bat"))
         self.assertIn("-platform=Win64", dlc)
+
+    def test_the_course_cook_keeps_the_engines_base_content_check(self):
+        # With -DLCIncludeEngineContent, UAT drops -errorOnEngineContentUse and a pack can refer to content that
+        # neither it nor the base game has: Hunter Ranch's bunkers and lake shipped without their materials.
+        for commands in (self.commands(release="Courses-0.2.4"), self.commands(release="Courses-0.2.4", base_release=True)):
+            self.assertNotIn("-DLCIncludeEngineContent", commands[-1])
+
+
+class RunCookTests(unittest.TestCase):
+    def failing(self):
+        return mock.patch.object(package_course.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "uat"))
+
+    def test_a_failed_course_cook_names_the_base_content_fix(self):
+        with self.failing(), self.assertRaisesRegex(RuntimeError, "course cook failed.*DirectoriesToAlwaysCook"):
+            run_cook(["uat"], dlc=True)
+
+    def test_a_failed_base_cook_is_reported_plainly(self):
+        with self.failing(), self.assertRaises(RuntimeError) as raised:
+            run_cook(["uat"], dlc=False)
+        self.assertIn("base cook failed", str(raised.exception))
+        self.assertNotIn("DirectoriesToAlwaysCook", str(raised.exception))
+
+    def test_a_cook_that_succeeds_raises_nothing(self):
+        with mock.patch.object(package_course.subprocess, "run") as run:
+            run_cook(["uat", "-cook"], dlc=True)
+        run.assert_called_once_with(["uat", "-cook"], check=True)
+
+
+class BaseContentTests(unittest.TestCase):
+    """The base game must ship what build_course.py builds every course from, so packs can refer to it."""
+
+    def always_cooked(self):
+        text = (ROOT / "Config/DefaultGame.ini").read_text(encoding="utf-8")
+        return re.findall(r'^\+DirectoriesToAlwaysCook=\(Path="([^"]+)"\)', text, re.MULTILINE)
+
+    def test_the_course_kit_is_always_cooked(self):
+        self.assertIn("/OpenGolfCourse", self.always_cooked())
+
+    def test_the_kit_holds_build_courses_presets_and_water(self):
+        # build_course.py imports unreal, so its kit folders are read as text.
+        build = (ROOT / "Plugins/OpenGolfCourse/Scripts/build_course.py").read_text(encoding="utf-8")
+        self.assertIn('PRESET_FOLDER = "/OpenGolfCourse/', build)
+        self.assertIn('ue.load_asset(f"/OpenGolfCourse/{course_water.FOLDER}/', build)
 
 
 class ArgumentTests(unittest.TestCase):

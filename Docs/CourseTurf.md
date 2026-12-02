@@ -8,6 +8,18 @@ is the recipe. Read it first when you put turf on a new course or fix a turf edg
 the turf (fringe rings, the fairway's gap before them, bunker clearances) follows the
 [map building standard](CourseDesign/map_building_standard.md).
 
+## Edit the Training approach with splines
+
+Training's fairways, greens, bunkers, tee boxes, collars and first cuts are spline boundaries in `L_SavannaRange`
+(Outliner folder `Terrain/Boundaries`). When you move, reshape, resize, rotate, grow, duplicate or delete a boundary,
+the turf regenerates within a few seconds. Undo and redo regenerate it too. Save the map to keep the change.
+
+The collar (2 m) and first cut (1.5 m) follow the map building standard until you draw them by hand. The first cut
+plays as rough. Bunker hollows and lips are separate terrain mounds.
+
+[Turf boundaries](TurfBoundaries.md) explains how to create, resize, stretch, duplicate and regenerate boundaries. It
+also covers the first-time setup and the error messages.
+
 ## Target look
 
 The owner's Training screenshots of 2026-12-01 show the target. The jagged lines visible in them were fixed the same
@@ -157,7 +169,8 @@ its own.
 
    Then prepare and build the course again. `build_course.py` reads the block through `course_recipe_turf.py`, so
    every rebuild keeps the look. A surface without an entry keeps the course kit's preset: the bunkers keep the kit's
-   sand.
+   sand. The base game always cooks the kit, so a course pack can use it. Any preset from elsewhere must also be in the
+   base game or in the course plugin (see [Course packs](Releases.md#course-packs)).
 4. **Mowing.** The range writes each hole's tee-to-cup direction when the hole starts (`SetCourseHole`).
 5. **Blades.** Runtime placement is not built yet.
    - To judge them before then, `ApplyCourseTurf.py --course <Course> --preview-hole N` saves Training's sample presets

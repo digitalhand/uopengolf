@@ -21,14 +21,6 @@ namespace OpenGolfTurfPreviewDetail
         return Best;
     }
 
-    /** How far beyond a square a region can still change its blades: the widest distance band, plus a tile. */
-    double WindowMargin(const TArray<UOpenGolfVegetationPreset*>& Presets)
-    {
-        double Margin = 4;
-        for (const UOpenGolfVegetationPreset* Preset : Presets)
-            Margin = FMath::Max(Margin, FMath::Max(Preset->MaximumDistanceFromPlayM, Preset->MinimumDistanceFromPlayM) + 4.0);
-        return Margin;
-    }
 
     FString PresetLabel(const UOpenGolfVegetationPreset& Preset)
     {
@@ -69,7 +61,8 @@ bool UOpenGolfTerrainBuilder::PlaceTurfPreview(AOpenGolfTerrainArea* Area, const
     }
     RemoveTurfPreview(Area);
     const UOpenGolfTerrainDefinition& Definition = *Area->Definition;
-    const double Margin = WindowMargin(Presets);
+    // How far beyond a square a region can still change its blades.
+    const double Margin = UOpenGolfTerrainBuilder::GrassReachM(TArray<const UOpenGolfVegetationPreset*>(Presets));
     const double Yaw = Area->GetActorRotation().Yaw;
     const FBox2D Reach = FBox2D(PathM).ExpandBy(RadiusM);
     TMap<TPair<UOpenGolfVegetationPreset*, UStaticMesh*>, TArray<FTransform>> Batches;
@@ -118,15 +111,8 @@ bool UOpenGolfTerrainBuilder::PlaceTurfPreview(AOpenGolfTerrainArea* Area, const
         auto* Blades = NewObject<UInstancedStaticMeshComponent>(Actor, TEXT("Blades"), RF_Transactional);
         Actor->SetRootComponent(Blades);
         Actor->AddInstanceComponent(Blades);
-        Blades->SetMobility(EComponentMobility::Static);
-        Blades->SetStaticMesh(Mesh);
         // As the editor's vegetation bake: grass never collides or casts shadows, and fades out at its cull distance.
-        Blades->SetCollisionProfileName(TEXT("NoCollision"));
-        Blades->SetCastShadow(false);
-        Blades->bEvaluateWorldPositionOffset = Preset->bWindMotion;
-        Blades->WorldPositionOffsetDisableDistance = Preset->bWindMotion ? FMath::RoundToInt(Preset->WindMotionDisableDistanceM * 100) : 0;
-        Blades->InstanceStartCullDistance = FMath::RoundToInt(Preset->CullDistanceM * 75);
-        Blades->InstanceEndCullDistance = FMath::RoundToInt(Preset->CullDistanceM * 100);
+        UOpenGolfTerrainBuilder::ConfigureGrassComponent(*Blades, *Preset, Mesh);
         for (int32 Slot = 0; Slot < Mesh->GetStaticMaterials().Num(); ++Slot)
             if (UMaterialInterface* const* Course = MaterialRemap.Find(Mesh->GetMaterial(Slot)))
                 Blades->SetMaterial(Slot, *Course);

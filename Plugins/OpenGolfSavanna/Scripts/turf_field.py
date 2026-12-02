@@ -60,6 +60,12 @@ if (Training.x>0.0)
 }
 '''
 
+# A ground mesh cut along a boundary draws one cut, whatever the field says: its edges are the mesh's own
+# (OpenGolfTerrainBoundaries::GroundCut sets custom primitive data 0 on Training's boundary ground). Every other mesh
+# reads 0 and keeps the field's edges, so other courses are unchanged. A tee box mesh draws the tee; the bunker lip
+# shade and the fairway's mowing passes still come from the field.
+FIXED_CUTS = {'rough': 1, 'first_cut': 2, 'fairway': 3, 'collar': 4, 'green': 5, 'teebox': 6}
+
 # Signed distances in terrain metres (negative inside), then each layer's coverage. The tee box,
 # fairway, collar and green edges are mowing lines.
 FIELD_HLSL = '''float4 d=(S-0.5)*2*R;
@@ -78,6 +84,11 @@ if (Training.x>0.0)
     float outer=max(d.x-Training.y,1.0-d.z);
     float edge=max(Mow,fwidth(outer));
     firstCut=(1-smoothstep(-max(0.24,edge),edge,outer))*smoothstep(0.0,max(Mow,fwidth(d.w)),d.w);
+}
+if (Fixed>0.5)
+{
+    float cut=round(Fixed);
+    firstCut=cut==2?1:0; fairway=cut==3?1:0; collar=cut==4?1:0; green=cut==5?1:0; tee=cut==6?1:0;
 }
 '''
 COLOR_HLSL = FIELD_HLSL + '''float3 c=lerp(Base,FirstCut,firstCut);
@@ -255,7 +266,14 @@ def field_inputs(material, position):
               'Training': training_gate(material)}
     names = {'Wob': 'EdgeWobbleM', 'Mow': 'MowEdgeM', 'LipW': 'LipWidthM', 'LipShade': 'LipShade'}
     inputs.update({pin: (a.scalar(material, name, EDGES[name], GROUP), '') for pin, name in names.items()})
+    inputs['Fixed'] = (fixed_cut(material), '')
     return inputs
+
+
+def fixed_cut(material):
+    """FixedCut (FIXED_CUTS), read from the mesh's custom primitive data 0: zero on any mesh that sets none."""
+    return a.node(material, ue.MaterialExpressionScalarParameter, 'Param.FixedCut', parameter_name='FixedCut',
+                  default_value=0.0, group=GROUP, use_custom_primitive_data=True, primitive_data_index=0)
 
 
 def patches(material, position):
