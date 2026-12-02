@@ -16,7 +16,6 @@
 #include "Engine/World.h"
 #include "OpenLaunchMonitorSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
-#include "HAL/IConsoleManager.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -66,6 +65,103 @@ void SMainMenu::AddPreference(TSharedRef<SVerticalBox> Rows,const TCHAR* Label,c
 void SMainMenu::Disabled(TSharedRef<SVerticalBox> Rows,const TCHAR* Label,const TCHAR* Reason)
 {AddChoice(Rows,Label,Reason,{TEXT("Unavailable")},{0},[]{return 0;},[](int32){},false);}
 
+void SMainMenu::BuildVideoFeatures(TSharedRef<SVerticalBox> Rows)
+{
+    using Settings = UOpenGolfGameUserSettings;
+    using Mode = EOpenGolfUpscaling;
+    const auto* RenderSettings = Cast<Settings>(EngineSettings());
+    if (!RenderSettings) return;
+
+    TArray<FString> Upscalers{TEXT("TSR")};
+    TArray<int32> Modes{int32(Mode::TSR)};
+    if (Settings::SupportsUpscaling(Mode::DLSSQuality))
+    {
+        Upscalers.Add(TEXT("DLSS Quality"));
+        Modes.Add(int32(Mode::DLSSQuality));
+    }
+    if (Settings::SupportsUpscaling(Mode::DLAA))
+    {
+        Upscalers.Add(TEXT("DLAA"));
+        Modes.Add(int32(Mode::DLAA));
+    }
+    const TCHAR* UpscalingHelp = Modes.Num() == 1
+        ? TEXT("DLSS and DLAA are unavailable on this GPU, driver, or build.")
+        : TEXT("DLSS Quality renders fewer pixels. DLAA uses full resolution.");
+    if (Video.Features.Upscaling != Video.ActiveUpscaling)
+        UpscalingHelp = TEXT("The saved upscaler is unavailable. Using TSR.");
+    AddChoice(Rows, TEXT("Upscaling and anti-aliasing"), UpscalingHelp, Upscalers, Modes,
+        [this]{ return int32(Video.ActiveUpscaling); },
+        [this](int32 Value){ Video.Features.Upscaling = Mode(Value); SaveNow(); }, Modes.Num() > 1);
+    AddChoice(Rows, TEXT("TSR history"), TEXT("Enhanced retains finer detail in motion and increases GPU cost."),
+        {TEXT("Standard (100%)"), TEXT("Enhanced (200%)")}, {0, 1}, [this]{ return Video.Features.bEnhancedTSR; },
+        [this](int32 Value){ Video.Features.bEnhancedTSR = Value != 0; SaveNow(); }, Video.ActiveUpscaling == Mode::TSR);
+
+    auto Toggle = [this, Rows](const TCHAR* Label, const TCHAR* Help, bool* Value, bool bEnabled)
+    {
+        AddChoice(Rows, Label, Help, {TEXT("Off"), TEXT("On")}, {0, 1}, [Value]{ return *Value; },
+            [this, Value](int32 Selection){ *Value = Selection != 0; SaveNow(); }, bEnabled);
+    };
+    const bool bHDRAvailable = RenderSettings->CanUseHDR();
+    Toggle(TEXT("HDR output"), bHDRAvailable && Video.bHDR && !RenderSettings->IsHDROutputActive()
+        ? TEXT("HDR is requested. The display is currently using SDR.")
+        : bHDRAvailable ? TEXT("Changes require display confirmation.")
+        : Settings::GetHDRUnavailableReason(), &Video.bHDR, bHDRAvailable || Video.bHDR);
+    if (Video.bHDR)
+    {
+        TArray<FString> PeakLabels{TEXT("Auto")};
+        TArray<int32> PeakValues{0};
+        const int32 DisplayPeakNits = RenderSettings->GetHDRDisplayPeakNits();
+        for (const int32 Nits : {400, 600, 1000, 2000})
+        {
+            if (Nits <= DisplayPeakNits)
+            {
+                PeakLabels.Add(FString::Printf(TEXT("%d nits"), Nits));
+                PeakValues.Add(Nits);
+            }
+        }
+        if (Video.HDRPeakNits > 0 && !PeakValues.Contains(Video.HDRPeakNits))
+        {
+            PeakLabels.Add(FString::Printf(TEXT("%d nits (saved)"), Video.HDRPeakNits));
+            PeakValues.Add(Video.HDRPeakNits);
+        }
+        AddChoice(Rows, TEXT("HDR peak brightness"), TEXT("Sets highlight headroom. Auto uses your display's reported peak."),
+            MoveTemp(PeakLabels), MoveTemp(PeakValues),
+            [this]{ return Video.HDRPeakNits; }, [this](int32 Value)
+            {
+                if (const auto* Settings = Cast<UOpenGolfGameUserSettings>(EngineSettings()))
+                    Video.HDRPeakNits = UOpenGolfGameUserSettings::ResolveHDRPeakNits(Value, Settings->GetHDRDisplayPeakNits());
+                SaveNow();
+            }, bHDRAvailable);
+        AddChoice(Rows, TEXT("HDR scene brightness"), TEXT("Adjusts the course's midtones and diffuse whites."),
+            {TEXT("100 nits"), TEXT("150 nits"), TEXT("203 nits"), TEXT("250 nits"), TEXT("300 nits"), TEXT("400 nits")},
+            {100, 150, 203, 250, 300, 400},
+            [this]{ return Video.HDRSceneNits; }, [this](int32 Value){ Video.HDRSceneNits = Value; SaveNow(); }, bHDRAvailable);
+        AddChoice(Rows, TEXT("HDR UI brightness"), TEXT("Brightness of menus and the on-course HUD."),
+            {TEXT("100 nits"), TEXT("150 nits"), TEXT("203 nits"), TEXT("250 nits"), TEXT("300 nits")}, {100, 150, 203, 250, 300},
+            [this]{ return Video.HDRUINits; }, [this](int32 Value)
+            {
+                Video.HDRUINits = Value;
+                Video.bSeparateHDRUI = true;
+                SaveNow();
+            }, bHDRAvailable);
+    }
+
+    const bool bLumenSupported = Settings::SupportsLumen();
+    const bool bLumenActive = Settings::IsLumenActive();
+    const bool bHardwareSupported = Settings::SupportsHardwareTracing();
+    Toggle(TEXT("Lumen global illumination"), !bLumenSupported ? TEXT("Lumen is unavailable on the active renderer.")
+        : bLumenActive ? TEXT("Active. Lumen provides indirect lighting.")
+        : TEXT("Inactive. Requires Medium global illumination quality."), &Video.Features.bLumen, bLumenSupported);
+    Toggle(TEXT("Lumen reflections"), !bLumenActive ? TEXT("Requires active Lumen global illumination.")
+        : Settings::AreLumenReflectionsActive() ? TEXT("Active.") : TEXT("Inactive. Requires High reflections quality."),
+        &Video.Features.bLumenReflections, bLumenActive);
+    Toggle(TEXT("Hardware ray tracing"), !bHardwareSupported ? TEXT("Unavailable on the active GPU or renderer.")
+        : !bLumenActive ? TEXT("Requires active Lumen global illumination.")
+        : Settings::IsHardwareTracingActive() ? TEXT("Active for Lumen lighting and reflections.")
+        : TEXT("Inactive. Lumen uses software tracing."), &Video.Features.bHardwareTracing,
+        bLumenActive && bHardwareSupported);
+}
+
 void SMainMenu::BuildSettings(TSharedRef<SVerticalBox> Body)
 {
     SearchStyle=MenuStyle::SearchBox();
@@ -98,27 +194,35 @@ void SMainMenu::BuildSettings(TSharedRef<SVerticalBox> Body)
             AddChoice(Rows,TEXT("Display mode"),TEXT("A new mode or size asks to be kept and reverts after 15 seconds."),ModeChoice.Labels,ModeChoice.Values,[this]{return Video.Mode;},
                 [this,F](int32 V){Video.Mode=V;Video.Resolution=DisplayOptions::Choose(DisplayOptions::Resolutions(V,F,Video.Resolution),Video.Resolution);SaveNow();});
             const bool bDesktopSized=DisplayOptions::DesktopSized(Video.Mode,F);
+            const bool bNvidiaUpscaling = Video.ActiveUpscaling != EOpenGolfUpscaling::TSR;
             TArray<FIntPoint> Resolutions=DisplayOptions::Resolutions(Video.Mode,F,Video.Resolution);
             if(Resolutions.IsEmpty())Resolutions.Add(Video.Resolution);
             TArray<FString> Labels;TArray<int32> Values;
             for(int32 I=0;I<Resolutions.Num();++I){Labels.Add(FString::Printf(TEXT("%d x %d"),Resolutions[I].X,Resolutions[I].Y));Values.Add(I);}
             const TCHAR* ResolutionHelp=Video.Mode==DisplayOptions::Windowed?TEXT("Window sizes that fit the desktop."):bDesktopSized?TEXT("Rendered at this size and scaled to the display."):TEXT("Modes reported by the display.");
-            AddChoice(Rows,TEXT("Resolution"),ResolutionHelp,Labels,Values,[this,Resolutions]{return Resolutions.IndexOfByKey(Video.Resolution);},[this,Resolutions](int32 V){Video.Resolution=Resolutions[V];SaveNow();},Resolutions.Num()>1);
+            if (bDesktopSized && bNvidiaUpscaling)
+                AddChoice(Rows, TEXT("Resolution"), TEXT("The upscaling mode uses desktop resolution."),
+                    {FString::Printf(TEXT("%d x %d"), F.Desktop.X, F.Desktop.Y)}, {0}, []{ return 0; }, [](int32){}, false);
+            else
+                AddChoice(Rows,TEXT("Resolution"),ResolutionHelp,Labels,Values,[this,Resolutions]{return Resolutions.IndexOfByKey(Video.Resolution);},[this,Resolutions](int32 V){Video.Resolution=Resolutions[V];SaveNow();},Resolutions.Num()>1);
+            BuildVideoFeatures(Rows);
             AddChoice(Rows,TEXT("Frame rate limit"),TEXT("Limit rendering work and power use."),{TEXT("60 FPS"),TEXT("120 FPS"),TEXT("144 FPS"),TEXT("Unlimited")},{60,120,144,0},[this]{return Video.FPS;},[this](int32 V){Video.FPS=V;SaveNow();});
             AddChoice(Rows,TEXT("VSync"),TEXT("Synchronize with the display."),{TEXT("Off"),TEXT("On")},{0,1},[this]{return Video.VSync;},[this](int32 V){Video.VSync=V;SaveNow();});
-            if(bDesktopSized)
+            if (bNvidiaUpscaling)
+                AddChoice(Rows, TEXT("Render scale"), TEXT("Set by Upscaling and anti-aliasing."),
+                    {Video.ActiveUpscaling == EOpenGolfUpscaling::DLAA ? TEXT("100%") : TEXT("DLSS Quality")}, {0},
+                    []{ return 0; }, [](int32){}, false);
+            else if(bDesktopSized)
                 AddChoice(Rows,TEXT("Render scale"),TEXT("Set by Resolution in this mode."),{FString::Printf(TEXT("%d%%"),Video.Scale)},{Video.Scale},[this]{return Video.Scale;},[](int32){},false);
             else
                 AddChoice(Rows,TEXT("Render scale"),TEXT("Percentage of output resolution used for rendering."),{TEXT("75%"),TEXT("85%"),TEXT("100%")},{75,85,100},[this]{return Video.Scale;},[this](int32 V){Video.Scale=V;SaveNow();});
             const TArray<FString> Quality={TEXT("Low"),TEXT("Medium"),TEXT("High"),TEXT("Epic")}; const TArray<int32> Levels={0,1,2,3};
             AddChoice(Rows,TEXT("Quality preset"),TEXT("Individual changes produce a Custom preset."),Quality,Levels,[this]{for(int32 I=1;I<10;++I)if(Video.Quality[I]!=Video.Quality[0])return -1;return Video.Quality[0];},[this](int32 V){for(int32& Q:Video.Quality)Q=V;SaveNow();});
             const TCHAR* Names[]={TEXT("View distance"),TEXT("Anti-aliasing"),TEXT("Shadows"),TEXT("Global illumination"),TEXT("Reflections"),TEXT("Post-processing"),TEXT("Textures"),TEXT("Effects"),TEXT("Foliage"),TEXT("Shading")};
-            // A missing console variable means the feature can't be confirmed, so its quality is left enabled.
-            auto FeatureOn=[](const TCHAR* Name){const IConsoleVariable* Var=IConsoleManager::Get().FindConsoleVariable(Name);return !Var||Var->GetInt()!=0;};
             for(int32 I=0;I<10;++I)
             {
-                const bool Enabled=(I!=3 || FeatureOn(TEXT("r.DynamicGlobalIlluminationMethod"))) && (I!=4 || FeatureOn(TEXT("r.ReflectionMethod")));
-                AddChoice(Rows,Names[I],Enabled?TEXT("Higher detail can increase GPU cost."):TEXT("This rendering feature is disabled in the project."),Quality,Levels,[this,I]{return Video.Quality[I];},[this,I](int32 V){Video.Quality[I]=V;SaveNow();},Enabled);
+                const bool Enabled=(I!=3 || Video.Features.bLumen) && (I!=4 || (Video.Features.bLumen && Video.Features.bLumenReflections));
+                AddChoice(Rows,Names[I],Enabled?TEXT("Higher detail can increase GPU cost."):TEXT("Enable the corresponding Lumen option above."),Quality,Levels,[this,I]{return Video.Quality[I];},[this,I](int32 V){Video.Quality[I]=V;SaveNow();},Enabled);
             }
             AddPreference(Rows,TEXT("Motion blur"),TEXT("Blur during camera movement."),&P::MotionBlur,{TEXT("Off"),TEXT("On")},{0,1});
             AddPreference(Rows,TEXT("Depth of field"),TEXT("Cinematic focus where the camera supports it."),&P::DepthOfField,{TEXT("Off"),TEXT("On")},{0,1});

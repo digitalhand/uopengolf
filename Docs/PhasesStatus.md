@@ -1,5 +1,375 @@
 # Phase status
 
+## Course pack publishing from the release workflows · 2026-12-01
+
+Installed builds had no downloadable courses: no game config set `[CourseDownloads] BaseUrl`, and no pack had been
+published. The owner chose S3 behind CloudFront, publishing only from CI and never from a workstation, with Linux and
+Windows packs together. See [Course packs](Releases.md#course-packs).
+
+### What changed
+
+- **`digitalhand_platform`:**
+  - Bucket `digitalhand-uopengolf-courses` behind its own CloudFront distribution, from the existing read-only module,
+    serving `courses/` only.
+  - New module `github_oidc_s3_publisher`: the GitHub OIDC provider and role `uopengolf-course-publisher`, assumable
+    only from environment `course-publish` of this repository. It can list, read and write `courses/*`, and cannot
+    delete.
+- **Package workflows.** Every run:
+  - records the shipped cook as release version `Courses-<version>`;
+  - cooks Hunter Ranch against it (`package_course.py --base-release`);
+  - runs the local install check.
+
+  Version tags also run `publish_course.py upload` on GitHub-hosted Ubuntu through OIDC, then install the course from
+  the live host with the packaged game (`check_course_install.py <game> <BaseUrl>`).
+- **`publish_course.py`:**
+  - Picks whole-number labels shared by both platforms, and skips a platform that is already listed.
+  - Never overwrites a listed version.
+  - Writes the catalog with S3 conditional writes, so the two platforms can't drop each other's entries.
+  - Checks every file's size and SHA-256 through CloudFront.
+- **`course_catalog.py`** holds a Python copy of the game's `ParsePack` rules, so the publish step refuses an entry the
+  game would skip (for example a dotted version).
+- **Layout snapshot.** `build_course.py` now copies `source_layout.json` and `source.geojson` to
+  `Assets/Data/CourseDesign/<Course>/` after each build (`layout_snapshot.py`). A clean checkout can then publish the
+  OpenStreetMap-derived layout the map was built from. Hunter Ranch's current snapshot (378 KB + 243 KB) was written
+  from `Saved/CourseDesign/HunterRanch`.
+- **`package_course.py`:**
+  - Reads the layout from that committed folder rather than `recipe.json`'s absolute path.
+  - Hashes in chunks, so it runs on Python 3.10.
+  - Shares `merge_entry` with the publisher.
+- **`UOpenGolf.Course.CatalogAddress`** checks that `BaseUrl` is set, uses HTTPS, has no trailing slash and names the
+  `courses` folder.
+
+### Verified
+
+- **Script suites:**
+  - `python3 -m unittest discover -s Assets/Scripts`: 237 tests, 1 skipped;
+  - `Plugins/OpenGolfCourse/Scripts`: 164 tests;
+  - the changed scripts parse as Python 3.10.
+- **Terraform:**
+  - `fmt -check` and `validate` pass.
+  - An offline plan of a scratch copy with the production tfvars resolves both delivery entries and the publisher.
+  - The rendered trust and publish policies are as described, and the missing-provider-ARN guard fires.
+- **Workflow scripts:** all 21 bash `run:` blocks pass shellcheck. `ue.sh` accepts valid release-version names and
+  rejects bad ones before any engine work.
+- **C++:** `ue.sh build` (Development editor) compiled `CourseCatalogConfigTest.cpp`.
+- **Content names:** `check_content_names.py` reports 0 problems.
+
+### Not yet run
+
+- **Infra applied (owner).**
+  - The account had no GitHub OIDC provider, so the apply created it.
+  - The role `uopengolf-course-publisher` and the bucket exist.
+  - `https://d1f6j10415uajr.cloudfront.net/courses/catalog.json` answers 403 while the bucket is empty.
+- **`BaseUrl`** is set to that host. `course_catalog.py` reads it back, and `publish_course.py label` reads the live
+  (empty) catalog and picks label 1. `UOpenGolf.Course.CatalogAddress` passed headless (`ue.sh test`, Development
+  editor, report `Saved/Automation/20261201-202616-67kty5`). Its only warning is the engine's SDL/Wayland startup
+  line.
+- **GitHub (owner):** environment `course-publish`, limited to tags `v*`, with the environment variable
+  `COURSE_PUBLISH_ROLE_ARN`. The Hunter Ranch rebuild and its snapshot are committed.
+- **First tag run, `v0.2.4-rc.1` · 2026-12-02 (Package Linux):**
+  - The Linux package job passed: package and start check, course label (1), course cook and local install check,
+    `course-pack-linux` upload, archive.
+  - Publish course pack failed: AWS refused `sts:AssumeRoleWithWebIdentity`. The repository issues immutable OIDC
+    subjects (`repo:digitalhand@5245988/uopengolf@1429154840:...`), but the role trusted
+    `repo:digitalhand/uopengolf:...`.
+  - Fix: `github_oidc_s3_publisher` takes `github_owner_id` and `github_repository_id`. The rendered trust subject is
+    `repo:digitalhand@5245988/uopengolf@1429154840:environment:course-publish`, and after the owner's apply the live
+    role's condition shows it.
+  - Re-run of the failed jobs (attempt 2,
+    [run 46810750584](https://github.com/digitalhand/uopengolf/actions/runs/46810750584)): Publish course pack
+    (Linux) passed, then Install course from the live host (Linux) passed in 4 min. The package job took 8 min.
+  - Live host after publishing:
+    - `courses/catalog.json` answers 200 with `application/json` and `Cache-Control: public, max-age=300`.
+    - It has one entry, HunterRanch `1` for Linux with game `0.2.4-rc.1`, which passes the game's catalog rules and
+      carries the OpenStreetMap attribution.
+    - The three pack files answer 200 through CloudFront with their catalog sizes and an immutable cache header.
+    - All four layout files are published under `HunterRanch/1/layout/`.
+    - The pack is 141 MB (`Course.ucas`), up from 92 MB before the Hunter Ranch turf rebuild.
+- **Never run:**
+  - the first Windows pack;
+  - `ue.ps1 -ReleaseVersion` and the PowerShell workflow steps (no PowerShell on this machine);
+  - the Courses page with a live catalog entry, by hand: download, play and uninstall in the packaged game.
+- actionlint was not run.
+- The `-DisableAdaptiveUnity` build was not run. The new test file defines only its own test class.
+
+## Hunter Ranch turf: ground look and hole 1 blade preview · 2026-12-01
+
+This continues the [Hunter Ranch turf design](CourseDesign/hunter_ranch_turf.md#as-built--2026-12-01). The owner
+asked to see the look before tests and docs. Later the same day they asked for the docs alone, so the new code has
+no tests yet.
+
+**Ground, whole course.**
+- **Code.**
+  - `course_turf.py` bakes the course field.
+  - `ApplyCourseTurf.py` makes the course's turf assets.
+  - `course_recipe_turf.py` lets `build_course.py` take surface presets and the mowing collection from the site
+    recipe's new `turf` block.
+  - Ground squares now get a distance field at a resolution scale of 0.05.
+- **Content.** `/HunterRanch/Turf`, 1.0 MB:
+  - the 4096² field;
+  - five ground instances and five blade instances, children of Training's;
+  - five surface presets.
+
+  The rough has no savanna desert, and the tee pads draw the fine Tee cut.
+- **Rebuild.** The course was rebuilt with the recipe's presets. The UE 5.8.4 Development editor ran headless with
+  `-nullrhi`, and no other editor was running.
+  - It made 460 squares, 254 regions and the lake, and the 6 hand-placed trees were restored.
+  - The backup is in `Saved/CourseDesign/Backups/20261201-145019-before-turf-rebuild/`.
+- **Owner.** "Color, collar, rough color looks good."
+
+**Blade preview, hole 1.**
+- **Code.**
+  - `UOpenGolfTerrainDefinition::MakeWindow` cuts the terrain down to the regions near a square.
+  - The editor-only `PlaceTurfPreview` and `RemoveTurfPreview` place and remove the blades.
+  - `ApplyCourseTurf.py --preview-hole N` and `--remove-preview` drive them.
+- **Content.**
+  - Training's five sample presets, within 70 m of hole 1's line, with Hunter Ranch's blade materials.
+  - 30 squares; 857,049 blades in 17 actors in the Outliner folder `TurfPreview/Hole_01`, placed in 26 s.
+- **The map grows from 1.5 MB to 111 MB.**
+- **Removed.** At the owner's request the same day, the preview was removed headless: 17 actors, and the map is back
+  to 1.5 MB with no preview actors left.
+- **Training's presets.** The preview first wrote Training's grass presets in full, so the edge overlap from
+  [Smooth turf edges](#smooth-turf-edges-and-the-course-turf-recipe--2026-12-01) is now in the saved presets. Training's
+  placed grass was not placed again.
+
+**Tee pads.**
+- **What the owner saw.** Fairway blades on hole 1's tee pads.
+- **Cause.** Placement goes by play surface, and tees play as fairway. The pads sit inside mapped fairway, so nothing
+  laid the blades flat.
+- **What was visible.** Only the blades within 10 m of the camera showed, ending in a zigzag line where whole tiles
+  were culled.
+- **Fix.** A new surface preset setting, `bKeepVegetationOff`, set on the tee preset.
+  - Scatter keeps off those regions as it keeps off Training's tee box (`KeepOutDistance`).
+  - The owner asked why this isn't done as on Training. Training has no tee blades, and its tee box is one 5 m square
+    that can't mark 60 turned pads. The owner then kept the flag.
+- **After the fix.**
+  - The preview was placed again: 874,457 blades before, 857,049 after.
+  - A check of every blade found none centred on the 15 tee pads the preview reaches, except one first-cut tile
+    0.01 mm inside a hole 2 pad's edge.
+
+**Checks run:**
+- The Development editor build passed, including after the tee change.
+- Script suites: Savanna 133 tests and Course 156 pass. The content naming scan found zero problems. The map
+  standard's doc test and the course turf doc test pass after the doc changes.
+- **Unreal tests** on the rebuilt course, headless with MCP disabled, all pass:
+  - `UOpenGolf.Course.HunterRanch.Round`, `Water`, `BackNine`, `PickedHoles` and `RolledWind`;
+  - `Range.CourseHoleMowing`;
+  - `Content.Naming.Actors` and `Assets`.
+
+  The only warnings came from the environment: a Wayland query, and an analytics connection.
+- **Visual test.** `UOpenGolf.Visual.HunterRanch` passed offscreen before the blades were placed. Its frames, in
+  `Saved/Automation/HunterReview/Review-20261201-230227/`, have not been inspected.
+
+**Not run, or pending:**
+- **Tests** for `course_turf`, `course_recipe_turf`, `MakeWindow`, the preview and the keep-out. These come after the
+  owner approves the blades.
+- **Compile check.** The `-DisableAdaptiveUnity` build for the new C++.
+- **Owner's side.** Rebuild DebugGame before opening the editor, because the presets carry the new property.
+- **Load time.** The first editor load at the lower distance-field scale, and a Lumen-on comparison.
+- **Look and cost.** Shimmer, GPU time, Play timings and Windows.
+- **Runtime placement**, which replaces the preview.
+
+**Known limits:**
+- Blades end at a tee pad's edge in steps of the smallest tile. Training's blade material folds blades at its tee box,
+  but the course field has no tees.
+- Fairway blades disappear 10 m from the camera in whole tiles, as on Training. The line shows where the ground
+  under them differs in tone.
+- 7 of the 60 tee pads reach past their mapped fairway into the rough.
+
+## Map building standard and Hunter Ranch fringe rings · 2026-12-01
+
+The owner made Training the standard for building every course map: "similar to training". The standard is recorded
+in [Map building standard](CourseDesign/map_building_standard.md). It names its constants in `course_layout.py`, and
+`test_map_building_standard.py` checks them against the doc and Training's `savanna_hole.py`. A course skill points
+to it. It was first made in the project as `design-builder`. The owner later moved it to their user-level Claude and
+Codex skill folders as `golf-course-designer`.
+
+**Layout code** (`course_layout.clean_regions`):
+- **Ring.** Every green gets a 2 m fringe ring. Beside a mapped bunker or tee, the ring narrows to stay 1.5 m clear
+  (Training's bunker clearance), but never below 0.5 m. Bunkers and tees are not moved.
+- **Fairway.** A fairway stops 1 m short of the ring, as on Training (`FAIRWAY_GAP_M`). It no longer grows a band
+  around the green.
+- **Wiring.** Fringe was added to the draw order, `build_course` presets and spacing, the corrections file's surfaces
+  and the review drawing.
+
+**Hunter Ranch layout.** Prepared again offline from the cached map data; the earlier files are backed up in
+`Saved/CourseDesign/Backups/`.
+- 25 rings, with 3,916 m² of fringe.
+- 21 approach fairways now end 0.98–0.99 m from the ring.
+- Two rings narrow to 0.5 m.
+- Greens, bunkers, tees and cups are unchanged.
+- The review notes are the same as before: tees on holes 2 and 10, which the author's corrections move.
+
+**Checks run.** The OpenGolfCourse script suite passes, 156 tests, with new tests for:
+- ring width;
+- the fairway gap;
+- narrowing beside bunkers;
+- nested and shared rings;
+- the standard's numbers.
+
+A changed number in the doc fails the doc test.
+
+**Course rebuilt** (owner's go-ahead; UE 5.8.4 Development editor on Linux, headless with `-nullrhi`, no other editor
+running).
+- **Backup.** `course_actors.py` recorded 6 hand-placed trees. The old content is backed up in
+  `Saved/CourseDesign/Backups/20261201-105207-before-fringe-rings-build/`.
+- **Build.** `build_course.py` built 460 ground squares, 254 regions and the lake. The 6 trees were then restored.
+- **Meshes.** There are now 43 fringe meshes, and fairway meshes went from 153 to 147. The course content went from
+  85 MB to 86 MB.
+- **Editor exit.** Both editor runs ended with signal 11 after the log closed: the known shutdown crash, after every
+  save.
+
+**Checks run:**
+- **Layout review.** With the author's corrections it reports no problems on any of the 18 holes.
+- **Unreal tests,** headless with MCP disabled. All 37 `UOpenGolf.Course` tests pass, including:
+  - `HunterRanch.Round`, `Water`, `BackNine`, `PickedHoles` and `RolledWind` on the rebuilt course;
+  - `Terrain.TiledGrass` and `TiledGrassEdgeOverlap`.
+
+  `Content.Naming.Actors` and `Assets` pass too. The only warnings came from the environment: a Wayland query, and
+  the engine's analytics failing to connect.
+- **`Range.CourseHoleMowing`.** At first its test world had no flagstick, so its check compared zero with zero. It now
+  builds the range layout directly. It fails with the `SetCourseHole` fix removed and passes with it.
+
+**Not run:**
+- `UOpenGolf.Visual.HunterRanch` captures. The run was stopped when the owner opened the editor.
+- A look in Play.
+
+**Load time.** The first editor load of the rebuilt course spends minutes in "Preparing Mesh Cards":
+- Each of about 760 ground meshes builds a 126³ distance field, 2.7–4 s each, plus its Lumen cards.
+- The results are cached per machine.
+- See the Hunter Ranch design for options.
+
+## Hunter Ranch turf: measurements, decisions, first code · 2026-12-01
+
+This continues the [Hunter Ranch turf design](CourseDesign/hunter_ranch_turf.md). No Hunter Ranch content changed.
+
+**Owner decisions:**
+- 2 m fringe rings around every green;
+- finely cut tees with no first cut, through a tee channel;
+- blades placed at runtime per 64 m square;
+- the Primary rough.
+
+**Measured** (local runs on the course's cleaned outlines; method and numbers in the design):
+- **Course field.** One uncompressed 4096² field reads within 0.76 cm at p95 on every outline and on the first cut's
+  line. Its misses over 4 cm cover 3.7 m of 14.6 km of fairway and tee outline, all at sharp corners. BC7 misses the
+  1.5 cm p95 target at 4096² and at 8192². The page atlas is not needed.
+- **Fairway gaps.** The closest fairways of different holes are 5.35 m apart, so a 2 m direction texel would separate
+  them all. 22 of 81 fairways have no hole route inside them.
+- **Pack cost.** Training's cooked map ships at most 63 bytes per grass instance, so baking Hunter Ranch's blades
+  would add at most 170–220 MB.
+
+**Not measured:** placement time (no log was kept) and vertex-shader sampling (needs an editor).
+
+**Code:**
+- `turf_mask.py` measures only the outline segments within range of each 64-texel block.
+  - Training's field now bakes in 0.3 s instead of 39.3 s, byte-identical to the saved field.
+  - Hunter Ranch's 4096² field bakes in 1.7 s instead of an estimated 28 min.
+  - `--size` sets the field size.
+- `AUOpenGolfRange::SetCourseHole` refreshes the mowing direction, so each course hole is mown along its tee-to-cup
+  line.
+
+**Checks run:**
+- Savanna script suite: 133 tests pass, including the new exact-match tests for the culled bake.
+- The Development editor build passed, also with `-DisableAdaptiveUnity`.
+
+**Later the same day:** `UOpenGolf.Range.CourseHoleMowing` passes. See
+[Map building standard and Hunter Ranch fringe rings](#map-building-standard-and-hunter-ranch-fringe-rings--2026-12-01).
+
+## Smooth turf edges and the course turf recipe · 2026-12-01
+
+The owner's Training screenshots showed stair-stepped lines where the first cut meets the fairway and where the rough
+meets the green fringe. The cause was placement. The smallest grass tile was kept only when its centre lay on its own
+surface, so the rough stopped on a 12.5 cm staircase and the first cut on a 6.25 cm one. The blade fold can hide
+blades but cannot fill places where no tile was placed. The first cut's outer line, a distance band, already
+overlapped and looked smooth.
+
+**Fix (code, not yet applied to the map):**
+- New preset settings `EdgeOverlapM` and `EdgeOverlapSurfaces` (`OpenGolfTerrain.h`). A smallest tile centred on a
+  listed surface is kept when its footprint, grown by the overlap, reaches its own surface. The fold then draws the
+  line along the course field.
+- The rough kit's blades and the first cut use 0.05 m onto fairway, fringe and sand (`turf_roughs.TILED_EDGE`). The
+  green is left out because the fold does not lay rough blades flat on a green. Tufts, fairway and collar blades keep
+  the centre test; the fairway and collar stop up to 4.4 cm inside their outline.
+- Unreal rejects an overlap with a boundary clearance, an empty or self-including list, or scattered placement.
+- `ApplyTrainingTurf.py --presets` now writes every preset in full, so a removed setting returns to its default.
+
+**Checks run:**
+- Savanna, Blender and Course script suites pass. They include new tests for the overlap margin against the fold's
+  jitter, wobble and field step, for the folded-surface list against the shader, and for the recipe's numbers.
+- The Development editor build passed, also with `-DisableAdaptiveUnity`.
+- The content naming scan found zero problems.
+
+**Not run yet:**
+- `UOpenGolf.Course.Terrain.TiledGrassEdgeOverlap` (new) and `TiledGrass` passed later the same day, headless in the
+  Development editor, during the Hunter Ranch rebuild checks.
+- Applying the presets and placement to `L_SavannaRange`, which needs a DebugGame rebuild and restart.
+- Before and after captures, per-preset counts and shimmer.
+
+The estimated increase is about 8,400 rough tiles and 20,000 first-cut tiles, all under the 100,000 cap.
+
+**Recipe.** [Course turf](CourseTurf.md) records the Training look for any course: target images, a look table
+checked against the code by `test_course_turf_doc.py`, the edge rule, the steps for each course, calibration,
+validation and a glossary. [Hunter Ranch turf](CourseDesign/hunter_ranch_turf.md) is the design for the first
+downloadable course; no Hunter Ranch content changed.
+
+## Video review fixes · 2026-12-01
+
+A cloud review of `feature/video-enhancements` raised seven findings. Five were fixed:
+- The Linux DLSS runtime keeps NVIDIA's name, `libnvidia-ngx-dlss.so.310.9.16`, beside the editor plugin and
+  the packaged game. The Linux package workflow checks that name.
+- Linux DLSS frees its NGX features once the player switches to TSR or DLSS fails. Before, they stayed in video
+  memory until exit.
+- Linux DLSS caches its render fraction for each output size and mode, so the game thread no longer takes the NGX
+  lock every frame.
+- `r.DistanceFieldAO=0` in `DefaultEngine.ini` keeps distance field AO off while Lumen is off. Mesh distance fields
+  are generated for Lumen; without the line, scalability ran distance field AO for the movable sky light.
+- A settings change checks the data folders once instead of twice.
+
+Two were left unchanged. Lumen GI does run at Medium on UE 5.8.4: `BaseScalability.ini` sets
+`r.Lumen.DiffuseIndirect.Allow=1` at global illumination quality 1. The DLSS fallback copy stays, because an NGX
+failure is known only after the frame's render graph is built.
+
+**Checks run:** Linux Development editor builds, with the NVIDIA SDK (the DLSS backend compiled and linked) and
+without it.
+
+**First DLSS run** (DebugGame editor, RTX 3060, driver 595.99.02): NVIDIA's runtime loaded and the DLSS feature was
+created. The editor then stopped at the first evaluation on
+`InCommandBuffer == ImmediateContext.GetActiveCmdBuffer()->GetHandle()` (`VulkanRHI.cpp:1660`). With
+`r.RDG.ParallelExecute=1` the DLSS pass ran on a parallel context, and `RHIFinishExternalComputeWork` accepts only
+the immediate context's command buffer. The pass now takes the immediate command list, which RDG runs inline. Crash
+report: `Saved/Crashes/crashinfo-UOpenGolf-pid-108552-01A232A3CB3E71B08BA0D7DBD2FE187C`. The DebugGame editor
+rebuilt with this change has not run yet.
+
+**Linux HDR output.** Unreal 5.8.4's Vulkan renderer never reports HDR output on Linux, so Settings › Video kept HDR
+off, and its Linux HDR metadata falls back to sRGB. `LinuxHDR.cpp` reports HDR support when SDL's Wayland colour
+management shows HDR for the game window, or for any display before the window opens, and selects ST2084 output with
+the Rec.2020 gamut. Unreal's Vulkan swapchain then requests `VK_COLOR_SPACE_HDR10_ST2084_EXT`, and the back-buffer
+format change (FP16 for HDR) rebuilds it. `uopengolf.LinuxHDR` overrides the detection: -1 automatic (default), 0 off,
+1 on. Without HDR, the Linux menu says HDR needs a Wayland session with HDR turned on for the display. A manual test
+on KDE Plasma (Wayland) enabled the HDR row, but no game log yet shows an HDR10 swapchain. The Development editor
+build passed; `UOpenGolf.Menu.LinuxHDRSupport`, a DebugGame build and a rendered HDR check have not run yet.
+`OpenGolfLinuxDLSS.Build.cs` now reports when a build offers TSR only.
+
+**Not run yet:**
+- DLSS on RTX hardware, including the switch to TSR and the failure path.
+- Automation tests. The owner's DebugGame editor was open.
+- A rendered look and timing check of the default Lumen-off lighting with distance field AO off.
+
+## Linux DLSS build and system freeze · 2026-12-01
+
+The UE 5.8.4 Linux DebugGame editor built with NVIDIA DLSS SDK 310.9.16 after linking
+`libstdc++` and staging the NVIDIA runtime and licence beside the editor plugin.
+The staged files matched the SDK copies. Build log: `Saved/Logs/Build-editor-DLSS-DebugGame.log`.
+
+The running editor hot-reloaded game modules during the build. The machine later froze
+and required a hard reboot before a rendered DLSS test was recorded. The Unreal log contains no DLSS
+initialization or crash report, and the previous boot's journal contains no NVIDIA fault
+or out-of-memory report near the freeze. The cause is unknown.
+
+The local DebugGame build was restored to TSR. The rebuild passed, and the build
+definition and target receipt confirm that the NVIDIA backend was excluded.
+Build log: `Saved/Logs/Build-editor-TSR-DebugGame.log`. Rendered validation remains pending.
+
 ## Training turf approval and brighter Sunset · 2026-11-30
 
 The owner approved the Training turf in the editor. The saved map has a 15 mm fairway, a 1.5 m collar with

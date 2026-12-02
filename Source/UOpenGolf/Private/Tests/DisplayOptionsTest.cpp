@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
-#include "UI/Menu/DisplayOptions.h"
 #include "OpenGolfGameUserSettings.h"
+#if WITH_EDITOR
+#include "UI/Menu/DisplayOptions.h"
+#include "HAL/IConsoleManager.h"
+#include "RHI.h"
 
 namespace DisplayOptionsTestDetail
 {
@@ -118,4 +121,114 @@ bool FRenderResolutionTest::RunTest(const FString&)
     TestEqual(TEXT("Falls back to the screen resolution"),S->GetRenderResolution(),S->GetScreenResolution());
     return true;
 }
+#endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHDRPeakCalibrationTest, "UOpenGolf.Menu.HDRPeakCalibration",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FHDRPeakCalibrationTest::RunTest(const FString&)
+{
+    using Settings = UOpenGolfGameUserSettings;
+    TestEqual(TEXT("Auto is preserved"), Settings::ResolveHDRPeakNits(0, 1068), 0);
+    TestEqual(TEXT("A supported manual peak is preserved"), Settings::ResolveHDRPeakNits(1000, 1068), 1000);
+    TestEqual(TEXT("A saved peak above the display's capability falls back to Auto"), Settings::ResolveHDRPeakNits(2000, 1068), 0);
+    TestEqual(TEXT("A display capable of 2000 nits can use that peak"), Settings::ResolveHDRPeakNits(2000, 2000), 2000);
+    TestEqual(TEXT("Previously saved calibration survives unavailable metadata"), Settings::ResolveHDRPeakNits(1000, 0), 1000);
+    return true;
+}
+
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoFeaturesTest, "UOpenGolf.Menu.VideoFeatures",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVideoFeaturesTest::RunTest(const FString&)
+{
+    const FOpenGolfVideoFeatures Defaults;
+    TestTrue(TEXT("TSR is the default"), Defaults.Upscaling == EOpenGolfUpscaling::TSR);
+    TestFalse(TEXT("Enhanced TSR is opt-in"), Defaults.bEnhancedTSR);
+    TestFalse(TEXT("New lighting features are opt-in"), Defaults.bLumen || Defaults.bLumenReflections || Defaults.bHardwareTracing);
+
+    auto* Settings = GEngine ? Cast<UOpenGolfGameUserSettings>(GEngine->GetGameUserSettings()) : nullptr;
+    if (!TestNotNull(TEXT("Game user settings"), Settings)) return false;
+    if (GUsingNullRHI)
+    {
+        TestFalse(TEXT("Headless mode cannot use HDR"), Settings->CanUseHDR());
+        TestFalse(TEXT("Headless mode cannot use DLSS"), Settings->SupportsUpscaling(EOpenGolfUpscaling::DLSSQuality));
+        const bool bPreviousHDR = Settings->IsHDREnabled();
+        const bool bPreviousSeparateUI = Settings->IsHDRUILuminanceSeparate();
+        const int32 PreviousPeak = Settings->IsHDRCalibrationUsed() ? Settings->GetMaximumHDRDisplayNits() : 0;
+        const int32 PreviousScene = FMath::RoundToInt(Settings->GetHDRPaperWhiteNits());
+        const int32 PreviousUI = FMath::RoundToInt(Settings->GetHDRUILuminanceNits());
+        Settings->ApplyHDR(true, 600, 250, 150, true);
+        Settings->ApplyNonResolutionSettings();
+        TestTrue(TEXT("Unavailable HDR output preserves the saved request"), Settings->IsHDREnabled());
+        TestTrue(TEXT("Unavailable HDR output preserves manual calibration"), Settings->IsHDRCalibrationUsed());
+        TestEqual(TEXT("Unavailable HDR output preserves the saved peak"), Settings->GetMaximumHDRDisplayNits(), 600);
+        TestFalse(TEXT("Headless viewport stays in SDR"), Settings->IsHDROutputActive());
+        Settings->ApplyHDR(bPreviousHDR, PreviousPeak, PreviousScene, PreviousUI, bPreviousSeparateUI);
+        return true;
+    }
+
+    const auto PreviousFeatures = Settings->GetVideoFeatures();
+    const int32 PreviousGI = Settings->GetGlobalIlluminationQuality();
+    const int32 PreviousReflections = Settings->GetReflectionQuality();
+    auto CVar = [](const TCHAR* Name)
+    {
+        const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
+        return Variable ? Variable->GetInt() : -1;
+    };
+
+    auto Features = Defaults;
+    Features.bEnhancedTSR = true;
+    Features.bLumen = true;
+    Features.bLumenReflections = true;
+    Settings->SetVideoFeatures(Features);
+    Settings->SetGlobalIlluminationQuality(0);
+    Settings->SetReflectionQuality(2);
+    Settings->ApplyNonResolutionSettings();
+    TestEqual(TEXT("Enhanced TSR history is applied"), CVar(TEXT("r.TSR.History.ScreenPercentage")), 200);
+    TestEqual(TEXT("Low quality suppresses Lumen GI"), CVar(TEXT("r.DynamicGlobalIlluminationMethod")), 0);
+    TestFalse(TEXT("Effective Lumen status is off at Low"), Settings->IsLumenActive());
+    TestEqual(TEXT("Reflections wait for Lumen GI"), CVar(TEXT("r.ReflectionMethod")), 0);
+
+    if (Settings->SupportsLumen())
+    {
+        Settings->SetGlobalIlluminationQuality(1);
+        Settings->ApplyNonResolutionSettings();
+        TestEqual(TEXT("Medium enables Lumen GI"), CVar(TEXT("r.DynamicGlobalIlluminationMethod")), 1);
+        TestEqual(TEXT("High enables Lumen reflections"), CVar(TEXT("r.ReflectionMethod")), 1);
+        TestTrue(TEXT("Effective Lumen status is on at Medium"), Settings->IsLumenActive());
+        TestTrue(TEXT("Effective reflection status is on at High"), Settings->AreLumenReflectionsActive());
+        if (Settings->SupportsHardwareTracing())
+        {
+            Features.bHardwareTracing = true;
+            Settings->SetVideoFeatures(Features);
+            Settings->ApplyNonResolutionSettings();
+            TestTrue(TEXT("Hardware ray tracing applies when supported"), Settings->IsHardwareTracingActive());
+            Settings->SetGlobalIlluminationQuality(0);
+            Settings->ApplyNonResolutionSettings();
+            TestFalse(TEXT("Disabling Lumen suppresses hardware ray tracing"), Settings->IsHardwareTracingActive());
+        }
+    }
+
+    Settings->SetVideoFeatures(Defaults);
+    Settings->ApplyNonResolutionSettings();
+    TestEqual(TEXT("Standard TSR history is restored"), CVar(TEXT("r.TSR.History.ScreenPercentage")), 100);
+    TestEqual(TEXT("Lumen GI can be disabled"), CVar(TEXT("r.DynamicGlobalIlluminationMethod")), 0);
+    TestEqual(TEXT("Lumen reflections can be disabled"), CVar(TEXT("r.ReflectionMethod")), 0);
+    for (const auto Mode : {EOpenGolfUpscaling::DLSSQuality, EOpenGolfUpscaling::DLAA})
+    {
+        Features = Defaults;
+        Features.Upscaling = Mode;
+        Settings->SetVideoFeatures(Features);
+        Settings->ApplyUpscaling();
+        const auto Expected = Settings->SupportsUpscaling(Mode) ? Mode : EOpenGolfUpscaling::TSR;
+        TestTrue(TEXT("Upscaling applies when supported and falls back to TSR otherwise"), Settings->GetActiveUpscaling() == Expected);
+    }
+
+    Settings->SetVideoFeatures(PreviousFeatures);
+    Settings->SetGlobalIlluminationQuality(PreviousGI);
+    Settings->SetReflectionQuality(PreviousReflections);
+    Settings->ApplyNonResolutionSettings();
+    return true;
+}
+#endif
 #endif

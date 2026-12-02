@@ -1,0 +1,14 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "FriendlyName": "Open Golf Linux DLSS",
+    "SupportedTargetPlatforms": ["Linux"],
+    "Modules": [
+        {
+            "Name": "OpenGolfLinuxDLSS",
+            "Type": "Runtime",
+            "LoadingPhase": "PostConfigInit",
+            "PlatformAllowList": ["Linux"]
+        }
+    ]
+}

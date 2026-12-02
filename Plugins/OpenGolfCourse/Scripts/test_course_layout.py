@@ -8,7 +8,8 @@ except ImportError:  # The layout tools need GDAL's Python bindings; Unreal's Py
     ogr = None
 
 if ogr:
-    from course_layout import (PLAY_AREA_CLEARANCE_M, PLAY_AREA_MARGIN_M, choose_cup, clean_regions, make_layout,
+    from course_layout import (FAIRWAY_FRINGE_GAP_M, FRINGE_CLEARANCE_M, FRINGE_MIN_WIDTH_M, FRINGE_WIDTH_M,
+                                     PLAY_AREA_CLEARANCE_M, PLAY_AREA_MARGIN_M, choose_cup, clean_regions, make_layout,
                                      join_route, level_tees, place_tees, rings_from_ways, route_length_m, tee_pads)
 
 
@@ -69,12 +70,58 @@ class CleanRegionTests(unittest.TestCase):
             for b in cleaned[i + 1:]:
                 self.assertFalse(polygon(a["outline_m"]).Boundary().Intersects(polygon(b["outline_m"]).Boundary()), (a["id"], b["id"]))
 
-    def test_a_fairway_grows_a_collar_around_a_green_that_crosses_it(self):
+    def by_surface(self, cleaned):
+        return {r["surface"]: r for r in cleaned}
+
+    def test_every_green_gets_a_fringe_ring_of_the_standard_width(self):
+        cleaned = clean_regions(self.regions(("green", box(0, 0, 30, 20))), smooth_m=None)
+        self.assertEqual([(r["surface"], r["id"]) for r in cleaned], [("fringe", "fringe/way/0"), ("green", "way/0")])
+        fringe, green = cleaned
+        self.assertTrue(polygon(fringe["outline_m"]).Contains(polygon(green["outline_m"])))
+        self.assertAlmostEqual(boundary_gap(fringe, green), FRINGE_WIDTH_M, delta=.02)
+        self.assertGreater(polygon(fringe["outline_m"]).Distance(polygon([[0, 23], [30, 23], [30, 24]])), 0)
+        self.assert_separate(cleaned)
+
+    def test_a_fairway_stops_short_of_the_fringe_as_on_training(self):
         cleaned = clean_regions(self.regions(("fairway", box(0, -15, 100, 15)), ("green", box(90, -10, 115, 10))), smooth_m=None)
-        fairway, green = cleaned
-        self.assertEqual((fairway["surface"], green["surface"]), ("fairway", "green"))
-        self.assertTrue(polygon(fairway["outline_m"]).Contains(polygon(green["outline_m"])))
-        self.assertGreater(boundary_gap(fairway, green), 0.4)
+        self.assertEqual([r["surface"] for r in cleaned], ["fairway", "fringe", "green"])
+        fairway, fringe = self.by_surface(cleaned)["fairway"], self.by_surface(cleaned)["fringe"]
+        self.assertFalse(polygon(fairway["outline_m"]).Intersects(polygon(fringe["outline_m"])))
+        self.assertAlmostEqual(polygon(fairway["outline_m"]).Distance(polygon(fringe["outline_m"])), FAIRWAY_FRINGE_GAP_M, delta=.02)
+        # The approach keeps its length; nothing of the fairway is left behind the green.
+        self.assertTrue(polygon(fairway["outline_m"]).Contains(polygon(box(0, -14, 86, 14))))
+        self.assertLess(max(x for x, _ in fairway["outline_m"]), 100.01)
+        self.assert_separate(cleaned)
+
+    def test_a_green_inside_a_wider_fairway_keeps_its_ring_nested(self):
+        cleaned = clean_regions(self.regions(("fairway", box(0, -40, 200, 40)), ("green", box(90, -10, 115, 10))), smooth_m=None)
+        fairway, fringe = self.by_surface(cleaned)["fairway"], self.by_surface(cleaned)["fringe"]
+        # The terrain fills a hole with what nests inside it, so this fairway meets the fringe directly.
+        self.assertTrue(polygon(fairway["outline_m"]).Contains(polygon(fringe["outline_m"])))
+        self.assert_separate(cleaned)
+
+    def test_the_ring_narrows_beside_a_mapped_bunker_instead_of_moving_it(self):
+        cleaned = clean_regions(self.regions(("green", box(0, 0, 30, 30)), ("bunker", box(31.5, 10, 40, 20)),
+                                             ("bunker", box(-6, 10, -3, 20))), smooth_m=None)
+        self.assertEqual([r["surface"] for r in cleaned], ["fringe", "green", "bunker", "bunker"])
+        fringe, green = cleaned[0], cleaned[1]
+        bunkers = [polygon(r["outline_m"]) for r in cleaned[2:]]
+        self.assertEqual(sorted(round(b.GetArea()) for b in bunkers), [30, 85])
+        ring = polygon(fringe["outline_m"])
+        self.assertGreaterEqual(boundary_gap(fringe, green), FRINGE_MIN_WIDTH_M - .02)
+        # 1.5 m from the green there is room only for the narrowest ring; 3 m away the bunker keeps its full clearance.
+        self.assertAlmostEqual(ring.Distance(bunkers[0]) if bunkers[0].GetArea() > 50 else ring.Distance(bunkers[1]),
+                               1.5 - FRINGE_MIN_WIDTH_M, delta=.05)
+        self.assertGreaterEqual(min(ring.Distance(b) for b in bunkers), 1.5 - FRINGE_MIN_WIDTH_M - .05)
+        far = bunkers[1] if bunkers[1].GetArea() < 50 else bunkers[0]
+        self.assertGreaterEqual(ring.Distance(far), FRINGE_CLEARANCE_M - .05)
+        # Away from the bunkers the ring keeps its full width.
+        self.assertTrue(ring.Contains(polygon([[15, -1.9], [15.1, -1.9], [15.1, -1.8]])))
+        self.assert_separate(cleaned)
+
+    def test_greens_close_together_share_one_fringe(self):
+        cleaned = clean_regions(self.regions(("green", box(0, 0, 20, 20)), ("green", box(23, 0, 43, 20))), smooth_m=None)
+        self.assertEqual([r["surface"] for r in cleaned], ["fringe", "green", "green"])
         self.assert_separate(cleaned)
 
     def test_a_bunker_on_the_fairway_edge_cuts_the_fairway(self):
@@ -86,7 +133,7 @@ class CleanRegionTests(unittest.TestCase):
 
     def test_a_bunker_that_overlaps_a_green_gives_way(self):
         cleaned = clean_regions(self.regions(("green", box(0, 0, 30, 30)), ("bunker", box(25, 10, 40, 20))), smooth_m=None)
-        green, bunker = cleaned
+        _, green, bunker = cleaned
         self.assertEqual(green["outline_m"], box(0, 0, 30, 30))
         self.assertGreater(boundary_gap(green, bunker), 1.0)
 
@@ -103,18 +150,18 @@ class CleanRegionTests(unittest.TestCase):
 
     def test_slivers_are_dropped(self):
         cleaned = clean_regions(self.regions(("green", box(0, 0, 30, 30)), ("bunker", box(29, 0, 31.2, 1))), smooth_m=None)
-        self.assertEqual([r["surface"] for r in cleaned], ["green"])
+        self.assertEqual([r["surface"] for r in cleaned], ["fringe", "green"])
 
     def test_regions_come_out_in_drawing_order_with_stable_ids(self):
         cleaned = clean_regions(self.regions(("bunker", box(200, 0, 210, 10)), ("green", box(100, 0, 130, 30)),
                                              ("tee", box(0, 0, 5, 10)), ("fairway", box(20, 0, 80, 30))), smooth_m=None)
-        self.assertEqual([r["surface"] for r in cleaned], ["fairway", "tee", "green", "bunker"])
-        self.assertEqual([r["id"] for r in cleaned], ["way/3", "way/2", "way/1", "way/0"])
+        self.assertEqual([r["surface"] for r in cleaned], ["fairway", "tee", "fringe", "green", "bunker"])
+        self.assertEqual([r["id"] for r in cleaned], ["way/3", "way/2", "fringe/way/1", "way/1", "way/0"])
 
     def test_smoothing_keeps_every_outline_separate(self):
         cleaned = clean_regions(self.regions(("fairway", box(0, -15, 100, 15)), ("green", box(90, -10, 115, 10)),
                                              ("bunker", box(60, 12, 70, 22))), smooth_m=1.0)
-        self.assertEqual(len(cleaned), 3)
+        self.assertEqual(len(cleaned), 4)
         self.assert_separate(cleaned)
 
 

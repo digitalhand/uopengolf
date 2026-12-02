@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Exercise the public catalog, offline play, failed updates and removal using the packaged game."""
+"""Exercise the public catalog, offline play, failed updates and removal using the packaged game.
+
+The catalog is either a local folder package_course.py wrote, served here over HTTP, or the live https:// host. With
+the live host the game keeps the BaseUrl packaged in its own config for absent and install, so the check covers what
+players get through CloudFront; the failed-update steps need a local folder and are skipped.
+"""
 import argparse
 from contextlib import contextmanager
 from functools import partial
@@ -15,6 +20,7 @@ from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from project_version import DEFAULT_INI, read_project_version  # noqa: E402  (run as a script or imported as Assets.Scripts.check_course_install)
+from course_catalog import current_platform, fetch, fetch_catalog  # noqa: E402
 
 COURSE_ID = "HunterRanch"
 # Updates that pass their checksums and still do not open: the game must keep the installed version.
@@ -23,14 +29,22 @@ MISSING_DEFINITION = f"/{COURSE_ID}/Missing/DA_Missing.DA_Missing"
 OFFLINE_BASE = "http://127.0.0.1:9"
 
 
-def run(game, profile, base_url, action, report, version=None):
-    report.mkdir(parents=True, exist_ok=True)
+def game_args(game, profile, base_url, action, report, version=None):
+    """The packaged game's command line for one test action. base_url None keeps the packaged BaseUrl."""
     args = [str(game), "-nullrhi", "-nosound", "-unattended", "-nopause", "-nosplash", "-stdout",
-            f"-UserDir={profile}", "-SaveToUserDir", f"-ini:Game:[CourseDownloads]:BaseUrl={base_url}",
-            f"-CourseTestAction={action}", "-ExecCmds=Automation RunTests UOpenGolf.Course.PackagedDownload",
-            "-TestExit=Automation Test Queue Empty", f"-ReportExportPath={report}", f"-abslog={report/'game.log'}"]
+            f"-UserDir={profile}", "-SaveToUserDir"]
+    if base_url is not None:
+        args.append(f"-ini:Game:[CourseDownloads]:BaseUrl={base_url}")
+    args += [f"-CourseTestAction={action}", "-ExecCmds=Automation RunTests UOpenGolf.Course.PackagedDownload",
+             "-TestExit=Automation Test Queue Empty", f"-ReportExportPath={report}", f"-abslog={report/'game.log'}"]
     if version:
         args.append(f"-CourseTestVersion={version}")
+    return args
+
+
+def run(game, profile, base_url, action, report, version=None):
+    report.mkdir(parents=True, exist_ok=True)
+    args = game_args(game, profile, base_url, action, report, version)
     with (report / "stdout.log").open("wb") as log:
         result = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, timeout=150)
     path = report / "index.json"
@@ -128,18 +142,47 @@ def check_kept(profile, kept, rejected):
     print(f"{rejected} rejected, {kept} kept", flush=True)
 
 
+def live_version(base_url, game_version, platform, fetch=fetch):
+    """The version the live catalog offers this platform's build of game_version."""
+    entries = [entry for entry in fetch_catalog(base_url, fetch)["courses"] if entry.get("id") == COURSE_ID and
+               entry.get("game_version") == game_version and entry.get("platform") == platform]
+    if not entries:
+        raise RuntimeError(f"{base_url}/catalog.json does not list {COURSE_ID} for {platform} game version {game_version}.")
+    versions = {entry["version"] for entry in entries}
+    if len(versions) != 1:
+        raise RuntimeError(f"{COURSE_ID} is listed for {platform} in more than one version ({sorted(versions)}).")
+    return versions.pop()
+
+
+def check_live(game, base_url, reports, game_version, platform, run=run, fetch=fetch):
+    """Absent and install through the packaged BaseUrl, then offline play, remove and absent. Returns the version."""
+    installed = live_version(base_url, game_version, platform, fetch)
+    with TemporaryDirectory() as temp:
+        profile = Path(temp)
+        for action in ("absent", "install"):
+            run(game, profile, None, action, reports / f"live-{action}")
+        run(game, profile, OFFLINE_BASE, "play", reports / "live-offline-play", installed)
+        for action in ("remove", "absent"):
+            run(game, profile, OFFLINE_BASE, action, reports / f"live-offline-{action}")
+    return installed
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("game", type=Path)
-    parser.add_argument("catalog_folder", type=Path)
+    parser.add_argument("catalog", help="a folder package_course.py wrote, or the live https:// course host")
     parser.add_argument("reports", type=Path)
     parser.add_argument("--game-version", help="the packaged game's ProjectVersion (default: Config/DefaultGame.ini's)")
     args = parser.parse_args()
     game_version = args.game_version or read_project_version(DEFAULT_INI.read_text(encoding="utf-8"))
     game = args.game.resolve()
-    catalog_folder = args.catalog_folder.resolve()
     reports = args.reports.resolve()
     reports.mkdir(parents=True, exist_ok=True)
+    if args.catalog.startswith("https://"):
+        installed = check_live(game, args.catalog.rstrip("/"), reports, game_version, current_platform())
+        print(f"Live {COURSE_ID} {installed} installed, played offline and removed", flush=True)
+        return
+    catalog_folder = Path(args.catalog).resolve()
     installed = installed_version(catalog_folder, game_version)
     with TemporaryDirectory() as temp:
         profile = Path(temp)

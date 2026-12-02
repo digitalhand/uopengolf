@@ -42,9 +42,16 @@ namespace
     const TCHAR* ExitTrainingDialog = TEXT("Exit training?");
 }
 const TCHAR* const SMainMenu::UpdateDialog = TEXT("Update");
+bool SMainMenu::FVideo::HasSameHDR(const FVideo& Other) const
+{
+    return bHDR == Other.bHDR && bSeparateHDRUI == Other.bSeparateHDRUI &&
+        HDRPeakNits == Other.HDRPeakNits && HDRSceneNits == Other.HDRSceneNits && HDRUINits == Other.HDRUINits;
+}
+
 bool SMainMenu::FVideo::operator==(const FVideo& Other) const
 {
     if (Resolution != Other.Resolution || Mode != Other.Mode || VSync != Other.VSync || FPS != Other.FPS || Scale != Other.Scale) return false;
+    if (Features != Other.Features || !HasSameHDR(Other)) return false;
     for (int32 I=0; I<10; ++I) if (Quality[I] != Other.Quality[I]) return false;
     return true;
 }
@@ -71,7 +78,7 @@ SMainMenu::FVideo SMainMenu::ReadVideo()
     {
         const DisplayOptions::FFacts F=Facts();
         V.Mode=DisplayOptions::ShownMode(int32(S->GetFullscreenMode()),BorderlessIsFullscreen);
-        const auto* R=RenderSettings();
+        auto* R=RenderSettings();
         const FIntPoint Stored=R?R->GetRenderResolution():S->GetScreenResolution();
         V.Resolution=DisplayOptions::Choose(DisplayOptions::Resolutions(V.Mode,F,Stored),Stored);
         V.VSync=S->IsVSyncEnabled(); V.FPS=FMath::RoundToInt(S->GetFrameRateLimit());
@@ -79,6 +86,16 @@ SMainMenu::FVideo SMainMenu::ReadVideo()
         float Normalized, Current, Min, Max; S->GetResolutionScaleInformationEx(Normalized, Current, Min, Max); V.Scale=Current>0?FMath::RoundToInt(Current):100;
         const int32 Q[] = {S->GetViewDistanceQuality(),S->GetAntiAliasingQuality(),S->GetShadowQuality(),S->GetGlobalIlluminationQuality(),S->GetReflectionQuality(),S->GetPostProcessingQuality(),S->GetTextureQuality(),S->GetVisualEffectQuality(),S->GetFoliageQuality(),S->GetShadingQuality()};
         for(int32 I=0;I<10;++I)V.Quality[I]=Q[I];
+        if (R)
+        {
+            V.Features = R->GetVideoFeatures();
+            V.ActiveUpscaling = R->GetActiveUpscaling();
+            V.bHDR = R->IsHDREnabled();
+            V.bSeparateHDRUI = R->IsHDRUILuminanceSeparate();
+            V.HDRPeakNits = R->IsHDRCalibrationUsed() ? R->GetMaximumHDRDisplayNits() : 0;
+            V.HDRSceneNits = FMath::RoundToInt(R->GetHDRPaperWhiteNits());
+            V.HDRUINits = FMath::RoundToInt(R->GetHDRUILuminanceNits());
+        }
     }
     return V;
 }
@@ -290,6 +307,14 @@ void SMainMenu::Tick(const FGeometry& G,double T,float D)
     }
     if(bConfirmDisplay && FPlatformTime::Seconds()>=ConfirmDeadline){RevertDisplay();Rebuild();}
     else if(bRebuildPending){bRebuildPending=false;Rebuild();}
+    if (InSettings() && !bConfirmDisplay)
+    {
+        if (const auto* R = RenderSettings(); R && Video.ActiveUpscaling != R->GetActiveUpscaling())
+        {
+            SavedVideo.ActiveUpscaling = Video.ActiveUpscaling = R->GetActiveUpscaling();
+            RefreshSettings();
+        }
+    }
     if(bFocusPending){bFocusPending=false;FocusPage();}
     if(TransitionStart>=0)
     {
@@ -381,7 +406,23 @@ void SMainMenu::BuildDialog(TSharedRef<SVerticalBox> Body)
     {
         Body->AddSlot().AutoHeight().Padding(0,0,0,16)[SNew(STextBlock).Font(HudStyle::Font("Regular",MenuStyle::BodySize)).ColorAndOpacity(Style.TextColor)
             .Text_Lambda([this]{return FText::FromString(FString::Printf(TEXT("Reverting in %d seconds"),FMath::Max(0,FMath::CeilToInt(ConfirmDeadline-FPlatformTime::Seconds()))));})];
-        AddMenuButton(Body,TEXT("Keep"),[this]{bConfirmDisplay=false;EngineSettings()->ConfirmVideoMode();Commit();},true);
+        AddMenuButton(Body, TEXT("Keep"), [this]
+        {
+            if (Video.bHDR != SavedVideo.bHDR)
+            {
+                const auto* R = RenderSettings();
+                if (!R || R->IsHDROutputActive() != Video.bHDR)
+                {
+                    RevertDisplay();
+                    SaveError = TEXT("The display could not switch to the requested HDR mode.");
+                    RefreshSettings();
+                    return;
+                }
+            }
+            bConfirmDisplay = false;
+            EngineSettings()->ConfirmVideoMode();
+            Commit();
+        }, true);
         AddMenuButton(Body,TEXT("Revert"),[this]{RevertDisplay();Rebuild();});
     }
     else if(Dialog==ResetDialog)
@@ -458,12 +499,34 @@ void SMainMenu::SaveNow()
     // Only a different window needs the Keep/Revert countdown; a render size inside the same window applies at once.
     const DisplayOptions::FFacts F=Facts();
     const DisplayOptions::FRequest Next=DisplayOptions::Plan(Video.Mode,Video.Resolution,F), Prev=DisplayOptions::Plan(SavedVideo.Mode,SavedVideo.Resolution,F);
-    if(Next.EngineMode!=Prev.EngineMode || Next.ScreenResolution!=Prev.ScreenResolution)
+    const bool bWindowChanged = Next.EngineMode != Prev.EngineMode || Next.ScreenResolution != Prev.ScreenResolution;
+    const bool bHDRChanged = Video.bHDR != SavedVideo.bHDR;
+    auto* R = RenderSettings();
+    if (bHDRChanged && (!R || (Video.bHDR && !bWindowChanged && !R->CanUseHDR())))
     {
-        S->SetScreenResolution(Next.ScreenResolution);S->SetFullscreenMode(EWindowMode::Type(Next.EngineMode));S->ApplyResolutionSettings(false);
-        bConfirmDisplay=true;ConfirmDeadline=FPlatformTime::Seconds()+15;Rebuild();
+        Video = SavedVideo;
+        SaveError = UOpenGolfGameUserSettings::GetHDRUnavailableReason();
+        RefreshSettings();
+        return;
     }
-    else Commit();
+    if (!bWindowChanged && !bHDRChanged)
+    {
+        // Commit checks the data folders.
+        Commit();
+        return;
+    }
+    // Check the data folders before the countdown starts, so a display change never waits on a save that cannot happen.
+    SaveError = GolfSettings::ValidateDataDirectories(Prefs);
+    if (!SaveError.IsEmpty()) { Prefs = GolfSettings::Get(); Video = SavedVideo; return; }
+    if (bWindowChanged)
+    {
+        S->SetScreenResolution(Next.ScreenResolution);
+        S->SetFullscreenMode(EWindowMode::Type(Next.EngineMode));
+        S->ApplyResolutionSettings(false);
+    }
+    if (bHDRChanged)
+        R->ApplyHDR(Video.bHDR, Video.HDRPeakNits, Video.HDRSceneNits, Video.HDRUINits, Video.bSeparateHDRUI);
+    bConfirmDisplay=true;ConfirmDeadline=FPlatformTime::Seconds()+15;Rebuild();
 }
 void SMainMenu::ResetAll()
 {
@@ -472,6 +535,12 @@ void SMainMenu::ResetAll()
     Defaults.Provider=Prefs.Provider;Defaults.OpenConnectPort=Prefs.OpenConnectPort;Defaults.OpenConnectLan=Prefs.OpenConnectLan;
     Prefs=Defaults;
     Video.VSync=0;Video.FPS=60;Video.Scale=100;for(int32& Q:Video.Quality)Q=2;
+    Video.Features = {};
+    Video.bHDR = false;
+    Video.bSeparateHDRUI = false;
+    Video.HDRPeakNits = 0;
+    Video.HDRSceneNits = 203;
+    Video.HDRUINits = 203;
     if(auto* S=EngineSettings())
     {Video.Mode=DisplayOptions::ShownMode(DisplayOptions::Borderless,BorderlessIsFullscreen);Video.Resolution=S->GetDesktopResolution();}
     SaveNow();
@@ -486,7 +555,18 @@ void SMainMenu::RevertDisplay()
         S->SetScreenResolution(Prev.ScreenResolution);S->SetFullscreenMode(EWindowMode::Type(Prev.EngineMode));S->ApplyResolutionSettings(false);S->ConfirmVideoMode();
     }
     Video.Resolution=SavedVideo.Resolution;Video.Mode=SavedVideo.Mode;
-    // Only the window goes back; anything changed with it, such as the rest of a Reset All, still saves.
+    if (Video.bHDR != SavedVideo.bHDR)
+    {
+        if (auto* R = RenderSettings())
+            R->ApplyHDR(SavedVideo.bHDR, SavedVideo.HDRPeakNits, SavedVideo.HDRSceneNits, SavedVideo.HDRUINits,
+                SavedVideo.bSeparateHDRUI);
+        Video.bHDR = SavedVideo.bHDR;
+        Video.bSeparateHDRUI = SavedVideo.bSeparateHDRUI;
+        Video.HDRPeakNits = SavedVideo.HDRPeakNits;
+        Video.HDRSceneNits = SavedVideo.HDRSceneNits;
+        Video.HDRUINits = SavedVideo.HDRUINits;
+    }
+    // Other changes, such as the rest of a Reset All, still save.
     Commit();
 }
 void SMainMenu::Commit()
@@ -502,6 +582,12 @@ void SMainMenu::Commit()
         auto* R=RenderSettings();
         if(R && DisplayOptions::DesktopSized(Video.Mode,Facts())) R->SetRenderResolution(Video.Resolution);
         else { if(R) R->ClearRenderResolution(); S->SetResolutionScaleValueEx(Video.Scale); }
+        if (R)
+        {
+            if (!Video.HasSameHDR(Applied))
+                R->ApplyHDR(Video.bHDR, Video.HDRPeakNits, Video.HDRSceneNits, Video.HDRUINits, Video.bSeparateHDRUI);
+            R->SetVideoFeatures(Video.Features);
+        }
         S->SetVSyncEnabled(Video.VSync!=0);S->SetFrameRateLimit(Video.FPS);
         S->SetViewDistanceQuality(Video.Quality[0]);S->SetAntiAliasingQuality(Video.Quality[1]);S->SetShadowQuality(Video.Quality[2]);S->SetGlobalIlluminationQuality(Video.Quality[3]);S->SetReflectionQuality(Video.Quality[4]);S->SetPostProcessingQuality(Video.Quality[5]);S->SetTextureQuality(Video.Quality[6]);S->SetVisualEffectQuality(Video.Quality[7]);S->SetFoliageQuality(Video.Quality[8]);S->SetShadingQuality(Video.Quality[9]);
         S->ApplyNonResolutionSettings();S->SaveSettings();
@@ -521,7 +607,10 @@ void SMainMenu::Commit()
         if(Controller.IsValid())if(auto* Hud=Cast<AUOpenGolfHUD>(Controller->GetHUD()))Hud->RefreshTheme();
     }
     // A new window mode or size changes which video rows show.
-    if(bRestyle || Applied.Mode!=SavedVideo.Mode || Applied.Resolution!=SavedVideo.Resolution)RefreshSettings();
+    if (bRestyle || Applied.Mode != SavedVideo.Mode || Applied.Resolution != SavedVideo.Resolution ||
+        Applied.Features != SavedVideo.Features || Applied.ActiveUpscaling != SavedVideo.ActiveUpscaling ||
+        Applied.bHDR != SavedVideo.bHDR || Applied.Quality[3] != SavedVideo.Quality[3] ||
+        Applied.Quality[4] != SavedVideo.Quality[4]) RefreshSettings();
 }
 void SMainMenu::CommitNow(TFunction<void(GolfSettings::FPreferences&)> Change,const TCHAR* Error)
 {

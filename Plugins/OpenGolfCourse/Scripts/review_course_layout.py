@@ -22,7 +22,8 @@ TEE_MAX_SLOPE = 0.05
 ROUTE_TOLERANCE = 0.05
 MARGIN_M = 45
 MAX_IMAGE_PX = 1100
-COLOURS = {"fairway": (120, 230, 120), "tee": (80, 220, 255), "green": (200, 255, 60), "bunker": (255, 225, 150),
+COLOURS = {"fairway": (120, 230, 120), "tee": (80, 220, 255), "fringe": (160, 245, 90), "green": (200, 255, 60),
+           "bunker": (255, 225, 150),
            "water": (60, 140, 255), "boundary": (255, 255, 255), "route": (255, 230, 0), "cup": (255, 40, 40)}
 
 

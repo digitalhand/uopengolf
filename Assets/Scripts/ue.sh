@@ -3,7 +3,7 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash Assets/Scripts/ue.sh {build|editor|run|smoke|test|package|projectfiles|compilecommands} [--engine-root PATH] [--target editor|game] [--timeout SECONDS] [--filter TEST.PREFIX]"
+    echo "Usage: bash Assets/Scripts/ue.sh {build|editor|run|smoke|test|package|projectfiles|compilecommands} [--engine-root PATH] [--target editor|game] [--timeout SECONDS] [--filter TEST.PREFIX] [--release-version NAME]"
 }
 
 action="${1:-build}"
@@ -12,15 +12,18 @@ engine_root="${UE_ROOT:-}"
 target=editor
 timeout_seconds=600
 filter=UOpenGolf
+# package only: also record the cook as a release version, which course packs are cooked against.
+release_version=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --engine-root|--target|--timeout|--filter)
+        --engine-root|--target|--timeout|--filter|--release-version)
             [[ $# -ge 2 ]] || { usage; exit 2; }
             case "$1" in
                 --engine-root) engine_root="$2" ;;
                 --target) target="$2" ;;
                 --timeout) timeout_seconds="$2" ;;
                 --filter) filter="$2" ;;
+                --release-version) release_version="$2" ;;
             esac
             shift 2 ;;
         *) usage; exit 2 ;;
@@ -30,6 +33,10 @@ case "$action" in build|editor|run|smoke|test|package|projectfiles|compilecomman
 case "$target" in editor|game) ;; *) usage; exit 2 ;; esac
 [[ "$timeout_seconds" =~ ^[1-9][0-9]*$ ]] && (( timeout_seconds <= 3600 )) || { echo 'Timeout must be 1..3600 seconds.' >&2; exit 2; }
 [[ "$filter" =~ ^[A-Za-z0-9_.]+$ ]] || { echo 'Filter must be an automation test name prefix.' >&2; exit 2; }
+if [[ -n "$release_version" ]]; then
+    [[ "$action" == package ]] || { echo '--release-version only applies to package.' >&2; exit 2; }
+    [[ "$release_version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo 'Release version must start with a letter or digit and use letters, digits, ., _ or -.' >&2; exit 2; }
+fi
 [[ -n "$engine_root" ]] || { echo 'Set UE_ROOT or supply --engine-root pointing to Unreal Engine 5.8.' >&2; exit 2; }
 
 script_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -67,10 +74,18 @@ case "$action" in
         packaged="$project_root/Packaged/Linux"
         # Never start-check a package left over from an earlier run.
         rm -rf -- "$packaged"
+        release_args=()
+        if [[ -n "$release_version" ]]; then
+            # The release version package_course.py --base-release cooks the course against (Saved is not packaged).
+            releases="$project_root/Saved/CoursePackaging/Releases"
+            rm -rf -- "${releases:?}/$release_version"
+            release_args=("-createreleaseversion=$release_version" "-createreleaseversionroot=$releases")
+            echo "Recording release version $release_version in $releases"
+        fi
         echo "Packaging Linux Development; log: $project_root/Saved/Logs/Package.log"
         bash "$engine_root/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun "-project=$project" -platform=Linux \
             -clientconfig=Development -build -cook -stage -pak -archive "-archivedirectory=$project_root/Packaged" \
-            -nop4 -utf8output -unattended >"$project_root/Saved/Logs/Package.log" 2>&1 \
+            -nop4 -utf8output -unattended ${release_args[@]+"${release_args[@]}"} >"$project_root/Saved/Logs/Package.log" 2>&1 \
             || { echo "Packaging failed. See $project_root/Saved/Logs/Package.log" >&2; exit 1; }
         [[ -x "$packaged/UOpenGolf.sh" ]] || { echo "Packaged game not found: $packaged/UOpenGolf.sh" >&2; exit 1; }
         mkdir -p "$project_root/Saved/Automation"

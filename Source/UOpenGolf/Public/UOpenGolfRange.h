@@ -65,7 +65,8 @@ public:
     /** Where the ball is teed up. */
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Range")
     FVector GetTeeLocation() const;
-    /** Moves the tee and cup to a course hole; Routing lists the aim points between them for the hole map. */
+    /** Moves the tee and cup to a course hole and turns the fairway's mowing passes to its tee-to-cup line; Routing
+     *  lists the aim points between them for the hole map. */
     void SetCourseHole(FVector TeeLocation, FVector CupLocation, const TArray<FVector>& Routing);
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "UOpenGolf|Terrain")

@@ -18,14 +18,21 @@ each action on the same ref; a dual-boot machine can do this at different times.
 | Linux package | Self-hosted, labels `self-hosted, Linux, X64, ue-5.8` | Stamps the version, runs `Assets/Scripts/ue.sh package` (build, cook, stage, 60 s start check), builds the `.deb` and `.rpm` with `Assets/Installer/build_deb.py` and `build_rpm.py` and archives the result |
 | Windows package | Self-hosted, labels `self-hosted, Windows, X64, ue-5.8` | The same with `Assets/Scripts/ue.ps1 Package`, plus the installer from `Assets/Installer/build_installer.ps1` |
 | Stage release (Linux, Windows) | GitHub-hosted Ubuntu | Tags only, one per platform, as soon as that platform's package succeeds: creates the tag's unpublished release if needed and uploads that platform's archives with `Assets/Scripts/stage_release.sh` |
+| Publish course pack (Linux, Windows) | GitHub-hosted Ubuntu, environment `course-publish` | Tags only: uploads the platform's [course pack](#course-packs) to the course host through GitHub OIDC and checks it through CloudFront |
+| Install course from the live host (Linux, Windows) | The platform's self-hosted runner | Tags only, after publishing: installs and plays the course with the packaged game, from the live host |
+
+The package jobs also cook the Hunter Ranch course pack against the shipped cook and check that it installs; see
+[Course packs](#course-packs).
 
 Each platform allows one package job at a time, without cancelling an active build.
-Both workflows use the same release lock for a tag, so their uploads cannot race.
+Both workflows use the same release lock for a tag, so their uploads cannot race, and the same course-publish lock,
+so they never write the course catalog at the same time.
 
 Each platform job makes a clean checkout in the runner's own work folder. It doesn't
 touch your working copy or its `Intermediate/`. The checkout downloads the Git LFS assets
 (about 340 MB at 2026-10-27), which counts against the account's GitHub LFS bandwidth. Archives are kept as workflow artifacts
-for 14 days. Only the Stage release jobs can write to the repository.
+for 14 days. Only the Stage release jobs can write to the repository, and only the Publish course pack jobs can write
+to the course host.
 
 ### Runner setup
 
@@ -60,6 +67,18 @@ Packaging and the startup check do not measure rendered FPS.
 
 The optional ModelContextProtocol, AllToolsets and Terminal editor plugins are not
 required on runners. They remain enabled for editor use when installed locally.
+
+Release runners package DLSS Quality and DLAA for supported NVIDIA RTX hardware. Keep
+NVIDIA's downloads outside the checkout and set the corresponding variable in the runner's `.env`.
+
+- Windows uses `UOPENGOLF_DLSS_UNREAL_PLUGIN` with NVIDIA's UE 5.8 DLSS 4.5 plugin
+  archive version 8.9.0. For a local build, run
+  `python -B Assets/Scripts/install_windows_dlss.py <archive>` before building.
+- Linux uses `UOPENGOLF_DLSS_SDK` with the extracted NVIDIA DLSS SDK 310.9.16
+  directory containing `include`, `lib` and `LICENSE.txt`. Set this variable before
+  building locally to include the native Vulkan backend.
+- Branch builds and local builds can use TSR without these dependencies. Check both
+  packages on RTX hardware before publishing a release with DLSS.
 
 ### Public repository safety
 
@@ -122,7 +141,10 @@ python3 Assets/Scripts/project_version.py for-ref tag v1.2.3 "$(git rev-parse HE
    tag. Its archives join the same release. While the release is unpublished,
    running a platform again replaces its archives. Once it's published, a run can still
    add a missing platform but never replaces existing files.
-5. Open the unpublished release under **Releases**, check both platforms' assets and the generated
+5. Each run also publishes that platform's course pack for the tag's version and installs it from the live host
+   ([Course packs](#course-packs)). Packs for a version no player has yet are harmless, so this happens before the
+   release is published. A run whose platform is already listed skips the course steps.
+6. Open the unpublished release under **Releases**, check both platforms' assets and the generated
    notes, then **Publish release**.
 
 A build always uses the tagged commit. To ship a fix, tag a new version (for example the
@@ -312,28 +334,87 @@ install the first release with Linux updates by hand once, and later releases up
 
 ### Course packs
 
-Downloadable courses are released separately from the game, as content-only packs for one game version:
+Downloadable courses are released separately from the game, as content-only packs for one game version. The package
+workflows cook, check and publish them; nobody uploads packs from a workstation.
 
-```bash
-python3 Assets/Scripts/package_course.py --engine <engine> --platform Linux --version 5 --host <host folder>
-python3 Assets/Scripts/check_course_install.py <packaged game>/UOpenGolf.sh <host folder> Saved/Automation/CourseInstall
+**Every run**, after the game package and its start check, the package job:
+
+1. records the shipped cook as release version `Courses-<version>` (`ue.sh package --release-version`,
+   `ue.ps1 Package -ReleaseVersion`), so the pack is cooked against exactly what players install;
+2. picks the pack's label with `publish_course.py label` (branch builds use `1` and never publish);
+3. cooks Hunter Ranch against that release with `package_course.py --base-release`, publishing the layout from
+   `Assets/Data/CourseDesign/HunterRanch/`;
+4. runs `check_course_install.py` on the packaged game against a local copy of the host;
+5. uploads the host folder as the `course-pack-<platform>` artifact.
+
+**Version tags** then run two more jobs per platform:
+
+- **Publish course pack** (GitHub-hosted Ubuntu) assumes the `uopengolf-course-publisher` role through GitHub OIDC; no
+  AWS keys are stored. `publish_course.py upload --verify-download`:
+  1. checks the local files against their sizes and hashes and the game's catalog rules;
+  2. uploads the pack, then the layout (once per label);
+  3. adds the entry to the live `catalog.json` with a conditional write, so the other platform's entry is never lost;
+  4. waits until CloudFront serves the entry, then checks every file's size and SHA-256.
+- **Install course from the live host** (self-hosted) extracts the platform's package artifact and runs
+  `check_course_install.py <game> <BaseUrl>`. The game keeps its packaged `BaseUrl` for absent and install, then plays
+  offline, uninstalls and checks it is absent.
+
+**Host.** The game reads `[CourseDownloads] BaseUrl` from `Config/DefaultGame.ini`:
+`https://<distribution>.cloudfront.net/courses`. The scripts read the same value. The S3 bucket
+`digitalhand-uopengolf-courses` is private; CloudFront serves only its `courses/` folder, with GET and HEAD. Both are
+defined in the `digitalhand_platform` repository (`training_data_delivery` and `course_publishers` in
+`vars/prod.tfvars`). The role can list, read and write `courses/*`, and cannot delete.
+
+```
+courses/catalog.json                                         Cache-Control: public, max-age=300
+courses/<id>/<label>/<Linux|Windows>/Course.{pak,utoc,ucas}  Cache-Control: public, max-age=31536000, immutable
+courses/<id>/<label>/layout/                                 the OpenStreetMap-derived layout (Open Database License)
 ```
 
-`package_course.py` cooks the base game for the version in `Config/DefaultGame.ini`, then the course from its content
-plugin, and writes `<id>/<version>/<platform>/Course.{pak,utoc,ucas}` with their sizes and SHA-256 hashes into the host
-folder's `catalog.json`. It also writes the course's derived layout and author corrections to `<id>/<version>/layout/`,
-because that data comes from OpenStreetMap and is published under the Open Database License. A version that already
-exists is never overwritten; publish a new one. `check_course_install.py` serves the folder locally and runs the
-packaged game through absent, install (and play at once), and offline play. It then serves two updates that pass their
-checksums but do not open: a file that is not a pak, and the installed files with a missing course definition. After
-each one it checks that the next offline start still plays the installed version, deleted the update and recorded it
-as rejected. Then it runs uninstall and absent again. It uses the host's packs for the game version in
-`Config/DefaultGame.ini` (pass `--game-version` for a stamped package), which must all have the same version.
-Course versions use letters, digits, `_` or `-`, such as `5`.
+**Labels** are whole numbers, because the game accepts only letters, digits, `_` and `-` in a version.
 
-The game reads the catalog from `[CourseDownloads] BaseUrl` in the game config (HTTPS). Until a host is chosen,
-nothing is listed. The same folder can later be served from S3 through CloudFront. Only Linux packs have been built
-and checked so far; see [Course Designer](CourseDesign/course_designer.md).
+- Both platforms of one game version share a label, and each new game version takes the course's next number.
+- A run whose platform is already listed for its game version skips the course steps, so re-running a release
+  publishes nothing new.
+- To publish a fixed course for a game version that is already listed, run the workflow with **new_course_revision**
+  ticked. That platform's entry moves to a new label; run both platforms to keep them on one label.
+- A listed version is never overwritten. Files an interrupted upload left behind are not listed, so no player has seen
+  them, and the next run replaces them.
+
+**Game versions.** An entry's `game_version` must equal the build's `ProjectVersion` exactly. Branch builds (`-dev.`)
+never match, and every release needs its own packs. Entries for older game versions stay listed for players who
+haven't updated. After a game update, an installed pack stops loading until the new version's pack is published,
+which the release run does.
+
+**One-time setup:**
+
+1. Apply `digitalhand_platform` (bucket, distribution and OIDC role). Its outputs `training_data_delivery_download_base_urls`
+   and `course_publisher_role_arns` give the address and the role.
+2. Set `BaseUrl` in `Config/DefaultGame.ini`; `UOpenGolf.Course.CatalogAddress` checks it.
+3. Settings → Environments → **New environment** `course-publish`. Under **Deployment branches and tags**, choose
+   **Selected branches and tags** and add the tag rule `v*`.
+4. Settings → Secrets and variables → Actions → **Variables**: add `COURSE_PUBLISH_ROLE_ARN` with the role ARN.
+
+To check a pack by hand, cook it into a local folder and run the same checks the workflow runs:
+
+```bash
+python3 Assets/Scripts/package_course.py --engine <engine> --platform Linux --version 1 --host <host folder>
+python3 Assets/Scripts/check_course_install.py <packaged game>/UOpenGolf.sh <host folder> Saved/Automation/CourseInstall
+python3 Assets/Scripts/check_course_install.py <packaged game>/UOpenGolf.sh "$(python3 Assets/Scripts/course_catalog.py)" Saved/Automation/CourseLive
+```
+
+`package_course.py` cooks a Development base for the version in `Config/DefaultGame.ini` (or uses `--base-release`),
+then the course from its content plugin. It writes `<id>/<label>/<platform>/Course.{pak,utoc,ucas}` with their sizes
+and SHA-256 hashes into the host folder's `catalog.json`, and the course's layout, author corrections and licence note
+to `<id>/<label>/layout/`. `check_course_install.py` with a folder serves it locally and runs the packaged game
+through absent, install (and play at once), and offline play. It then serves two updates that pass their checksums but
+do not open: a file that is not a pak, and the installed files with a missing course definition. After each one it
+checks that the next offline start still plays the installed version, deleted the update and recorded it as
+rejected. Then it runs uninstall and absent again. Pass `--game-version` for a stamped package. With an `https://`
+address it runs the live steps above instead.
+
+Not verified yet: a workflow run with the course steps, the first Windows pack, and the live host. See
+[Phase status](PhasesStatus.md) and [Course Designer](CourseDesign/course_designer.md).
 
 ### Limitations and troubleshooting
 
@@ -341,8 +422,15 @@ and checked so far; see [Course Designer](CourseDesign/course_designer.md).
   after 24 hours. Start the runner, or cancel that platform's run. The other platform's
   action runs independently.
 - If packaging fails, the run uploads a `package-logs-<platform>` artifact with
-  `Saved/Logs/` (including `Package.log`) and the start-check report, kept for 7 days. Like
-  other artifacts it is public, and it contains the runner's local paths and machine name.
+  `Saved/Logs/` (including `Package.log`), the start-check report and the course install reports, kept for 7 days.
+  A failed live course check uploads `course-live-logs-<platform>`. Like other artifacts they are public, and they
+  contain the runner's local paths and machine name.
+- If Publish course pack fails at "Check publisher role", set the `COURSE_PUBLISH_ROLE_ARN` variable. If AWS refuses
+  the role ("Not authorized to perform sts:AssumeRoleWithWebIdentity"), check that the job ran in the
+  `course-publish` environment from a `v*` tag. This repository issues immutable OIDC subjects, and the role trusts
+  only `repo:digitalhand@5245988/uopengolf@1429154840:environment:course-publish`. If the repository's subject
+  setting changes (`GET /repos/digitalhand/uopengolf/actions/oidc/customization/sub`), update `course_publishers` in
+  `digitalhand_platform` to match.
 - The start check writes a `Saved/` folder inside the package. The workflow deletes it
   before archiving, so releases don't carry the runner's log or settings.
 - Shipping builds and code signing are not set up. Windows archives and the installer are

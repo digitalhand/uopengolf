@@ -14,7 +14,8 @@ What the owner's reference screenshot (an OpenTeeGolf tee view) shows, and how t
   the earlier rule of straight-up blade normals for the Training families only; shimmer is measured.
 - Mowing lines are crisp: each blade is mowed by where its root grows. The blade material samples the course field
   at the root and folds a blade that grows outside its cut flat onto its root (a fixed, non-moving vertex offset), so
-  the lines follow the field's smooth outlines instead of the placement tiles' steps. The rough rises out of the first
+  the lines follow the field's smooth outlines instead of the placement tiles' steps. The fold can only hide blades,
+  so the rooted presets' edge tiles cross every outline (turf_roughs.TILED_EDGE). The rough rises out of the first
   cut over ROUGH_RISE_M.
 - The far rough beyond its blades is shaded (FAR_ROUGH). Rough is never mown in lines (turf_roughs.MOW_LINES).
 
@@ -95,9 +96,11 @@ BLADES = {
 MOWED = tuple(BLADES)
 INSTANCES = {family: f'MI_Turf{family}Blades' for family in BLADES}
 
-# Vegetation presets for the sample, by asset name. Tiled presets overlap each mowing line by about one tile; the blade
-# material cuts the line where the field puts it (turf_roughs.ROOTED explains the wind-motion settings).
-_ROOTED = roughs.ROOTED
+# Vegetation presets for the sample, by asset name. The rooted tiled presets overlap each mowing line: the first cut's
+# distance band reaches past its outer line, and their edge tiles cross every region outline by
+# turf_roughs.EDGE_OVERLAP_M. The blade material cuts each line where the field puts it (turf_roughs.ROOTED explains
+# the wind-motion settings). The fairway and collar blades have no fold and stop at their own outlines.
+_ROOTED = {**roughs.ROOTED, **roughs.TILED_EDGE}
 PRESETS = {
     'DA_TurfFairwayTrainingGrass': {
         'family': 'Fairway', 'surface': 'FAIRWAY', 'cull_distance_m': 10, 'boundary_clearance_m': 0.0,

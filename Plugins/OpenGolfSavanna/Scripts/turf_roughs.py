@@ -70,6 +70,15 @@ TUFT_START_M = .6
 # fold, not a per-tile taper, cuts each mowing line.
 ROOTED = {'wind_motion': True, 'wind_motion_disable_distance_m': 0.0, 'rough_edge_taper_m': 0.0,
           'visual_fairway_collar_width_m': 0.0}
+# Tiled rooted blades keep their edge tiles across every outline by this much (UOpenGolfVegetationPreset::
+# EdgeOverlapM), so the fold draws each line along the field instead of the tiles' 12.5 cm staircase (2026-12-01). It
+# covers the fold's per-blade jitter, half the ground's edge wobble and half an 8-bit field step, which can move the line
+# outward (test_training_turf checks the sum).
+EDGE_OVERLAP_M = .05
+# The surfaces edge tiles may cross onto: the ones the blade material folds a rooted blade on (fairway, fringe and sand
+# field channels). The fold never tests the green, so a green with no fringe ring would keep the blades standing.
+FOLDED_SURFACES = ('FAIRWAY', 'FRINGE', 'SAND')
+TILED_EDGE = {'edge_overlap_m': EDGE_OVERLAP_M, 'edge_overlap_surfaces': FOLDED_SURFACES}
 
 
 def preset_names(rough):
@@ -80,14 +89,14 @@ def preset_names(rough):
 
 def presets(rough, first_cut_width_m, band_m):
     """Vegetation preset settings of one rough on a course: blades tiled over the rough out to band_m metres from
-    play, tufts scattered from just past the first cut. Tiled blades cover the first cut's outer line; the fold cuts
-    it where the course field puts it."""
+    play, tufts scattered from just past the first cut. Tiled blades cover the first cut's outer line and overlap
+    every region outline (TILED_EDGE); the fold cuts each line where the course field puts it."""
     kit = ROUGHS[rough]
     if band_m <= first_cut_width_m + TUFT_START_M:
         raise ValueError(f'The rough band ({band_m} m) must reach past the first cut ({first_cut_width_m} m)')
     blade_name, tuft_name = preset_names(rough)
     return {
-        blade_name: {**ROOTED, 'family': kit.blade, 'surface': 'ROUGH', 'cull_distance_m': BLADE_CULL_M,
+        blade_name: {**ROOTED, **TILED_EDGE, 'family': kit.blade, 'surface': 'ROUGH', 'cull_distance_m': BLADE_CULL_M,
                      'boundary_clearance_m': 0.0, 'maximum_distance_from_play_m': band_m, 'tile_sink_m': .003,
                      'maximum_tile_tilt_deg': 2},
         tuft_name: {**ROOTED, 'family': kit.tuft, 'surface': 'ROUGH', 'cull_distance_m': TUFT_CULL_M,

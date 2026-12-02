@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Cook a base release and its content-only course, then write a static download catalog."""
+"""Cook a content-only course pack against a base release, then add it to a static download catalog.
+
+The release workflows pass --base-release with the release version that `ue.sh package --release-version` wrote
+during the shipped game's own cook, so the pack is cooked against exactly what players install. Without it, the
+script first cooks a Development base of its own.
+"""
 import argparse
 import configparser
 import hashlib
@@ -13,21 +18,46 @@ from tempfile import TemporaryDirectory
 
 
 ATTRIBUTION = "Course layout © OpenStreetMap contributors, available under the Open Database License 1.0"
+ROOT = Path(__file__).resolve().parents[2]
+SITE_ROOT = ROOT / "Assets" / "Data" / "CourseDesign"
 LAYOUT_FILES = ("source_layout.json", "source.geojson")
+OPTIONAL_LAYOUT_FILES = ("corrections.json",)
+LICENCE_FILE = "LICENSE.md"
+NAME = re.compile(r"[A-Za-z0-9_-]+")
+RELEASE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+HASH_CHUNK = 1 << 20
 
 
-def layout_files(source):
-    """The derived layout published with each pack, as ODbL requires: the prepared layout, the map extract,
-    the author corrections named in the source's recipe.json and the licence note beside them."""
-    recipe = json.loads((source / "recipe.json").read_text())
-    files = [source / name for name in LAYOUT_FILES]
-    if recipe.get("corrections"):
-        corrections = Path(recipe["corrections"])
-        files += [corrections, corrections.with_name("LICENSE.md")]
+def layout_files(site):
+    """The derived layout published with each pack, as the Open Database License requires.
+
+    They come from the course's committed folder (Assets/Data/CourseDesign/<course>), where build_course.py keeps a
+    copy of the layout the map was built from: the prepared layout, the map extract, the author corrections when the
+    course has them, and the licence note.
+    """
+    files = [site / name for name in LAYOUT_FILES]
+    files += [site / name for name in OPTIONAL_LAYOUT_FILES if (site / name).is_file()]
+    files.append(site / LICENCE_FILE)
     for path in files:
         if not path.is_file():
-            raise FileNotFoundError(f"Publishing needs {path}; prepare the site first")
+            raise FileNotFoundError(f"Publishing needs {path}; build the course to write its layout snapshot")
     return files
+
+
+def sha256_file(path):
+    """SHA-256 of a file read in chunks (hashlib.file_digest needs Python 3.11)."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(HASH_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def merge_entry(catalog, entry):
+    """A new catalog with entry replacing any entry for the same course, platform and game version."""
+    key = (entry["id"], entry["platform"], entry["game_version"])
+    courses = [c for c in catalog.get("courses", []) if (c["id"], c["platform"], c["game_version"]) != key]
+    return {**catalog, "courses": [*courses, entry]}
 
 
 def publish(files, host, entry, layout=()):
@@ -50,9 +80,7 @@ def publish(files, host, entry, layout=()):
             name = "Course" + path.suffix
             dest = content / name
             shutil.copyfile(path, dest)
-            with dest.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            files_list.append({"name": name, "size": dest.stat().st_size, "sha256": digest})
+            files_list.append({"name": name, "size": dest.stat().st_size, "sha256": sha256_file(dest)})
         entry = {**entry, "files": files_list}
         staged_layout = Path(stage) / "layout"
         if layout and not layout_folder.exists():
@@ -61,18 +89,31 @@ def publish(files, host, entry, layout=()):
                 shutil.copyfile(path, staged_layout / path.name)
         catalog = host / "catalog.json"
         data = json.loads(catalog.read_text()) if catalog.is_file() else {"courses": []}
-        data["courses"] = [c for c in data["courses"] if (c["id"],c["platform"],c["game_version"]) !=
-                           (entry["id"],entry["platform"],entry["game_version"])]
-        data["courses"].append(entry)
         temp = Path(stage) / "catalog.json"
-        temp.write_text(json.dumps(data, indent=2))
+        temp.write_text(json.dumps(merge_entry(data, entry), indent=2))
         if staged_layout.exists():
             staged_layout.rename(layout_folder)
         content.rename(folder)
         temp.replace(catalog)
 
 
-def main():
+def cook_commands(engine, project, platform, course, work, staging, release, base_release=False, windows=None):
+    """The BuildCookRun calls: a base cook that records `release` (unless base_release), then the course cook."""
+    windows = os.name == "nt" if windows is None else windows
+    uat = engine / "Engine/Build/BatchFiles" / ("RunUAT.bat" if windows else "RunUAT.sh")
+    registry = work / "Releases"
+    common = [str(uat), "BuildCookRun", f"-project={project}", "-nop4", "-utf8output", "-unattended",
+              f"-platform={platform}", "-clientconfig=Development", "-cook", "-stage", "-pak", "-iostore"]
+    dlc = common + [f"-dlcname={course}", f"-basedonreleaseversion={release}", f"-basedonreleaseversionroot={registry}",
+                    "-DLCIncludeEngineContent", f"-stagingdirectory={staging}"]
+    if base_release:
+        return [dlc]
+    base = common + ["-build", "-map=/Game/UOpenGolf/Maps/L_SavannaRange", f"-createreleaseversion={release}",
+                     f"-createreleaseversionroot={registry}", f"-stagingdirectory={work / 'Base'}"]
+    return [base, dlc]
+
+
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", required=True, type=Path)
     parser.add_argument("--platform", choices=["Linux", "Win64"], required=True)
@@ -81,28 +122,40 @@ def main():
     parser.add_argument("--name", default="Hunter Ranch")
     parser.add_argument("--version", required=True)
     parser.add_argument("--host", required=True, type=Path)
-    parser.add_argument("--source", type=Path, help="Prepared site folder (default Saved/CourseDesign/<course>)")
-    args = parser.parse_args()
-    if not all(re.fullmatch(r"[A-Za-z0-9_-]+", x) for x in (args.course,args.version)):
+    parser.add_argument("--source", type=Path, help="Committed layout folder (default Assets/Data/CourseDesign/<course>)")
+    parser.add_argument("--base-release", help="Release version the shipped game's cook wrote; skips the base cook")
+    args = parser.parse_args(argv)
+    if not all(NAME.fullmatch(x) for x in (args.course, args.version)):
         parser.error("Use letters, digits, underscores or hyphens in the course ID and version.")
-    root = Path(__file__).resolve().parents[2]
-    project = root / "UOpenGolf.uproject"
-    layout = layout_files(args.source or root / "Saved/CourseDesign" / args.course)
+    if args.base_release is not None and not RELEASE_NAME.fullmatch(args.base_release):
+        parser.error("The base release name must start with a letter or digit and use letters, digits, '.', '_' or '-'.")
+    return args
+
+
+def site_folder(args):
+    return args.source or SITE_ROOT / args.course
+
+
+def project_version():
     config = configparser.ConfigParser(strict=False, interpolation=None)
-    config.read(root / "Config/DefaultGame.ini")
-    version = config["/Script/EngineSettings.GeneralProjectSettings"]["ProjectVersion"]
-    release = "Courses-" + version
-    uat = args.engine / "Engine/Build/BatchFiles" / ("RunUAT.bat" if os.name == "nt" else "RunUAT.sh")
-    common = [str(uat), "BuildCookRun", f"-project={project}", "-nop4", "-utf8output", "-unattended",
-              f"-platform={args.platform}", "-clientconfig=Development", "-cook", "-stage", "-pak", "-iostore"]
-    work = root / "Saved/CoursePackaging"
-    registry = work / "Releases"
-    subprocess.run(common + ["-build", "-map=/Game/UOpenGolf/Maps/L_SavannaRange", f"-createreleaseversion={release}",
-                             f"-createreleaseversionroot={registry}", f"-stagingdirectory={work / 'Base'}"], check=True)
+    config.read(ROOT / "Config/DefaultGame.ini")
+    return config["/Script/EngineSettings.GeneralProjectSettings"]["ProjectVersion"]
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    layout = layout_files(site_folder(args))
+    version = project_version()
+    release = args.base_release or "Courses-" + version
+    work = ROOT / "Saved/CoursePackaging"
+    if args.base_release and not (work / "Releases" / release).is_dir():
+        raise FileNotFoundError(f"Base release {work / 'Releases' / release} not found; package the game with "
+                                f"--release-version {release} first")
+    work.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=work) as temp:
-        subprocess.run(common + [f"-dlcname={args.course}", f"-basedonreleaseversion={release}",
-                                 f"-basedonreleaseversionroot={registry}", "-DLCIncludeEngineContent",
-                                 f"-stagingdirectory={temp}"], check=True)
+        for command in cook_commands(args.engine, ROOT / "UOpenGolf.uproject", args.platform, args.course, work,
+                                     Path(temp), release, base_release=bool(args.base_release)):
+            subprocess.run(command, check=True)
         paks = list(Path(temp).rglob("*.pak"))
         if len(paks) != 1:
             raise ValueError(f"Expected one standalone course container, found {paks}")

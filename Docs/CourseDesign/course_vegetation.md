@@ -396,7 +396,8 @@ Grass shading follows the project's stability rules (the shimmer checks in `AGEN
 - wind motion only from the materials that already have it
 
 For mown fairway and rough turf, paint the shared round clumps instead; see
-[Paint round turf clumps](../TurfWorkflow.md#paint-round-turf-clumps). Their blades take the training range's turf
+[Paint round turf clumps](../TurfWorkflow.md#paint-round-turf-clumps). The design for giving Hunter Ranch the Training
+turf is in [Hunter Ranch turf](hunter_ranch_turf.md). Their blades take the training range's turf
 field colour. A course whose ground uses the kit surfaces, such as Hunter Ranch, does not have that field yet, so
 compare blades with the ground under them before painting large areas.
 
@@ -472,6 +473,10 @@ Recorded 2026-11-24.
 
   Each preset or area is also capped at 100,000 instances. Hunter Ranch's fairways cover about 14 ha, so a course-wide
   1 m turf layer would exceed it.
+
+  The Training turf blades take another path. They are placed per 64 m square around one hole, as an editor preview
+  for now (2026-12-01); runtime placement comes later. See
+  [Course turf, A course built in squares](../CourseTurf.md#a-course-built-in-squares).
 - The Course Designer moves existing vertices only. Adding or removing vertices or features goes through
   `corrections.json` and a full rebuild.
 - Author outlines are not smoothed or cleaned. Water, rough and the course boundary cannot be corrected.

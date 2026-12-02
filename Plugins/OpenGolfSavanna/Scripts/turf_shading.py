@@ -230,9 +230,10 @@ def configure(instance, profiles, settings):
     return configure_field(instance, settings)
 
 
-def configure_field(instance, settings):
-    """The course field and its placement, the only settings that follow the play outlines."""
-    a.MAT.set_material_instance_texture_parameter_value(instance, 'CourseField', field.field_texture())
+def configure_field(instance, settings, texture=None):
+    """The course field and its placement, the only settings that follow the play outlines. Another course passes
+    its own field texture (course_turf.py); without one, Training's field is used."""
+    a.MAT.set_material_instance_texture_parameter_value(instance, 'CourseField', texture or field.field_texture())
     for name, value in settings.items():
         if isinstance(value, (tuple, list)):
             _set_vector(instance, name, value)

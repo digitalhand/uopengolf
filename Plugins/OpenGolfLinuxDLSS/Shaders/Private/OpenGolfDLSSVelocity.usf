@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MIT
+#include "/Engine/Private/Common.ush"
+
+Texture2D<float4> EncodedVelocity;
+Texture2D<float> SceneDepth;
+RWTexture2D<float2> OutputVelocity;
+int2 ViewMin;
+int2 ViewSize;
+
+[numthreads(8, 8, 1)]
+void MainCS(uint3 Thread : SV_DispatchThreadID)
+{
+    if (any(Thread.xy >= uint2(ViewSize))) return;
+
+    const int2 Pixel = ViewMin + int2(Thread.xy);
+    const float4 Encoded = EncodedVelocity.Load(int3(Pixel, 0));
+    float2 Motion;
+    if (Encoded.x > 0)
+    {
+        Motion = DecodeVelocityFromTexture(Encoded).xy;
+    }
+    else
+    {
+        const float2 Clip = (float2(Thread.xy) + 0.5) / ViewSize * float2(2, -2) + float2(-1, 1);
+        const float Depth = SceneDepth.Load(int3(Pixel, 0));
+        const float4 Previous = mul(float4(Clip, Depth, 1), View.ClipToPrevClip);
+        Motion = abs(Previous.w) > 1e-6 ? Clip - Previous.xy / Previous.w : 0;
+    }
+    // UE velocity is current minus previous in clip space. NGX takes previous minus current in pixels.
+    OutputVelocity[Thread.xy] = Motion * float2(-0.5, 0.5) * ViewSize;
+}

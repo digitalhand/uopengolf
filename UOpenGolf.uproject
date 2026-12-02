@@ -12,6 +12,8 @@
 	],
 	"Plugins": [
         {"Name": "OpenGolfEnvironment", "Enabled": true},
+        {"Name": "OpenGolfLinuxDLSS", "Enabled": true, "PlatformAllowList": ["Linux"]},
+        {"Name": "DLSS", "Enabled": true, "Optional": true, "PlatformAllowList": ["Win64"]},
 		{
 			"Name": "ProceduralMeshComponent",
 			"Enabled": true

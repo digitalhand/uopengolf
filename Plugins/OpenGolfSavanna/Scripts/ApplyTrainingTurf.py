@@ -154,9 +154,11 @@ def presets():
         for name, settings in training.PRESETS.items():
             preset = turf.terrain.create_data(name, ue.OpenGolfVegetationPreset, 'CutTurf/Presets')
             preset.modify()
+            # Every preset is written in full, so a setting dropped from training_turf.PRESETS returns to its default.
             values = {'kind': ue.OpenGolfVegetationKind.GROUND_COVER, 'seed': 1731, 'maximum_slope_deg': 35,
                       'scale_range': ue.Vector2D(1, 1), 'use_distance_surface': False, 'minimum_distance_from_play_m': 0,
-                      'maximum_distance_from_play_m': 0, 'fairway_clearance_m': 0}
+                      'maximum_distance_from_play_m': 0, 'fairway_clearance_m': 0, 'edge_overlap_m': 0.0,
+                      'edge_overlap_surfaces': []}
             pattern = settings.get('placement_pattern', 'TILED')
             values['placement_pattern'] = _enum(ue.OpenGolfPlacementPattern, pattern)
             for key, value in settings.items():
@@ -164,6 +166,8 @@ def presets():
                     continue
                 if key in ('surface', 'distance_surface'):
                     value = _enum(ue.OpenFairwaySurface, value)
+                elif key == 'edge_overlap_surfaces':
+                    value = [_enum(ue.OpenFairwaySurface, surface) for surface in value]
                 elif key == 'scale_range':
                     value = ue.Vector2D(*value)
                 values[key] = value

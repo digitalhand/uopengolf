@@ -6,6 +6,8 @@
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainTiledGrassTest, "UOpenGolf.Course.Terrain.TiledGrass",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainTiledGrassEdgeOverlapTest, "UOpenGolf.Course.Terrain.TiledGrassEdgeOverlap",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 namespace TerrainTiledGrassTestDetail
 {
@@ -56,6 +58,52 @@ namespace TerrainTiledGrassTestDetail
     FIntPoint SmallestCell(FVector2D XY)
     {
         return FIntPoint(FMath::FloorToInt(XY.X / Smallest), FMath::FloorToInt(XY.Y / Smallest));
+    }
+
+    /** Smallest-tile cells under every tile's footprint; false when two tiles share a cell. */
+    bool CoveredCells(const UOpenGolfVegetationPreset& P, const TArray<FOpenGolfScatterPoint>& Points, TSet<FIntPoint>& OutCovered)
+    {
+        bool bDisjoint = true;
+        for (const auto& Point : Points)
+        {
+            const FVector2D Center = FVector2D(Point.Transform.GetLocation()) / 100;
+            const double Half = P.Tiles[Point.Tile].SizeM * 0.5;
+            const int32 Cells = FMath::RoundToInt(2 * Half / Smallest);
+            const FIntPoint Origin = SmallestCell(Center - FVector2D(Half) + FVector2D(Smallest * 0.5));
+            for (int32 Y = 0; Y < Cells; ++Y)
+                for (int32 X = 0; X < Cells; ++X)
+                {
+                    bool bAlready = false;
+                    OutCovered.Add(Origin + FIntPoint(X, Y), &bAlready);
+                    bDisjoint &= !bAlready;
+                }
+        }
+        return bDisjoint;
+    }
+
+    /**
+     * Samples near the fairway's outline that tiles should cover: on the rough side up to RoughSideM out, and on the
+     * fairway side up to FairwaySideM in, where the blade material trims them. Returns how many samples were missed.
+     */
+    int32 MissedNearOutline(const UOpenGolfTerrainDefinition& D, const TSet<FIntPoint>& Covered, double RoughSideM, double FairwaySideM, int32& OutSamples)
+    {
+        int32 Missed = 0;
+        OutSamples = 0;
+        for (double Y = -4.5; Y <= 4.5; Y += 0.01)
+            for (double X = -6.5; X <= 6.5; X += 0.01)
+            {
+                // The outline follows the 6 x 4 m ellipse to within 2 cm; skip samples far from it before measuring.
+                if (FMath::Abs(FMath::Sqrt(X * X / 36 + Y * Y / 16) - 1) > 0.05)
+                    continue;
+                const FVector2D XY(X, Y);
+                const double Edge = UOpenGolfTerrainDefinition::DistanceToOutline(D.Regions[0].OutlineM, XY);
+                const bool bRough = D.SurfaceAt(XY)->Surface == EOpenFairwaySurface::Rough;
+                if (Edge > (bRough ? RoughSideM : FairwaySideM))
+                    continue;
+                ++OutSamples;
+                Missed += Covered.Contains(SmallestCell(XY)) ? 0 : 1;
+            }
+        return Missed;
     }
 } // namespace TerrainTiledGrassTestDetail
 
@@ -236,6 +284,92 @@ bool FTerrainTiledGrassTest::RunTest(const FString& Parameters)
     P->MaximumDistanceFromPlayM = 0;
     TestFalse(TEXT("The tile budget is bounded"), D->Scatter(*P, nullptr, FlatGround, None, Error));
     TestTrue(TEXT("A failure returns no tiles"), None.IsEmpty() && !Error.IsEmpty());
+    return true;
+}
+
+// Blades whose material trims them along the course field (the rooted mowing fold) need tiles across each outline:
+// judged at their centres, the smallest tiles stop on a staircase the material cannot fill (owner screenshots, 2026-12-01).
+bool FTerrainTiledGrassEdgeOverlapTest::RunTest(const FString& Parameters)
+{
+    using namespace TerrainTiledGrassTestDetail;
+    constexpr double Overlap = 0.05;
+    UOpenGolfTerrainDefinition* D = MakeDefinition();
+    UOpenGolfVegetationPreset* P = MakePreset();
+    P->BoundaryClearanceM = 0;
+    // A green in the rough, which the blade material does not fold on: tiles must never cross onto it.
+    auto* Green = NewObject<UOpenGolfSurfacePreset>();
+    Green->Surface = EOpenFairwaySurface::Green;
+    FOpenGolfTerrainRegion& GreenRegion = D->Regions.AddDefaulted_GetRef();
+    GreenRegion.Surface = Green;
+    for (int32 I = 0; I < 32; ++I)
+        GreenRegion.OutlineM.Emplace(9 + FMath::Cos(2 * PI * I / 32), FMath::Sin(2 * PI * I / 32));
+    FString Error;
+
+    TArray<FOpenGolfScatterPoint> Centred, Repeated;
+    TestTrue(TEXT("Centre-judged fill succeeds"), D->Scatter(*P, nullptr, FlatGround, Centred, Error));
+    TSet<FIntPoint> CentredCells;
+    CoveredCells(*P, Centred, CentredCells);
+    int32 Samples = 0;
+    const int32 CentredMissed = MissedNearOutline(*D, CentredCells, 0.02, 0.0, Samples);
+    TestTrue(TEXT("The outline has samples"), Samples > 500);
+    TestTrue(FString::Printf(TEXT("Centre-judged tiles leave steps along the outline (%d of %d missed)"), CentredMissed, Samples),
+        CentredMissed > Samples / 20);
+
+    P->EdgeOverlapM = Overlap;
+    P->EdgeOverlapSurfaces = {EOpenFairwaySurface::Fairway};
+    TArray<FOpenGolfScatterPoint> Overlapped;
+    TestTrue(TEXT("Overlapping fill succeeds"), D->Scatter(*P, nullptr, FlatGround, Overlapped, Error));
+    TSet<FIntPoint> OverlappedCells;
+    TestTrue(TEXT("Overlapping tiles never share a cell"), CoveredCells(*P, Overlapped, OverlappedCells));
+    TestTrue(TEXT("The overlap only adds tiles"), OverlappedCells.Includes(CentredCells) && OverlappedCells.Num() > CentredCells.Num());
+    const int32 OverlappedMissed = MissedNearOutline(*D, OverlappedCells, 0.02, Overlap - 0.005, Samples);
+    TestEqual(FString::Printf(TEXT("Tiles cover both sides of the outline (%d samples)"), Samples), OverlappedMissed, 0);
+
+    const int32 SmallestTile = P->Tiles.Num() - 1;
+    bool bOnlySmallestCross = true, bOnlyListed = true, bNearOutline = true, bQuarterTurns = true;
+    for (const auto& Point : Overlapped)
+    {
+        const FVector2D Center = FVector2D(Point.Transform.GetLocation()) / 100;
+        bQuarterTurns &= FMath::Fmod(FMath::Abs(Point.Transform.Rotator().Yaw) + 0.001, 90.0) < 0.01;
+        const EOpenFairwaySurface Under = D->SurfaceAt(Center)->Surface;
+        if (Under == EOpenFairwaySurface::Rough)
+            continue;
+        bOnlyListed &= Under == EOpenFairwaySurface::Fairway;
+        bOnlySmallestCross &= Point.Tile == SmallestTile;
+        bNearOutline &= UOpenGolfTerrainDefinition::DistanceToOutline(D->Regions[0].OutlineM, Center) < (Smallest * 0.5 + Overlap) * UE_SQRT_2;
+    }
+    TestTrue(TEXT("Only the smallest tiles cross the outline"), bOnlySmallestCross);
+    TestTrue(TEXT("Tiles cross only onto the listed surfaces, never the green"), bOnlyListed);
+    TestTrue(TEXT("Crossing tiles stay within their grown half diagonal of the outline"), bNearOutline);
+    TestTrue(TEXT("Crossing tiles keep quarter turns"), bQuarterTurns);
+
+    P->EdgeOverlapM = 0;
+    D->Scatter(*P, nullptr, FlatGround, Repeated, Error);
+    bool bSame = Repeated.Num() == Centred.Num();
+    for (int32 I = 0; bSame && I < Centred.Num(); ++I)
+        bSame = Centred[I].Transform.Equals(Repeated[I].Transform) && Centred[I].Seed == Repeated[I].Seed && Centred[I].Tile == Repeated[I].Tile;
+    TestTrue(TEXT("No overlap keeps the centre test, tile for tile"), bSame);
+
+    TArray<FOpenGolfScatterPoint> None;
+    P->EdgeOverlapM = -0.01f;
+    TestFalse(TEXT("A negative overlap is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
+    P->EdgeOverlapM = 0.3f;
+    TestFalse(TEXT("An overlap past a quarter metre is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
+    P->EdgeOverlapM = Overlap;
+    P->EdgeOverlapSurfaces.Reset();
+    TestFalse(TEXT("An overlap with no surfaces to cross onto is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
+    P->EdgeOverlapSurfaces = {EOpenFairwaySurface::Rough};
+    TestFalse(TEXT("An overlap onto the preset's own surface is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
+    P->EdgeOverlapSurfaces = {EOpenFairwaySurface::Fairway};
+    P->BoundaryClearanceM = 0.1f;
+    TestFalse(TEXT("An overlap with a boundary clearance is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
+    P->BoundaryClearanceM = 0;
+    P->PlacementPattern = EOpenGolfPlacementPattern::RandomSeparated;
+    P->MinimumSeparationM = 0.5f;
+    P->EdgeOverlapM = 0;
+    TestTrue(TEXT("Scattered placement without an overlap succeeds"), D->Scatter(*P, nullptr, FlatGround, None, Error));
+    P->EdgeOverlapM = Overlap;
+    TestFalse(TEXT("An overlap on scattered placement is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
     return true;
 }
 #endif

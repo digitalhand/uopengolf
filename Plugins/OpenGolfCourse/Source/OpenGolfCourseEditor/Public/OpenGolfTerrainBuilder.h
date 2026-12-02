@@ -8,6 +8,7 @@ class AOpenGolfTerrainArea;
 class UStaticMesh;
 class UOpenGolfTerrainDefinition;
 class UMaterialInterface;
+class UOpenGolfVegetationPreset;
 
 UCLASS()
 class OPENGOLFCOURSEEDITOR_API UOpenGolfTerrainBuilder : public UBlueprintFunctionLibrary
@@ -68,6 +69,21 @@ public:
     // number of volumes placed; on failure the existing canopy is kept and the error is logged.
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
     static bool RebuildTreeCanopy(AOpenGolfTerrainArea* Area, UStaticMesh* TreeMesh, UStaticMesh* CanopyMesh, int32& Count, FString& Error);
+
+    /**
+     * A look at turf blades on a course built in squares, until runtime placement lands: scatters each preset per 64 m
+     * square within RadiusM of PathM (terrain metres, such as a hole's tees, aim points and cup), on region-culled
+     * windows, grounds every blade on the built squares, and spawns one instanced actor per preset mesh in Folder with
+     * MaterialRemap applied. Earlier preview actors are removed first. Instances is the number placed.
+     */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static bool PlaceTurfPreview(AOpenGolfTerrainArea* Area, const TArray<UOpenGolfVegetationPreset*>& Presets,
+        const TMap<UMaterialInterface*, UMaterialInterface*>& MaterialRemap, const TArray<FVector2D>& PathM, float RadiusM,
+        const FString& Folder, int32& Instances, FString& Error);
+
+    /** Removes the turf preview actors from the area's map; returns how many. */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static int32 RemoveTurfPreview(AOpenGolfTerrainArea* Area);
 
     // An empty ground-cover actor owned by the area, for components placed by scripts (for example
     // understory). It is tagged and registered like baked vegetation, so the grass switch hides it

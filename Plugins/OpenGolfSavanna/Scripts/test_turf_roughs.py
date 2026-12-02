@@ -97,6 +97,32 @@ class RoughKitTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             roughs.presets('Fescue', first_cut_width_m=1.5, band_m=12.0)
 
+    def test_tiled_blades_cross_region_edges_for_the_fold(self):
+        # 2026-12-01: edge tiles judged at their centre stopped the rough on a 12.5 cm staircase that the fold cannot
+        # fill (owner screenshots). Tiled blades overlap each outline; the material trims them along the field.
+        self.assertTrue(0 < roughs.EDGE_OVERLAP_M <= .25)  # UOpenGolfVegetationPreset::EdgeOverlapM's ClampMax
+        for key in roughs.ROUGHS:
+            blade_name, tuft_name = roughs.preset_names(key)
+            presets = roughs.presets(key, first_cut_width_m=1.5, band_m=12.0)
+            self.assertEqual(presets[blade_name]['edge_overlap_m'], roughs.EDGE_OVERLAP_M)
+            self.assertEqual(presets[blade_name]['edge_overlap_surfaces'], roughs.FOLDED_SURFACES)
+            # Tufts are scattered with clearance, not tiled, so they keep away from every edge.
+            self.assertNotIn('edge_overlap_m', presets[tuft_name])
+            self.assertNotIn('edge_overlap_surfaces', presets[tuft_name])
+
+    def test_tiles_cross_only_onto_surfaces_the_blade_material_folds(self):
+        # A rough blade rooted on any other surface would stand there: the fold tests the fairway, fringe and sand
+        # field channels and the tee box, never the green (Training's greens sit inside a fringe ring).
+        import turf_mask
+        self.assertEqual([surface for surface, _ in turf_mask.CHANNELS], ['FAIRWAY', 'GREEN', 'FRINGE', 'SAND'])
+        hlsl = (HERE / 'turf_shading.py').read_text().split('BLADE_MOWING_HLSL = ', 1)[1].split("'''", 2)[1]
+        folded = {'FAIRWAY': 'bool fairway=dx<0.0', 'FRINGE': 'dz<0.0', 'SAND': 'd.w<0.0'}
+        self.assertEqual(set(roughs.FOLDED_SURFACES), set(folded))
+        for surface, test in folded.items():
+            self.assertIn(test, hlsl, surface)
+        self.assertNotIn('d.y', hlsl)
+        self.assertNotIn('ROUGH', roughs.FOLDED_SURFACES)
+
     def test_blades_fold_in_the_rough_zone_and_fade_late(self):
         for family in roughs.FAMILIES:
             look = roughs.BLADES[family]

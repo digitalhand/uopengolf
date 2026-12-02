@@ -16,6 +16,7 @@ alternative for hand-shaped terrain. Hunter Ranch (Paso Robles, California) is t
 - [6. Test](#6-test)
 - [7. Package and publish](#7-package-and-publish)
 - [How the ground is built](#how-the-ground-is-built)
+- [Editing the generated ground](#editing-the-generated-ground)
 - [Checklist for the next course](#checklist-for-the-next-course)
 - [Hunter Ranch as built](#hunter-ranch-as-built)
 - [Limits](#limits)
@@ -33,6 +34,7 @@ alternative for hand-shaped terrain. Hunter Ranch (Paso Robles, California) is t
 | --- | --- | --- |
 | `Assets/Data/CourseDesign/<Course>.json` | Site recipe: sources, origin, scorecard | Yes |
 | `Assets/Data/CourseDesign/<Course>/corrections.json` | Author fixes to tees, cups, aim points and outlines | Yes, under ODbL (see its `LICENSE.md`) |
+| `Assets/Data/CourseDesign/<Course>/source_layout.json`, `source.geojson` | The prepared layout and map extract the map was last built from. `build_course.py` copies them here after every build; the release workflows publish them beside the pack | Yes, under ODbL; commit them with the map |
 | `Saved/CourseDesign/<Course>/` | Downloads, prepared ground, layout and review images | No |
 | `Plugins/<Course>/` | Content plugin (category **Golf courses**) holding the course map and assets | Yes; packaged as a separate download |
 
@@ -59,8 +61,11 @@ The Course Designer's **Prepare site data…** button runs the same command. It:
 
 - clips and resamples the elevation to a 1 m grid and writes the Unreal copy to `ground_east_south.oge`
 - reads fairways, greens, bunkers, tees, hole routes and lakes from the map data, including multipolygon fairways
-- cleans the outlines so none cross. A fairway grows a collar around a green or tee that crosses it and steps back
-  from a bunker; a bunker or tee gives way to a green.
+- cleans the outlines so none cross, following the [map building standard](map_building_standard.md):
+  - every green gets a 2 m fringe ring, which narrows beside a close bunker or tee;
+  - a fairway stops 1 m short of the fringe, as on Training;
+  - a fairway grows a collar around a tee that crosses it and steps back from a bunker;
+  - a bunker or tee gives way to a green.
 - places one cup per green on flat ground at least 4 m from the edge
 - places each tee set along the route by its published yardage, then moves it onto nearby level ground
 - adds a tee pad for every tee set. A tee you moved in `corrections.json` gets its pad where you put it.
@@ -140,22 +145,32 @@ the lake and checks the penalty stroke and the replay.
 
 ## 7. Package and publish
 
+Commit the map, the course plugin and the layout snapshot `build_course.py` wrote to
+`Assets/Data/CourseDesign/<Course>/`. The release workflows do the rest from the tagged commit; see
+[Course packs](../Releases.md#course-packs). For each platform they:
+
+1. cook the course as a separate pack against the shipped game's own cook;
+2. check it locally;
+3. publish it with its SHA-256 hashes and the layout (under ODbL) to the course host (S3 behind CloudFront);
+4. install it from there with the packaged game.
+
+Labels are whole numbers chosen by the workflow, and a published label is never overwritten.
+
+To check a pack by hand before tagging:
+
 ```bash
-python3 Assets/Scripts/package_course.py --engine <engine> --platform Linux --version 1.3 --host Saved/CourseHosting
+python3 Assets/Scripts/package_course.py --engine <engine> --platform Linux --version 1 --host Saved/CourseHosting
 python3 Assets/Scripts/check_course_install.py Saved/CoursePackaging/Base/Linux/UOpenGolf.sh Saved/CourseHosting Saved/Automation/CourseInstall
 ```
 
-`package_course.py` cooks the base game and the course as a separate pack. It writes the pack, its SHA-256 hashes
-and the derived layout (under ODbL) to the host folder, and updates `catalog.json`. Never reuse a version: a published
-version is not overwritten. `check_course_install.py` serves that folder locally and runs the packaged game to check
-that the course:
+`check_course_install.py` serves that folder locally and runs the packaged game to check that the course:
 
 - is absent before install
 - downloads, installs and plays without a restart
 - plays offline after a restart
 - can be uninstalled and is gone at the next start
 
-Players see the catalog in **Courses** when `[CourseDownloads] BaseUrl` points at the host.
+Players see the catalog in **Courses** through `[CourseDownloads] BaseUrl` in `Config/DefaultGame.ini`.
 
 ## How the ground is built
 
@@ -184,6 +199,33 @@ square or lake goes to a new folder (`Generated/Tiles/Tile_<x>_<y>_<GUID>` or `G
 **Save** removes the folders the map no longer uses. The `Tile_<x>_<y>` actor tag, not the label, tells a rebuild which
 actors to replace.
 
+## Editing the generated ground
+
+The ground square meshes (`SM_<Surface>_Tile_<x>_<y>`) are generated:
+- a full build replaces every one of them;
+- a Course Designer outline edit rebuilds the squares it touches.
+
+Change what they are built from, not the meshes themselves.
+
+| To change | Do this | Kept by a rebuild? |
+| --- | --- | --- |
+| Where a surface ends | Drag outline points in the Course Designer ([section 5](#5-edit-and-play-in-the-course-designer)), then **Save** and **Save corrections** | Yes, through `corrections.json` |
+| A green's fringe ring | Move the green. The ring follows only after **Save corrections**, a new prepare and a new build, because the layout makes it ([map building standard](map_building_standard.md)) | Yes |
+| The look of every square of a surface | On a course with its own turf (Hunter Ranch), edit its instance under `/<Course>/Turf/Materials`, such as `MI_HunterRanch_TurfRough`; [Course turf](../CourseTurf.md#a-course-built-in-squares) makes them. Otherwise edit the kit's instance, such as `/OpenGolfCourse/Terrain/Materials/MI_TerrainSurface_Rough`, which every course using the kit shares | Yes. `build_course.py` takes each surface's preset from the site recipe's `turf` block, falling back to the kit's. A new `ApplyCourseTurf.py` run sets the course field settings and its own overrides again |
+| Which preset a surface uses | Change the site recipe's `turf` block (`surface_presets`), then prepare and build again. `ApplyCourseGrass.py --surface-preset` swaps one in place ([Course vegetation](course_vegetation.md)) | The recipe, yes. An in-place swap stays through Course Designer edits, but a full build sets the recipe's presets again |
+| Mesh build settings, such as **Distance Field Resolution Scale** | Filter the Content Browser for `SM_Rough_Tile`, select all, then **Asset Actions → Bulk Edit via Property Matrix** | No. Use it to try a value; to keep one, set it in `OpenGolfTerrainBuilder.cpp` where the square meshes are made |
+| Ground heights | No tool yet. Heights come from the 1 m lidar grid | — |
+
+**Avoid sculpting the square meshes** in Modeling Mode:
+- **Seams.** Every surface mesh in a square, and every neighbouring square, shares its edge points. Moving one mesh's
+  points opens cracks and steps in the ground and in its collision, which is the mesh itself.
+- **Hidden from placement.** The search for flat ground for cups and tee pads, and the hole map's heights, read the
+  elevation grid, so they would not see the edit. Only the ball and the cup in Play, which trace the collision, would.
+- **Lost.** The next rebuild of the square discards the edit.
+
+Hand-shaped ground, such as a green's contours, needs a height correction that the build applies to the grid. None
+exists yet.
+
 ## Checklist for the next course
 
 Hunter Ranch went through these steps. Follow them in order for the next course; each step names what to check
@@ -208,7 +250,8 @@ before moving on.
 8. **Look at it.** Capture still views and a slow pan of a few holes (`UOpenGolf.Visual.HunterRanch` does this for
    holes 1, 9 and 12 and saves the frames in `Saved/Automation/HunterReview/`), then walk the holes in Play. Check
    tee pads, green edges, bunkers, water and the horizon.
-9. **Package with a new version** and run the install check. Never reuse a published version.
+9. **Commit and release.** Commit the map with its layout snapshot in `Assets/Data/CourseDesign/<Course>/`. A
+   version tag's package workflows cook, check and publish the pack (step 7).
 10. **Record it.** Add a dated entry with results and open items to [Phase status](../PhasesStatus.md), and the data
     licences to the notices.
 
@@ -235,7 +278,11 @@ than published, because no separate White tee box is visible on the aerial.
 
 - Tee and cup positions are estimates from map data, elevation and aerial review, not surveys.
 - Green contours come from 1 m lidar. No green is shaped by hand yet.
-- The course uses the course kit's coastal surfaces and has no regional rough yet. Its tree is Island Tree 02, a
+- The course's ground uses the Training turf look (see [Hunter Ranch turf](hunter_ranch_turf.md)). It has no grass
+  blades yet: runtime placement is not built, and the hole 1 editor preview was removed after review. Its tree is Island Tree 02, a
   stand-in for the native blue oak, with one sample near hole 1. To add trees and grass by hand, see
   [Course vegetation](course_vegetation.md).
-- Only Linux packs have been built and tested. Windows packs and hosting on S3 and CloudFront are still to come.
+- Only Linux packs have been built and tested by hand. As of 2026-12-01 the release workflows cook, check and
+  publish Linux and Windows packs to S3 behind CloudFront. No workflow run has done this yet, so the first Windows pack
+  and the live host are unverified.
+- The workflows publish Hunter Ranch only. Another downloadable course needs its own course steps in both workflows.

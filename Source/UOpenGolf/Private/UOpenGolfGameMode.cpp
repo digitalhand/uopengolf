@@ -9,6 +9,8 @@
 #include "Course/RoundConditions.h"
 
 #include "Engine/GameInstance.h"
+#include "Engine/Engine.h"
+#include "OpenGolfGameUserSettings.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "OpenFairwayBall.h"
@@ -39,6 +41,8 @@ AUOpenGolfGameMode::AUOpenGolfGameMode()
 void AUOpenGolfGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
     Super::InitGame(MapName, Options, ErrorMessage);
+    if (auto* Settings = GEngine ? Cast<UOpenGolfGameUserSettings>(GEngine->GetGameUserSettings()) : nullptr)
+        Settings->ApplyUpscaling();
     Course = UGolfCourseSubsystem::FindCourse(Options);
     // The round's setup is read in StartPlay, once the player's preferences (its defaults) are loaded.
     RoundOptions = Options;
