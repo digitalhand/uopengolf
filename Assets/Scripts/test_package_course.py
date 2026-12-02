@@ -138,9 +138,10 @@ class CookCommandTests(unittest.TestCase):
     ENGINE = Path("/engine")
     PROJECT = Path("/project/UOpenGolf.uproject")
     WORK = Path("/project/Saved/CoursePackaging")
+    STAGING = Path("/stage")
 
     def commands(self, **options):
-        return cook_commands(self.ENGINE, self.PROJECT, "Linux", "HunterRanch", self.WORK, Path("/stage"), **options)
+        return cook_commands(self.ENGINE, self.PROJECT, "Linux", "HunterRanch", self.WORK, self.STAGING, **options)
 
     def test_without_a_base_release_it_cooks_its_own_base_first(self):
         base, dlc = self.commands(release="Courses-0.2.4")
@@ -156,7 +157,7 @@ class CookCommandTests(unittest.TestCase):
         self.assertIn("-dlcname=HunterRanch", dlc)
         self.assertIn("-basedonreleaseversion=Courses-0.2.4", dlc)
         self.assertIn(f"-basedonreleaseversionroot={self.WORK / 'Releases'}", dlc)
-        self.assertIn("-stagingdirectory=/stage", dlc)
+        self.assertIn(f"-stagingdirectory={self.STAGING}", dlc)
         self.assertFalse(any(arg.startswith("-createreleaseversion") for arg in dlc))
         self.assertNotIn("-build", dlc)
 

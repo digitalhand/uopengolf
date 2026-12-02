@@ -40,6 +40,7 @@ jobs:
             Assets/Installer
             Assets/Images/Icons/png
             Assets/Data/CourseDesign
+            Plugins/OpenGolfCourse/Scripts
             Plugins/OpenGameUpdate/Resources
       - name: Install package tools
         # rpmbuild for the .rpm tests; dash is /bin/sh on Ubuntu, for the update helper's tests.
