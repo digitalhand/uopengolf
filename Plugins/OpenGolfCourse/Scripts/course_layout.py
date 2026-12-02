@@ -3,10 +3,13 @@
 
 Outlines from public maps overlap and cross freely, but the terrain builder needs outlines that are
 either apart or nested, so every surface edge becomes one clean constrained edge. clean_regions settles
-each crossing the way a course is mown: a fairway grows a collar around a green or tee that crosses it
-and steps back from a bunker; a bunker or tee gives way to a green. Cups are chosen on flat ground away
+each crossing the way a course is mown: a fairway grows a collar around a tee that crosses it, stops short
+of every green's fringe ring and steps back from a bunker; a bunker or tee gives way to a green, and a fringe
+narrows beside a bunker or tee. Cups are chosen on flat ground away
 from the green edge, and every published tee set gets a tee pad along the route. A tee the author moved in
 the corrections file gets its pad where the author placed it, while the layout keeps the map estimate.
+Every green gets a fringe ring and the fairway stops short of it, as on Training (FRINGE_WIDTH_M and the constants
+beside it; Docs/CourseDesign/map_building_standard.md).
 """
 import math
 
@@ -17,7 +20,7 @@ from outline_smoothing import smooth_outline
 
 ogr.UseExceptions()
 
-DRAW_ORDER = ("fairway", "tee", "green", "bunker")  # Later surfaces win where outlines nest.
+DRAW_ORDER = ("fairway", "tee", "fringe", "green", "bunker")  # Later surfaces win where outlines nest.
 WATER_KINDS = ("water_hazard", "lateral_water_hazard", "water")
 YARD_M = 0.9144
 GAP_M = 0.5          # Clearance between two surface edges after cleanup.
@@ -32,6 +35,13 @@ TEE_LEVEL_SLOPE = 0.04
 TEE_SEARCH_M = 25
 PLAY_AREA_MARGIN_M = 25.0    # Rough this far outside the course boundary is built as finely as the rough inside it.
 PLAY_AREA_CLEARANCE_M = 3.0  # The play area's edge keeps this far from every surface edge.
+# The map-building standard (Docs/CourseDesign/map_building_standard.md) surrounds every green as Training does
+# (savanna_hole.py): a fringe ring, a fairway that stops short of it, and bunkers kept clear of it.
+FRINGE_WIDTH_M = 2.0         # Training's ring measures 1.9-2.0 m.
+FAIRWAY_FRINGE_GAP_M = 1.0   # savanna_hole.FAIRWAY_GAP_M: the strip between shows as first cut and plays as rough.
+FRINGE_CLEARANCE_M = 1.5     # savanna_hole.MIN_BUNKER_CLEARANCE_M, from mapped bunkers and tees.
+FRINGE_MIN_WIDTH_M = 0.5     # Where a mapped bunker or tee is closer, the ring narrows to this; the map is not moved.
+FRINGE_ROUNDING_M = 0.5      # Rounds the corners the clearances cut into the ring.
 
 
 def join_route(parts):
@@ -169,13 +179,31 @@ def _grow_around(shape, others, gap, rounds=6):
     return shape
 
 
+def _keep_away(shape, others, gap):
+    """shape without whatever lies within gap of the others."""
+    near = [o for o in others if shape.Distance(o) < gap]
+    return shape.Difference(_union([o.Buffer(gap, 8) for o in near])) if near else shape
+
+
+def _fringe(green, keep_clear):
+    """The fringe around one green: FRINGE_WIDTH_M wide, narrowed to stay FRINGE_CLEARANCE_M from the mapped bunkers
+    and tees in keep_clear, but never narrower than FRINGE_MIN_WIDTH_M. The region holds the green, which nests in it."""
+    narrowest = green.Buffer(FRINGE_MIN_WIDTH_M, 8)
+    ring = _keep_away(green.Buffer(FRINGE_WIDTH_M, 8), keep_clear, FRINGE_CLEARANCE_M).Union(narrowest)
+    ring = ring.Buffer(-FRINGE_ROUNDING_M, 8).Buffer(FRINGE_ROUNDING_M, 8).Union(narrowest)
+    return next(p for p in _parts(ring) if p.Contains(green))
+
+
 def _settle(by_surface):
     greens = [s for _, s in by_surface["green"]]
     by_surface["bunker"] = [(i, b) for i, s in by_surface["bunker"] for b in _parts(_give_way(s, greens, PEER_GAP_M))]
     bunkers = [s for _, s in by_surface["bunker"]]
     by_surface["tee"] = [(i, t) for i, s in by_surface["tee"] for t in _parts(_give_way(s, greens + bunkers, PEER_GAP_M))]
     tees = [s for _, s in by_surface["tee"]]
-    fairways = [(i, _give_way(_grow_around(s, greens + tees, GAP_M), bunkers, GAP_M)) for i, s in by_surface["fairway"]]
+    by_surface["fringe"] = _merge_surface([(f"fringe/{ids[0]}", _fringe(s, bunkers + tees)) for ids, s in by_surface["green"]])
+    fringes = [s for _, s in by_surface["fringe"]]
+    fairways = [(i, _keep_away(_give_way(_grow_around(s, tees, GAP_M), bunkers, GAP_M), fringes, FAIRWAY_FRINGE_GAP_M))
+                for i, s in by_surface["fairway"]]
     by_surface["fairway"] = _merge_surface([(i, p) for ids, s in fairways for i in ids[:1] for p in _parts(s)])
     return by_surface
 

@@ -12,12 +12,16 @@ param(
     # Test only: automation test name prefix to run, such as UOpenGolf.LaunchMonitor.
     [ValidatePattern('^[A-Za-z0-9_.]+$')]
     [string]$Filter = 'UOpenGolf',
-    [switch]$Rendered
+    [switch]$Rendered,
+    # Package only: also record the cook as a release version, which course packs are cooked against.
+    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')]
+    [string]$ReleaseVersion
 )
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $project = Join-Path $projectRoot 'UOpenGolf.uproject'
+if ($ReleaseVersion -and $Action -ne 'Package') { throw '-ReleaseVersion only applies to Package.' }
 
 try {
     if (-not $EngineRoot) {
@@ -64,13 +68,23 @@ try {
             $packaged = Join-Path $projectRoot 'Packaged\Windows'
             # Never start-check a package left over from an earlier run.
             if (Test-Path -LiteralPath $packaged) { Remove-Item -LiteralPath $packaged -Recurse -Force }
+            $releaseArgs = @()
+            if ($ReleaseVersion) {
+                # The release version package_course.py --base-release cooks the course against (Saved is not packaged).
+                $releases = Join-Path $projectRoot 'Saved\CoursePackaging\Releases'
+                $oldRelease = Join-Path $releases $ReleaseVersion
+                if (Test-Path -LiteralPath $oldRelease) { Remove-Item -LiteralPath $oldRelease -Recurse -Force }
+                $releaseArgs = @("-createreleaseversion=$ReleaseVersion", "-createreleaseversionroot=$releases")
+                Write-Host "Recording release version $ReleaseVersion in $releases"
+            }
             Write-Host "Packaging Win64 Development; log: $logs\Package.log"
             # Windows PowerShell 5.1 turns redirected native stderr into a terminating error under 'Stop'.
             $previousPreference = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
             try {
                 & $runUat BuildCookRun "-project=$project" -platform=Win64 -clientconfig=Development -build -cook -stage `
-                    -pak -archive "-archivedirectory=$(Join-Path $projectRoot 'Packaged')" -nop4 -utf8output -unattended *>&1 |
+                    -pak -archive "-archivedirectory=$(Join-Path $projectRoot 'Packaged')" -nop4 -utf8output -unattended `
+                    @releaseArgs *>&1 |
                     Out-File -LiteralPath "$logs\Package.log" -Encoding utf8
             }
             finally { $ErrorActionPreference = $previousPreference }

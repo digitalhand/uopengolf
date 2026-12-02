@@ -149,5 +149,15 @@
     "source": "USDA NAIP 2022 aerial imagery, served by the California Department of Fish and Wildlife",
     "license": "Public domain (USDA Farm Production and Conservation Business Center)"
   },
-  "corrections": "HunterRanch/corrections.json"
+  "corrections": "HunterRanch/corrections.json",
+  "turf": {
+    "surface_presets": {
+      "rough": "/HunterRanch/Turf/Presets/DA_HunterRanch_TurfRough.DA_HunterRanch_TurfRough",
+      "fairway": "/HunterRanch/Turf/Presets/DA_HunterRanch_TurfFairway.DA_HunterRanch_TurfFairway",
+      "tee": "/HunterRanch/Turf/Presets/DA_HunterRanch_TurfTee.DA_HunterRanch_TurfTee",
+      "fringe": "/HunterRanch/Turf/Presets/DA_HunterRanch_TurfFringe.DA_HunterRanch_TurfFringe",
+      "green": "/HunterRanch/Turf/Presets/DA_HunterRanch_TurfGreen.DA_HunterRanch_TurfGreen"
+    },
+    "mowing_collection": "/OpenGolfSavanna/CutTurf/Materials/MPC_TurfMowing"
+  }
 }

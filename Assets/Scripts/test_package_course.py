@@ -5,12 +5,13 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from Assets.Scripts.package_course import layout_files, publish
+from Assets.Scripts import package_course
+from Assets.Scripts.package_course import cook_commands, layout_files, merge_entry, parse_args, publish, sha256_file
 
 
-def entry(version="1.3", platform="Linux"):
+def entry(version="3", platform="Linux", game_version="0.2.0"):
     return {"id": "HunterRanch", "name": "Hunter Ranch", "definition": "/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch",
-            "version": version, "platform": platform, "game_version": "0.2.0", "files": []}
+            "version": version, "platform": platform, "game_version": game_version, "files": []}
 
 
 class PublishTests(unittest.TestCase):
@@ -37,16 +38,16 @@ class PublishTests(unittest.TestCase):
         catalog = json.loads((self.host / "catalog.json").read_text())
         files = catalog["courses"][0]["files"]
         self.assertEqual([f["name"] for f in files], ["Course.pak", "Course.utoc", "Course.ucas"])
-        cas = self.host / "HunterRanch/1.3/Linux/Course.ucas"
+        cas = self.host / "HunterRanch/3/Linux/Course.ucas"
         self.assertEqual(files[2]["size"], 30)
         self.assertEqual(files[2]["sha256"], hashlib.sha256(cas.read_bytes()).hexdigest())
 
     def test_the_derived_layout_is_published_beside_the_pack(self):
         publish(self.paks, self.host, entry(), self.layout)
         course = json.loads((self.host / "catalog.json").read_text())["courses"][0]
-        self.assertEqual(course["layout"], "HunterRanch/1.3/layout/")
+        self.assertEqual(course["layout"], "HunterRanch/3/layout/")
         self.assertIn("OpenStreetMap", course["attribution"])
-        published = sorted(p.name for p in (self.host / "HunterRanch/1.3/layout").iterdir())
+        published = sorted(p.name for p in (self.host / "HunterRanch/3/layout").iterdir())
         self.assertEqual(published, ["LICENSE.md", "corrections.json", "source.geojson", "source_layout.json"])
 
     def test_a_second_platform_shares_the_layout_and_both_stay_listed(self):
@@ -61,33 +62,123 @@ class PublishTests(unittest.TestCase):
             publish(self.paks, self.host, entry(), self.layout)
 
     def test_a_newer_version_replaces_the_catalog_entry_but_keeps_old_files(self):
-        publish(self.paks, self.host, entry("1.3"), self.layout)
-        publish(self.paks, self.host, entry("1.4"), self.layout)
+        publish(self.paks, self.host, entry("3"), self.layout)
+        publish(self.paks, self.host, entry("4"), self.layout)
         courses = json.loads((self.host / "catalog.json").read_text())["courses"]
-        self.assertEqual([c["version"] for c in courses], ["1.4"])
-        self.assertTrue((self.host / "HunterRanch/1.3/Linux/Course.pak").is_file())
+        self.assertEqual([c["version"] for c in courses], ["4"])
+        self.assertTrue((self.host / "HunterRanch/3/Linux/Course.pak").is_file())
+
+
+class MergeEntryTests(unittest.TestCase):
+    def test_replaces_only_the_same_course_platform_and_game_version(self):
+        catalog = {"courses": [entry("1"), entry("1", "Windows"), entry("1", game_version="0.1.0")]}
+        merged = merge_entry(catalog, entry("2"))
+        self.assertEqual([(c["version"], c["platform"], c["game_version"]) for c in merged["courses"]],
+                         [("1", "Windows", "0.2.0"), ("1", "Linux", "0.1.0"), ("2", "Linux", "0.2.0")])
+
+    def test_returns_a_new_catalog_and_leaves_the_input_alone(self):
+        catalog = {"courses": [entry("1")], "note": "kept"}
+        merged = merge_entry(catalog, entry("2"))
+        self.assertEqual([c["version"] for c in catalog["courses"]], ["1"])
+        self.assertEqual(merged["note"], "kept")
+        self.assertIsNot(merged, catalog)
+
+
+class HashTests(unittest.TestCase):
+    def test_matches_hashlib_across_several_chunks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "Course.ucas"
+            body = bytes(range(256)) * 9000  # Larger than one read chunk.
+            path.write_bytes(body)
+            self.assertEqual(sha256_file(path), hashlib.sha256(body).hexdigest())
 
 
 class LayoutFileTests(unittest.TestCase):
-    def test_layout_files_come_from_the_source_folder_and_the_recipe(self):
-        with tempfile.TemporaryDirectory() as temp:
-            source, data = Path(temp) / "source", Path(temp) / "data"
-            source.mkdir()
-            data.mkdir()
-            (data / "corrections.json").write_text("{}")
-            (data / "LICENSE.md").write_text("ODbL")
-            (source / "recipe.json").write_text(json.dumps({"corrections": str(data / "corrections.json")}))
-            for name in ("source_layout.json", "source.geojson"):
-                (source / name).write_text("{}")
-            self.assertEqual([p.name for p in layout_files(source)],
-                             ["source_layout.json", "source.geojson", "corrections.json", "LICENSE.md"])
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.site = Path(self.temp.name)
+        for name, body in (("source_layout.json", "{}"), ("source.geojson", "{}"), ("corrections.json", "{}"),
+                           ("LICENSE.md", "ODbL")):
+            (self.site / name).write_text(body)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_layout_files_come_from_the_committed_course_folder(self):
+        self.assertEqual([p.name for p in layout_files(self.site)],
+                         ["source_layout.json", "source.geojson", "corrections.json", "LICENSE.md"])
+
+    def test_corrections_are_optional(self):
+        (self.site / "corrections.json").unlink()
+        self.assertEqual([p.name for p in layout_files(self.site)], ["source_layout.json", "source.geojson", "LICENSE.md"])
+
+    def test_the_licence_note_is_required(self):
+        (self.site / "LICENSE.md").unlink()
+        with self.assertRaisesRegex(FileNotFoundError, "LICENSE.md"):
+            layout_files(self.site)
 
     def test_a_missing_layout_file_stops_publishing(self):
-        with tempfile.TemporaryDirectory() as temp:
-            source = Path(temp)
-            (source / "recipe.json").write_text("{}")
-            with self.assertRaisesRegex(FileNotFoundError, "source_layout.json"):
-                layout_files(source)
+        (self.site / "source_layout.json").unlink()
+        with self.assertRaisesRegex(FileNotFoundError, "source_layout.json"):
+            layout_files(self.site)
+
+    def test_the_committed_hunter_ranch_snapshot_is_complete(self):
+        site = Path(package_course.__file__).resolve().parents[2] / "Assets/Data/CourseDesign/HunterRanch"
+        self.assertEqual([p.name for p in layout_files(site)],
+                         ["source_layout.json", "source.geojson", "corrections.json", "LICENSE.md"])
+
+
+class CookCommandTests(unittest.TestCase):
+    ENGINE = Path("/engine")
+    PROJECT = Path("/project/UOpenGolf.uproject")
+    WORK = Path("/project/Saved/CoursePackaging")
+
+    def commands(self, **options):
+        return cook_commands(self.ENGINE, self.PROJECT, "Linux", "HunterRanch", self.WORK, Path("/stage"), **options)
+
+    def test_without_a_base_release_it_cooks_its_own_base_first(self):
+        base, dlc = self.commands(release="Courses-0.2.4")
+        self.assertIn("-build", base)
+        self.assertIn("-createreleaseversion=Courses-0.2.4", base)
+        self.assertIn(f"-createreleaseversionroot={self.WORK / 'Releases'}", base)
+        self.assertIn("-basedonreleaseversion=Courses-0.2.4", dlc)
+
+    def test_a_base_release_cooks_only_the_course(self):
+        commands = self.commands(release="Courses-0.2.4", base_release=True)
+        self.assertEqual(len(commands), 1)
+        dlc = commands[0]
+        self.assertIn("-dlcname=HunterRanch", dlc)
+        self.assertIn("-basedonreleaseversion=Courses-0.2.4", dlc)
+        self.assertIn(f"-basedonreleaseversionroot={self.WORK / 'Releases'}", dlc)
+        self.assertIn("-stagingdirectory=/stage", dlc)
+        self.assertFalse(any(arg.startswith("-createreleaseversion") for arg in dlc))
+        self.assertNotIn("-build", dlc)
+
+    def test_windows_uses_the_batch_file(self):
+        (dlc,) = cook_commands(self.ENGINE, self.PROJECT, "Win64", "HunterRanch", self.WORK, Path("/stage"),
+                               release="Courses-0.2.4", base_release=True, windows=True)
+        self.assertTrue(dlc[0].endswith("RunUAT.bat"))
+        self.assertIn("-platform=Win64", dlc)
+
+
+class ArgumentTests(unittest.TestCase):
+    BASE = ["--engine", "/engine", "--platform", "Linux", "--version", "3", "--host", "/host"]
+
+    def test_the_layout_defaults_to_the_committed_course_folder(self):
+        args = parse_args(self.BASE)
+        self.assertEqual(args.source, None)
+        self.assertEqual(package_course.site_folder(args), Path(package_course.__file__).resolve().parents[2] /
+                         "Assets/Data/CourseDesign/HunterRanch")
+
+    def test_versions_with_dots_are_refused(self):
+        with self.assertRaises(SystemExit):
+            parse_args(["--engine", "/e", "--platform", "Linux", "--version", "1.3", "--host", "/h"])
+
+    def test_base_release_names_are_checked(self):
+        self.assertEqual(parse_args(self.BASE + ["--base-release", "Courses-0.2.4-rc.1"]).base_release, "Courses-0.2.4-rc.1")
+        for bad in ("Courses/0.2.4", "", "../x"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                parse_args(self.BASE + ["--base-release", bad])
 
 
 if __name__ == "__main__":

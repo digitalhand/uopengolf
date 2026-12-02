@@ -440,9 +440,43 @@ only in quarter turns, so neighbours meet edge to edge. A cell whose whole footp
 preset's surface, `BoundaryClearanceM` from every region outline and the level tee, gets one
 tile. Cells crossing an outline, or on ground whose normal turns more than
 `MaximumTileTiltDeg` across them, are halved, down to the smallest tile, which needs only its
-centre to pass. The distance band (`Minimum/MaximumDistanceFromPlayM`) is judged at tile
-centres, so its outer edge stays soft. Tiles sink `TileSinkM` into the ground so their edges
-never float.
+centre to pass. Judged that way, an edge along an outline steps by up to half a tile diagonal. The distance band
+(`Minimum/MaximumDistanceFromPlayM`) is judged at tile centres, so its outer edge stays soft. Tiles sink `TileSinkM`
+into the ground so their edges never float.
+
+**Edge overlap.** Blades whose material lays them flat outside their cut (the Training turf's rooted mowing fold)
+draw their own edges, so their tiles must cross each outline. With `EdgeOverlapM` above zero, a smallest tile
+centred on one of `EdgeOverlapSurfaces` is kept when its footprint, grown by `EdgeOverlapM`, has a corner on the
+preset's surface. The material then trims the blades along the course field, without the tile grid's steps. List
+only the surfaces the material folds the blades on: the Training fold covers fairway, fringe and sand, not green. An
+overlapping preset must be tiled with a zero `BoundaryClearanceM`. See [Course turf](../../../Docs/CourseTurf.md#edges).
+
+**Ground vegetation keeps off.** No preset places anything on the level tee box (`LevelTeeCenterM`,
+`LevelTeeHalfSizeM`) or on a region whose surface preset sets `bKeepVegetationOff`. That covers tiles, random points
+and boundary strips. `UOpenGolfTerrainDefinition::KeepOutDistance` is the signed distance from both, negative
+inside; the rough's height taper beside the tee uses it too.
+- **Training** uses the tee box, one square that also levels the ground.
+- **A course built in squares** flags its tee preset instead, because the box can't mark many tee pads that are
+  turned to face their holes. The flag changes only vegetation: the region still plays as its `Surface` and keeps its
+  heights.
+
+**Terrain windows.** `MakeWindow(AreaM, MarginM)` returns a transient copy of the definition. It holds only the
+regions whose bounds come within `MarginM` of the area, and the elevation grid cut to it.
+- Surface, height and distance queries inside the area match the full definition, up to the margin for distances.
+- They test only the nearby regions, so scattering a course square by square no longer scans every region for every
+  cell.
+- Call it on the game thread.
+
+**Blade preview (editor).** `UOpenGolfTerrainBuilder::PlaceTurfPreview(Area, Presets, MaterialRemap, PathM, RadiusM,
+Folder, ...)` checks one hole's blades before runtime placement exists.
+- It scatters each preset per 64 m square within `RadiusM` of a path, on a window.
+- It grounds them by tracing the area's meshes, so run it a few frames after the map opens.
+- It saves them as instanced-mesh actors tagged `OpenGolf.TurfPreview`, with materials swapped through
+  `MaterialRemap`.
+- `RemoveTurfPreview(Area)` deletes them.
+- `Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py --preview-hole N` and `--remove-preview` drive both. See
+  [Course turf](../../../Docs/CourseTurf.md#a-course-built-in-squares).
+- The actors are saved in the map: hole 1 of Hunter Ranch adds about 110 MB.
 
 **Boundary strips** run along the rough side of every fairway, fringe, green, tee and sand
 outline. Each strip (`EdgeStripSizeM`, X along the edge, Y into the rough) is turned to follow

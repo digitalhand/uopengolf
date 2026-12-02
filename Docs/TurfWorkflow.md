@@ -4,6 +4,9 @@ Read this before changing the maintained turf. The current editable source is
 `<art root>/CutTurf/CutTurf.blend`. Do not start a new grass project or regenerate the source
 just to inspect it. All grass in this workflow is original project artwork.
 
+To put the Training look on a course, or to fix a turf edge or colour, start with the
+[course turf recipe](CourseTurf.md). This page is the dated log behind it.
+
 ## Current turf palette
 
 Training uses the following sRGB material colors with `MPC_TurfMowing.TrainingTurf` enabled. The fairway has
@@ -52,8 +55,10 @@ The current revision fixes those and is applied to the public range:
 - **One turf field for everything.** Ground, rough and blades evaluate the same world-space shader
   (`turf_field.py`), driven by `T_CourseSurfaceField`, a signed-distance texture of the play
   outlines. A seam between ground materials shows no colour change, and a blade matches the
-  ground under it. Layers: rough, fairway, bunker lip, collar, green, tee. The fairway's first cut
+  ground under it. Layers: rough, fairway, bunker lip, collar, green, tee. The maintained turf's first cut
   was removed on 2026-11-23 (see [Fringe only around the green](#fringe-only-around-the-green--2026-11-23)).
+  The Training sample brought a first cut back on 2026-11-30 as its own layer, drawn only while
+  `MPC_TurfMowing.TrainingTurf` is on.
 - **Smooth outlines.** Play outlines are curves through their authored corners
   (`outline_smoothing.py`); physics, ground meshes and turf follow the same curve.
 - **Square tee.** `LevelTeeHalfSizeM` (2.5 × 2.5 m) levels the ground and clears grass. The field
@@ -103,8 +108,12 @@ The sample changes Training only. The techniques and starting numbers were studi
     jitter.
   - A blade that grows outside its cut is folded onto its root. This is a fixed vertex offset that never changes over
     time.
-  - The lines therefore follow the field's smooth outlines, not the 6.25–12.5 cm placement squares. The tiles overlap
-    each line, and the fold cuts the line.
+  - The lines therefore follow the field's smooth outlines, not the 6.25–12.5 cm placement squares, where tiles
+    overlap the line and the fold cuts it. Until 2026-12-01 only the first cut's outer line (a distance band)
+    overlapped. Along region outlines (fairway to first cut, fringe to rough) the smallest tiles were judged at their
+    centres, so the rough stopped on a 12.5 cm staircase and the first cut on a 6.25 cm one (owner screenshots,
+    2026-12-01). The rooted tiled presets now set `EdgeOverlapM` 0.05 m onto fairway, fringe and sand, so their edge
+    tiles cross every outline and the fold draws the line. See [Edges](CourseTurf.md#edges).
   - The fold is behind the `UseBladeMowing` static switch, so the maintained blade instances compile with no vertex
     offset. The rough's rise is per blade and replaces the per-tile `RoughEdgeTaperM`.
 - **Raised step.** The Training sun casts screen-space contact shadows: length 0.04 of the screen, with full intensity
@@ -800,8 +809,9 @@ The live Unreal assets are in the public plugin:
 - `/OpenGolfSavanna/CutTurf/Materials/`, including `M_CutTurfSurface`
 - `/OpenGolfSavanna/CutTurf/Presets/`
 
-The public range, `/Game/UOpenGolf/Maps/L_SavannaRange`, is the project's only map. Confirm the
-current map and Play state before doing anything. This work does not modify the terrain layout,
+The public range, `/Game/UOpenGolf/Maps/L_SavannaRange`, is the bundled startup and training map. Each downloadable
+course has its own map; this workflow changes the range only. Confirm the current map and Play state before doing
+anything. This work does not modify the terrain layout,
 physical surface types or ball tuning. Scripts that rebuild course grass or ground meshes delete the
 generated folders they replace once the map is saved.
 
@@ -1000,8 +1010,8 @@ its frame probe was capped. Its `UOpenGolf.Range.RolloutSurfaces` failure came f
 assumptions that sent the fixed shot into the saved coastal bunker; it was not evidence
 for changing the physics to match that layout.
 
-Record final results and limits in this document (`Docs/PhasesStatus.md` was removed in
-`d94f672`), and update the asset roadmap when the status changes. Owner review is required before claiming visual
+Record final results and limits in [Phase status](PhasesStatus.md) and in the dated section of this document, and
+update the asset roadmap when the status changes. Owner review is required before claiming visual
 acceptance. See the [testing guide](Testing.md) for the shared validation workflow.
 
 ## Maintained turf relief and quieter palette — 2026-10-27

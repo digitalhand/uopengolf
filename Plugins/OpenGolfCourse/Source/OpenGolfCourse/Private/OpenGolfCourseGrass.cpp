@@ -28,6 +28,18 @@ namespace
     {
         return FVector2D(FMath::Max3(Box.Min.X - Point.X, 0.0, Point.X - Box.Max.X), FMath::Max3(Box.Min.Y - Point.Y, 0.0, Point.Y - Box.Max.Y)).Size();
     }
+
+    /**
+     * Whether a corner of the square of HalfSize around Center lies on Surface. A straight edge across a square leaves
+     * a corner on each side, so at tile scale this finds every cell that reaches the surface.
+     */
+    bool CornerOnSurface(const UOpenGolfTerrainDefinition& Definition, FVector2D Center, double HalfSize, EOpenFairwaySurface Surface)
+    {
+        for (const FVector2D Corner : {FVector2D(-1, -1), FVector2D(1, -1), FVector2D(-1, 1), FVector2D(1, 1)})
+            if (Definition.SurfaceAt(Center + Corner * HalfSize)->Surface == Surface)
+                return true;
+        return false;
+    }
 } // namespace
 
 bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P, const TArray<FVector2D>* AreaOutlineM, FGroundQuery Ground,
@@ -42,6 +54,7 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
     const double Top = P.Tiles[0].SizeM;
     const int32 Smallest = P.Tiles.Num() - 1;
     const double Clearance = P.BoundaryClearanceM;
+    const double Overlap = P.EdgeOverlapM;
     const double MinimumFromPlay = P.MinimumDistanceFromPlayM, MaximumFromPlay = P.MaximumDistanceFromPlayM;
     const double CosTilt = FMath::Cos(FMath::DegreesToRadians(P.MaximumTileTiltDeg));
     const double CosSlope = FMath::Cos(FMath::DegreesToRadians(P.MaximumSlopeDeg));
@@ -63,7 +76,8 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
             return;
         const double Half = P.Tiles[Level].SizeM * 0.5;
         const bool bSmallest = Level == Smallest;
-        // The smallest tile is judged at its centre; larger ones by their whole footprint.
+        // The smallest tile is judged at its centre (off its surface, by its grown footprint with an edge overlap); larger
+        // ones by their whole footprint.
         const double Reach = bSmallest ? 0.0 : Half * UE_SQRT_2;
         bool bSplit = false;
         auto Judge = [&](ECellFit Fit)
@@ -97,15 +111,26 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
             return;
         if (AreaOutlineM && !Judge(FitBeyond(Contains(*AreaOutlineM, Center) ? DistanceToOutline(*AreaOutlineM, Center) : -DistanceToOutline(*AreaOutlineM, Center), 0, Reach)))
             return;
-        if (SurfaceAt(Center)->Surface != P.Surface)
+        if (const EOpenFairwaySurface Here = SurfaceAt(Center)->Surface; Here != P.Surface)
         {
-            // Off the surface: drop, unless the cell reaches back onto it.
-            double Edge = TNumericLimits<double>::Max();
-            for (const auto& Region : Regions)
-                Edge = FMath::Min(Edge, DistanceToOutline(Region.OutlineM, Center));
-            if (bSmallest || Edge >= Reach)
-                return;
-            bSplit = true;
+            // Off the surface: drop, unless the cell, grown by the edge overlap, reaches back onto it. A smallest cell
+            // kept this way crosses onto a surface its blades' material folds them on, which trims them along the
+            // course field.
+            if (bSmallest)
+            {
+                if (Overlap <= 0 || !P.EdgeOverlapSurfaces.Contains(Here) || !CornerOnSurface(*this, Center, Half + Overlap, P.Surface))
+                    return;
+            }
+            else
+            {
+                double Edge = TNumericLimits<double>::Max();
+                for (const auto& Region : Regions)
+                    Edge = FMath::Min(Edge, DistanceToOutline(Region.OutlineM, Center));
+                // The grown footprint's half diagonal; equal to Reach without an overlap.
+                if (Edge >= (Half + Overlap) * UE_SQRT_2)
+                    return;
+                bSplit = true;
+            }
         }
         else
         {
@@ -115,7 +140,7 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
             if (!Judge(FitBeyond(Edge, Clearance, Reach)))
                 return;
         }
-        if (!Judge(FitBeyond(TeeBoxDistance(Center), Clearance, Reach)))
+        if (!Judge(FitBeyond(KeepOutDistance(Center), Clearance, Reach)))
             return;
         double CollarDistance = 0;
         if (bVisualCollar)
@@ -149,7 +174,7 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
         if (bTaperRough)
         {
             const double FairwayEdge = bVisualCollar ? CollarDistance : DistanceFromSurface(Center, EOpenFairwaySurface::Fairway);
-            const double TeeScale = FMath::Lerp(0.45, 1.0, FMath::SmoothStep(0.0, double(P.RoughEdgeTaperM), TeeBoxDistance(Center)));
+            const double TeeScale = FMath::Lerp(0.45, 1.0, FMath::SmoothStep(0.0, double(P.RoughEdgeTaperM), KeepOutDistance(Center)));
             const double FairwayScale = FMath::Lerp(bVisualCollar ? 0.50 : 0.45, 1.0,
                 FMath::SmoothStep(0.0, double(P.RoughEdgeTaperM), FairwayEdge));
             HeightScale = FMath::Min(FairwayScale, TeeScale);
@@ -282,7 +307,7 @@ bool UOpenGolfTerrainDefinition::ScatterBoundary(const UOpenGolfVegetationPreset
             const FVector2D Center = PointAt(S) + Out * RegionOffset;
             if (Center.X < DetailMinimumM.X || Center.Y < DetailMinimumM.Y || Center.X > DetailMaximumM.X || Center.Y > DetailMaximumM.Y ||
                 SurfaceAt(Center)->Surface != P.Surface || FromOtherSurfaces(Center) < P.BoundaryClearanceM + Strip.Y * 0.4 ||
-                TeeBoxDistance(Center) < RegionOffset)
+                KeepOutDistance(Center) < RegionOffset)
                 continue;
             // The centre sits exactly FairwayClearanceM + Strip.Y / 2 out, so keep the same slack as above or rounding drops it.
             if (P.FairwayClearanceM > 0 && DistanceFromSurface(Center, EOpenFairwaySurface::Fairway) < P.FairwayClearanceM + Strip.Y * 0.4)

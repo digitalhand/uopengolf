@@ -3,7 +3,9 @@
 
 Run headless with OPENGOLF_DESIGN_SOURCE (the folder prepare_course_site.py wrote) and OPENGOLF_DESIGN_DEST
 (an empty content folder, such as /HunterRanch/Course) set, or from the Course Designer's Build button.
-The author corrections named in the source's recipe.json are applied over the prepared layout.
+The author corrections named in the source's recipe.json are applied over the prepared layout. After the map
+saves, the prepared layout it was built from is copied to Assets/Data/CourseDesign/<Course>/ (layout_snapshot.py),
+where the release workflows publish it beside the course pack; commit it with the map.
 
 Names follow Docs/ContentNaming.md (asset_naming.py): the map L_<Course>, the course definition DA_<Course>, the
 terrain DA_<Course>_Terrain, and the ground squares and lakes under Generated/ (SM_Rough_Tile_0_-10, SM_Lake_01).
@@ -21,13 +23,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from course_coordinates import AXES_TAG, EAST_SOUTH, GRID_FILE, unreal_xy  # noqa: E402
 import asset_naming as names  # noqa: E402
 import course_corrections  # noqa: E402
+import course_recipe_turf  # noqa: E402
 import course_water  # noqa: E402
+import layout_snapshot  # noqa: E402
 
-PRESETS = {"rough": "Rough", "fairway": "Fairway", "green": "Green", "bunker": "Sand", "tee": "Fairway"}
+PRESETS = {"rough": "Rough", "fairway": "Fairway", "fringe": "Fringe", "green": "Green", "bunker": "Sand", "tee": "Fairway"}
 PRESET_FOLDER = "/OpenGolfCourse/Terrain/Presets"
 # Sample spacing in metres. The elevation grid is 1 m, so finer spacing on greens and bunkers keeps their edges
 # and contours smooth rather than adding new height detail.
-SPACING_M = {"rough": 2.0, "fairway": 1.0, "tee": 1.0, "green": 0.5, "bunker": 0.5}
+SPACING_M = {"rough": 2.0, "fairway": 1.0, "tee": 1.0, "fringe": 0.5, "green": 0.5, "bunker": 0.5}
 OUTSIDE_SPACING_M = 4.0  # Rough beyond the play area, which is out of play and seen from afar.
 PLAY_AREA_NAME = "PlayArea"  # No separator, so SaveCourseCorrections.py skips it: it is built, not map data.
 TILE_M = 64
@@ -166,9 +170,13 @@ def build(source, root):
         raise ValueError("Save your editor changes before building a new course.")
     if not level.new_level(map_path):
         raise RuntimeError("Could not create " + map_path)
-    presets = {k: ue.load_asset(preset_path(v)) for k, v in PRESETS.items()}
-    if not all(presets.values()):
-        raise RuntimeError(f"Missing course kit surface presets in {PRESET_FOLDER}")
+    recipe = json.loads((source / "recipe.json").read_text())
+    # The site recipe's "turf" block can give the course its own surface presets (course_recipe_turf.py).
+    preset_paths = course_recipe_turf.surface_presets(recipe, {k: preset_path(v) for k, v in PRESETS.items()})
+    presets = {k: ue.load_asset(path) for k, path in preset_paths.items()}
+    missing = [preset_paths[k] for k, preset in presets.items() if not preset]
+    if missing:
+        raise RuntimeError(f"Missing surface presets: {missing}")
     terrain, min_tile, max_tile = terrain_definition(root, layout, presets, source)
     area = actors.spawn_actor_from_class(ue.OpenGolfTerrainArea, ue.Vector())
     area.set_actor_label(f"TerrainArea_{course_name(layout)}")
@@ -185,11 +193,16 @@ def build(source, root):
     controller = actors.spawn_actor_from_class(ue.UOpenGolfRange, position(layout["holes"][0]["tees_m"][next(iter(layout["holes"][0]["tees_m"]))]))
     controller.set_actor_label("RangeSettings")
     controller.set_editor_property("terrain", area)
+    if mowing := course_recipe_turf.mowing_collection(recipe):
+        collection = ue.load_asset(mowing)
+        if not collection:
+            raise RuntimeError(f"Missing mowing collection {mowing}")
+        controller.set_editor_property("turf_mowing", collection)
     controller.build_default_layout()
     course = asset(root, names.course_definition(course_name(layout)), ue.GolfCourseDefinition)
     course.set_editor_property("display_name", layout["name"])
     library.set_metadata_tag(course, AXES_TAG, EAST_SOUTH)
-    apply_information(course, json.loads((source / "recipe.json").read_text()), layout)
+    apply_information(course, recipe, layout)
     apply_preview(course, root, course_name(layout))
     course.set_editor_property("layout", hole_records(layout))
     course.set_editor_property("holes", len(layout["holes"]))
@@ -206,6 +219,9 @@ def build(source, root):
     require(library.save_loaded_asset(terrain), "Saving terrain")
     require(library.save_loaded_asset(course), "Saving course")
     require(level.save_current_level(), "Saving map")
+    site = layout_snapshot.site_folder(course_name(layout))
+    changed = layout_snapshot.write_snapshot(source, site)
+    ue.log(f"COURSE_LAYOUT_SNAPSHOT {site} changed={','.join(changed) or 'none'}")
     ue.log(f"COURSE_BUILD_COMPLETE {map_path} tiles={len(tiles)} regions={len(layout['regions'])} lakes={len(layout['water'])}")
 
 

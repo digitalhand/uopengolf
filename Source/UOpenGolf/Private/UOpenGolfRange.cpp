@@ -136,6 +136,8 @@ void AUOpenGolfRange::SetCourseHole(FVector TeeLocation, FVector CupLocation, co
         CupLocation = Ground;
     OriginalCup = {CupLocation, Normal};
     Cup->PlaceOnSurface(OriginalCup, Flagstick);
+    // Each hole's fairway is mown along its own tee-to-cup line.
+    ApplyTurfMowing();
     InvalidateHoleMap();
 }
 

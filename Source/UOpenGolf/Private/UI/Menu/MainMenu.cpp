@@ -496,8 +496,6 @@ void SMainMenu::BuildHome(TSharedRef<SVerticalBox> Body)
 void SMainMenu::SaveNow()
 {
     auto* S=EngineSettings();if(!S)return;
-    SaveError = GolfSettings::ValidateDataDirectories(Prefs);
-    if (!SaveError.IsEmpty()) { Prefs = GolfSettings::Get(); Video = SavedVideo; return; }
     // Only a different window needs the Keep/Revert countdown; a render size inside the same window applies at once.
     const DisplayOptions::FFacts F=Facts();
     const DisplayOptions::FRequest Next=DisplayOptions::Plan(Video.Mode,Video.Resolution,F), Prev=DisplayOptions::Plan(SavedVideo.Mode,SavedVideo.Resolution,F);
@@ -507,23 +505,28 @@ void SMainMenu::SaveNow()
     if (bHDRChanged && (!R || (Video.bHDR && !bWindowChanged && !R->CanUseHDR())))
     {
         Video = SavedVideo;
-        SaveError = TEXT("HDR is unavailable on the current display.");
+        SaveError = UOpenGolfGameUserSettings::GetHDRUnavailableReason();
         RefreshSettings();
         return;
     }
-    if (bWindowChanged || bHDRChanged)
+    if (!bWindowChanged && !bHDRChanged)
     {
-        if (bWindowChanged)
-        {
-            S->SetScreenResolution(Next.ScreenResolution);
-            S->SetFullscreenMode(EWindowMode::Type(Next.EngineMode));
-            S->ApplyResolutionSettings(false);
-        }
-        if (bHDRChanged)
-            R->ApplyHDR(Video.bHDR, Video.HDRPeakNits, Video.HDRSceneNits, Video.HDRUINits, Video.bSeparateHDRUI);
-        bConfirmDisplay=true;ConfirmDeadline=FPlatformTime::Seconds()+15;Rebuild();
+        // Commit checks the data folders.
+        Commit();
+        return;
     }
-    else Commit();
+    // Check the data folders before the countdown starts, so a display change never waits on a save that cannot happen.
+    SaveError = GolfSettings::ValidateDataDirectories(Prefs);
+    if (!SaveError.IsEmpty()) { Prefs = GolfSettings::Get(); Video = SavedVideo; return; }
+    if (bWindowChanged)
+    {
+        S->SetScreenResolution(Next.ScreenResolution);
+        S->SetFullscreenMode(EWindowMode::Type(Next.EngineMode));
+        S->ApplyResolutionSettings(false);
+    }
+    if (bHDRChanged)
+        R->ApplyHDR(Video.bHDR, Video.HDRPeakNits, Video.HDRSceneNits, Video.HDRUINits, Video.bSeparateHDRUI);
+    bConfirmDisplay=true;ConfirmDeadline=FPlatformTime::Seconds()+15;Rebuild();
 }
 void SMainMenu::ResetAll()
 {

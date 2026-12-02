@@ -34,6 +34,12 @@ namespace
     using UE::Geometry::FIndex2i;
     using UE::Geometry::FIndex3i;
     const FName GeneratedTag = AOpenGolfTerrainArea::GeneratedTag;
+    /**
+     * Distance field resolution of a ground square. At the default density a 64 m square asks for 1,280 voxels a side
+     * and hits the 126 cap: about 2 MB and seconds of "Preparing Mesh Cards" per mesh, for ground only Lumen reads
+     * (off unless a player turns it on). 0.05 gives 63 voxels, about 1 m, for an eighth of the time and memory.
+     */
+    constexpr float TileDistanceFieldResolutionScale = 0.05f;
 
     bool SaveAsset(UObject* Asset)
     {
@@ -245,6 +251,7 @@ namespace
             Settings.bRecomputeNormals = false;
             Settings.bRecomputeTangents = false;
             Settings.bGenerateLightmapUVs = false;
+            Settings.DistanceFieldResolutionScale = TileDistanceFieldResolutionScale;
         }
         UStaticMesh::FBuildMeshDescriptionsParams Params;
         Params.bBuildSimpleCollision = false;

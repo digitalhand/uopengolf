@@ -21,6 +21,19 @@ namespace
         return FMath::IsFinite(V.X) && FMath::IsFinite(V.Y);
     }
 
+    /**
+     * Edge tiles leave the edge to the blade material, so they need tiled placement, no boundary clearance, and a list
+     * of other surfaces to cross onto.
+     */
+    bool ValidEdgeOverlap(const UOpenGolfVegetationPreset& Preset)
+    {
+        if (!FMath::IsFinite(Preset.EdgeOverlapM) || Preset.EdgeOverlapM < 0 || Preset.EdgeOverlapM > 0.25f)
+            return false;
+        return Preset.EdgeOverlapM == 0 ||
+            (Preset.PlacementPattern == EOpenGolfPlacementPattern::Tiled && Preset.BoundaryClearanceM == 0 &&
+                !Preset.EdgeOverlapSurfaces.IsEmpty() && !Preset.EdgeOverlapSurfaces.Contains(Preset.Surface));
+    }
+
     bool ValidPreset(const UOpenGolfVegetationPreset* Preset)
     {
         if (!Preset || !FMath::IsFinite(Preset->FairwayClearanceM) || Preset->FairwayClearanceM < 0 || !FMath::IsFinite(Preset->SpacingM) || Preset->SpacingM < 0.1f || Preset->ScaleRange.X <= 0 ||
@@ -36,6 +49,8 @@ namespace
             return false;
         if (Preset->bFillVisualFairwayCollar && (Preset->PlacementPattern != EOpenGolfPlacementPattern::Tiled ||
             Preset->Surface != EOpenFairwaySurface::Rough || Preset->VisualFairwayCollarWidthM <= 0 || Preset->RoughEdgeTaperM > 0))
+            return false;
+        if (!ValidEdgeOverlap(*Preset))
             return false;
         if (Preset->PlacementPattern == EOpenGolfPlacementPattern::Tiled)
         {
@@ -255,7 +270,7 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
     auto Place = [&](FVector2D P)
     {
         if ((AreaOutlineM && !Contains(*AreaOutlineM, P)) || SurfaceAt(P)->Surface != Preset.Surface ||
-            TeeBoxDistance(P) < 0.5)
+            KeepOutDistance(P) < 0.5)
             return;
         for (const auto& R : Regions)
             if (DistanceToOutline(R.OutlineM, P) < Preset.BoundaryClearanceM)
@@ -366,6 +381,48 @@ double UOpenGolfTerrainDefinition::HeightAt(FVector2D PointM) const
     return Height;
 }
 
+UOpenGolfTerrainDefinition* UOpenGolfTerrainDefinition::MakeWindow(const FBox2D& AreaM, double MarginM, UObject* Outer) const
+{
+    auto* Window = NewObject<UOpenGolfTerrainDefinition>(Outer ? Outer : GetTransientPackage(), NAME_None, RF_Transient);
+    Window->MinimumM = MinimumM;
+    Window->MaximumM = MaximumM;
+    Window->DetailMinimumM = DetailMinimumM;
+    Window->DetailMaximumM = DetailMaximumM;
+    Window->LandscapeSpacingM = LandscapeSpacingM;
+    Window->DetailSpacingM = DetailSpacingM;
+    Window->DefaultSurface = DefaultSurface;
+    Window->Mounds = Mounds;
+    Window->LevelTeeCenterM = LevelTeeCenterM;
+    Window->LevelTeeHalfSizeM = LevelTeeHalfSizeM;
+    const FBox2D Reach(AreaM.Min - FVector2D(MarginM), AreaM.Max + FVector2D(MarginM));
+    for (const FOpenGolfTerrainRegion& Region : Regions)
+        if (!Region.OutlineM.IsEmpty() && FBox2D(Region.OutlineM).Intersect(Reach))
+            Window->Regions.Add(Region);
+    Window->ElevationSpacingM = ElevationSpacingM;
+    if (ElevationSize.X >= 2 && ElevationSize.Y >= 2 && ElevationSpacingM > 0 && int64(ElevationSize.X) * ElevationSize.Y == ElevationM.Num())
+    {
+        // One extra sample on every side, so interpolation inside the reach uses the same four samples as the full grid.
+        const FVector2D Low = (Reach.Min - ElevationOriginM) / ElevationSpacingM;
+        const FVector2D High = (Reach.Max - ElevationOriginM) / ElevationSpacingM;
+        const int32 Col0 = FMath::Clamp(FMath::FloorToInt(Low.X) - 1, 0, ElevationSize.X - 2);
+        const int32 Row0 = FMath::Clamp(FMath::FloorToInt(Low.Y) - 1, 0, ElevationSize.Y - 2);
+        const int32 Col1 = FMath::Clamp(FMath::CeilToInt(High.X) + 1, Col0 + 1, ElevationSize.X - 1);
+        const int32 Row1 = FMath::Clamp(FMath::CeilToInt(High.Y) + 1, Row0 + 1, ElevationSize.Y - 1);
+        Window->ElevationOriginM = ElevationOriginM + FVector2D(Col0, Row0) * ElevationSpacingM;
+        Window->ElevationSize = FIntPoint(Col1 - Col0 + 1, Row1 - Row0 + 1);
+        Window->ElevationM.Reserve(Window->ElevationSize.X * Window->ElevationSize.Y);
+        for (int32 Row = Row0; Row <= Row1; ++Row)
+            Window->ElevationM.Append(&ElevationM[Row * ElevationSize.X + Col0], Window->ElevationSize.X);
+    }
+    else
+    {
+        Window->ElevationOriginM = ElevationOriginM;
+        Window->ElevationSize = ElevationSize;
+        Window->ElevationM = ElevationM;
+    }
+    return Window;
+}
+
 FVector UOpenGolfTerrainDefinition::NormalAt(FVector2D PointM) const
 {
     constexpr double Step = 0.02;
@@ -380,6 +437,20 @@ double UOpenGolfTerrainDefinition::TeeBoxDistance(FVector2D PointM) const
         return TNumericLimits<double>::Max();
     const FVector2D Q = (PointM - LevelTeeCenterM).GetAbs() - LevelTeeHalfSizeM;
     return FVector2D::Max(Q, FVector2D::ZeroVector).Size() + FMath::Min(Q.GetMax(), 0.0);
+}
+
+double UOpenGolfTerrainDefinition::KeepOutDistance(FVector2D PointM) const
+{
+    double Distance = TeeBoxDistance(PointM);
+    for (const auto& Region : Regions)
+    {
+        if (Region.Surface && Region.Surface->bKeepVegetationOff && Region.OutlineM.Num() >= 3)
+        {
+            const double Edge = DistanceToOutline(Region.OutlineM, PointM);
+            Distance = FMath::Min(Distance, Contains(Region.OutlineM, PointM) ? -Edge : Edge);
+        }
+    }
+    return Distance;
 }
 
 double UOpenGolfTerrainDefinition::DistanceFromSurface(FVector2D PointM, EOpenFairwaySurface Surface) const

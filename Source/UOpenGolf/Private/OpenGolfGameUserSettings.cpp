@@ -5,6 +5,7 @@
 #include "Engine/Scene.h"
 #include "HAL/IConsoleManager.h"
 #include "HDRHelper.h"
+#include "LinuxHDR.h"
 #include "RenderUtils.h"
 #include "RHI.h"
 #include "ContentStreaming.h"
@@ -119,6 +120,12 @@ void UOpenGolfGameUserSettings::ValidateSettings()
 void UOpenGolfGameUserSettings::ApplyNonResolutionSettings()
 {
     if (!IsVersionValid()) ValidateSettings();
+    if (GIsRHIInitialized && !GUsingNullRHI && !IsRunningCommandlet())
+    {
+        // Linux: report HDR support before Unreal applies the saved HDR choice, and select the matching output.
+        const bool bHDR = bUseHDRDisplayOutput && OpenGolfLinuxHDR::RefreshSupport() && IsHDRAllowed();
+        OpenGolfLinuxHDR::ConfigureOutput(bHDR, IsHDRCalibrationUsed() ? GetMaximumHDRDisplayNits() : 0);
+    }
     {
         // Unreal owns output selection for each window. Applying it may clear the requested
         // setting on a headless run or an SDR-only system.
@@ -226,10 +233,17 @@ EOpenGolfUpscaling UOpenGolfGameUserSettings::GetActiveUpscaling() const
 
 bool UOpenGolfGameUserSettings::CanUseHDR() const
 {
-    if (!GIsRHIInitialized || GUsingNullRHI || !SupportsHDRDisplayOutput() || !IsHDRAllowed()) return false;
+    if (!GIsRHIInitialized || GUsingNullRHI) return false;
+    OpenGolfLinuxHDR::RefreshSupport();
+    if (!SupportsHDRDisplayOutput() || !IsHDRAllowed()) return false;
 
     const auto Display = GetViewportDisplay();
     return !Display || Display->bHDRSupported;
+}
+
+const TCHAR* UOpenGolfGameUserSettings::GetHDRUnavailableReason()
+{
+    return OpenGolfLinuxHDR::UnavailableReason();
 }
 
 int32 UOpenGolfGameUserSettings::GetHDRDisplayPeakNits() const
@@ -256,6 +270,8 @@ void UOpenGolfGameUserSettings::ApplyHDR(bool bEnabled, int32 PeakNits, int32 Sc
     SetHDRPaperWhiteNits(SceneNits);
     SetHDRUILuminanceSeparate(bSeparateUI);
     SetHDRUILuminanceNits(UINits);
+    // On Linux, the output device must change with HDR; Unreal sets only r.HDR.EnableHDROutput.
+    OpenGolfLinuxHDR::ConfigureOutput(bEnabled && OpenGolfLinuxHDR::RefreshSupport() && IsHDRAllowed(), PeakNits);
     {
         TGuardValue<bool> RequestedHDR(bUseHDRDisplayOutput, bEnabled);
         SetHDREnabled(bEnabled && GIsRHIInitialized && !GUsingNullRHI);

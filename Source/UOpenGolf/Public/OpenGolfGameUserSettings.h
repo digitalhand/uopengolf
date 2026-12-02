@@ -53,6 +53,8 @@ public:
     static bool AreLumenReflectionsActive();
     static bool IsHardwareTracingActive();
     bool CanUseHDR() const;
+    /** Why HDR cannot be turned on, for the menu: on Linux it needs Wayland HDR for the display. */
+    static const TCHAR* GetHDRUnavailableReason();
     bool IsHDROutputActive() const;
     int32 GetHDRDisplayPeakNits() const;
     static int32 ResolveHDRPeakNits(int32 RequestedNits, int32 DisplayPeakNits);

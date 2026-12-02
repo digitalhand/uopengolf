@@ -105,7 +105,7 @@ void SMainMenu::BuildVideoFeatures(TSharedRef<SVerticalBox> Rows)
     Toggle(TEXT("HDR output"), bHDRAvailable && Video.bHDR && !RenderSettings->IsHDROutputActive()
         ? TEXT("HDR is requested. The display is currently using SDR.")
         : bHDRAvailable ? TEXT("Changes require display confirmation.")
-        : TEXT("HDR is unavailable on the current display."), &Video.bHDR, bHDRAvailable || Video.bHDR);
+        : Settings::GetHDRUnavailableReason(), &Video.bHDR, bHDRAvailable || Video.bHDR);
     if (Video.bHDR)
     {
         TArray<FString> PeakLabels{TEXT("Auto")};

@@ -1,12 +1,19 @@
 # SPDX-License-Identifier: MIT
 # Start from Actions > Package Windows > Run workflow and choose a branch or version tag.
 # Branch builds produce artifacts; version tags also attach archives to an unpublished release for review.
+# Every run cooks the Hunter Ranch course pack against the shipped cook and checks it installs. Version tags also
+# publish it to the course host (S3 behind CloudFront) and install it from there with the packaged game.
 # This public repository's self-hosted runners must never run pull request workflows.
 name: Package Windows
 run-name: Package Windows @ ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
+    inputs:
+      new_course_revision:
+        description: Publish a new course pack label even if this version already has one (a fixed course)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,8 +37,9 @@ jobs:
           sparse-checkout: |
             Config
             Assets/Scripts
+            Assets/Data/CourseDesign
       - name: Test release scripts
-        run: python3 -B -m unittest Assets.Scripts.test_project_version Assets.Scripts.test_check_package_start Assets.Scripts.test_check_package_runner
+        run: python3 -B -m unittest Assets.Scripts.test_project_version Assets.Scripts.test_check_package_start Assets.Scripts.test_check_package_runner Assets.Scripts.test_course_catalog Assets.Scripts.test_package_course Assets.Scripts.test_publish_course Assets.Scripts.test_check_course_install
       - name: Resolve version
         id: version
         # A tag that is not vX.Y.Z[-prerelease] fails here, before any runner is used.
@@ -41,7 +49,7 @@ jobs:
     name: Windows package
     needs: prepare
     runs-on: [self-hosted, Windows, X64, ue-5.8]
-    timeout-minutes: 120
+    timeout-minutes: 180
     concurrency:
       group: package-windows
       cancel-in-progress: false
@@ -52,6 +60,9 @@ jobs:
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File "{0}"
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+    outputs:
+      course_version: ${{ steps.course-label.outputs.version }}
+      course_skip: ${{ steps.course-label.outputs.skip }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,9 +97,61 @@ jobs:
           & $python -B Assets\Scripts\install_windows_dlss.py $env:UOPENGOLF_DLSS_UNREAL_PLUGIN
           exit $LASTEXITCODE
       - name: Package and start check
+        # The release version is what the course pack is cooked against.
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File Assets\Scripts\ue.ps1 Package
+          powershell -NoProfile -ExecutionPolicy Bypass -File Assets\Scripts\ue.ps1 Package -ReleaseVersion "Courses-$env:VERSION"
           exit $LASTEXITCODE
+      - name: Course pack label
+        id: course-label
+        env:
+          IS_RELEASE: ${{ needs.prepare.outputs.is_release }}
+          NEW_COURSE_REVISION: ${{ inputs.new_course_revision }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:IS_RELEASE -ne 'true') {
+              # Branch builds cook and check the pack but never publish it.
+              [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "version=1`nskip=false`n")
+              exit 0
+          }
+          $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
+          $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
+          $labelArgs = @('-B', 'Assets\Scripts\publish_course.py', 'label', '--platform', 'Windows')
+          if ($env:NEW_COURSE_REVISION -eq 'true') { $labelArgs += '--new-revision' }
+          # Reads the live catalog anonymously: skip=true when this release already lists the Windows pack.
+          $ErrorActionPreference = 'Continue'
+          $output = & $python @labelArgs
+          if ($LASTEXITCODE -ne 0) { throw "Choosing the course pack label failed (exit $LASTEXITCODE)." }
+          $text = ($output -join "`n") + "`n"
+          Write-Host $text
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, $text)
+      - name: Cook and check course pack
+        if: steps.course-label.outputs.skip != 'true'
+        env:
+          COURSE_VERSION: ${{ steps.course-label.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
+          $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
+          foreach ($old in 'Saved\CourseHosting', 'Saved\Automation\CourseInstall') {
+              if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+          }
+          # Windows PowerShell 5.1 turns native stderr into a terminating error under 'Stop'; exit codes decide.
+          $ErrorActionPreference = 'Continue'
+          & $python -B Assets\Scripts\package_course.py --engine $engineRoot --platform Win64 `
+              --base-release "Courses-$env:VERSION" --version $env:COURSE_VERSION --host Saved\CourseHosting
+          if ($LASTEXITCODE -ne 0) { throw "Cooking the course pack failed (exit $LASTEXITCODE)." }
+          # Install, play, two broken updates and removal, headless, from a local copy of the host.
+          & $python -B Assets\Scripts\check_course_install.py Packaged\Windows\UOpenGolf.exe Saved\CourseHosting `
+              Saved\Automation\CourseInstall
+          if ($LASTEXITCODE -ne 0) { throw "The course pack install check failed (exit $LASTEXITCODE)." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.course-label.outputs.skip != 'true'
+        with:
+          name: course-pack-windows
+          path: Saved/CourseHosting/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Archive
         run: |
           $ErrorActionPreference = 'Stop'
@@ -146,6 +209,7 @@ jobs:
           path: |
             Saved/Logs/
             Saved/Automation/*-package-*/
+            Saved/Automation/CourseInstall/
           if-no-files-found: ignore
           retention-days: 7
       - name: Remove package files
@@ -181,3 +245,107 @@ jobs:
           path: dist
       - name: Attach to the unpublished release
         run: bash Assets/Scripts/stage_release.sh "$TAG" "$PRERELEASE" dist/*
+
+  publish-course-windows:
+    name: Publish course pack (Windows)
+    needs: [prepare, package-windows]
+    if: needs.prepare.outputs.is_release == 'true' && needs.package-windows.outputs.course_skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The course publisher role trusts only this environment; its deployment rules allow release tags only.
+    environment: course-publish
+    permissions:
+      contents: read
+      id-token: write
+    # Shared with Package Linux, so the two platforms never write the catalog at the same time.
+    concurrency:
+      group: course-publish
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    env:
+      COURSE_VERSION: ${{ needs.package-windows.outputs.course_version }}
+      ROLE_ARN: ${{ vars.COURSE_PUBLISH_ROLE_ARN }}
+    steps:
+      - name: Check publisher role
+        run: |
+          if [[ -z "$ROLE_ARN" ]]; then
+            echo 'Set the repository variable COURSE_PUBLISH_ROLE_ARN to the course_publisher_role_arns output of digitalhand_platform.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Config
+            Assets/Scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: course-pack-windows
+          path: course-host
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.COURSE_PUBLISH_ROLE_ARN }}
+          role-session-name: uopengolf-course-publish-windows
+          aws-region: us-east-1
+      - name: Publish and check through CloudFront
+        run: python3 -B Assets/Scripts/publish_course.py upload --host course-host --version "$COURSE_VERSION" --platform Windows --verify-download
+
+  live-course-check-windows:
+    name: Install course from the live host (Windows)
+    needs: [prepare, publish-course-windows]
+    runs-on: [self-hosted, Windows, X64, ue-5.8]
+    timeout-minutes: 45
+    # No concurrency group: a pending job in package-windows would be cancelled by a later package run.
+    defaults:
+      run:
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -File "{0}"
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A separate folder, so the full LFS checkout the package job uses is left alone.
+          path: course-check
+          sparse-checkout: |
+            Config
+            Assets/Scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: uopengolf-windows
+          path: course-check-dist
+      - name: Install from the live host with the packaged game
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
+          $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
+          $gameRoot = Join-Path $env:RUNNER_TEMP 'course-check-game'
+          if (Test-Path -LiteralPath $gameRoot) { Remove-Item -LiteralPath $gameRoot -Recurse -Force }
+          New-Item -ItemType Directory -Path $gameRoot | Out-Null
+          $name = "UOpenGolf-$env:VERSION-Windows-x64"
+          $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+          & $tar -x -f "course-check-dist\$name.zip" -C $gameRoot
+          if ($LASTEXITCODE -ne 0) { throw "Extracting $name.zip failed (exit $LASTEXITCODE)." }
+          $ErrorActionPreference = 'Continue'
+          $baseUrl = & $python -B course-check\Assets\Scripts\course_catalog.py
+          if ($LASTEXITCODE -ne 0) { throw "Reading the course host address failed (exit $LASTEXITCODE)." }
+          & $python -B course-check\Assets\Scripts\check_course_install.py (Join-Path $gameRoot "$name\UOpenGolf.exe") `
+              $baseUrl (Join-Path $env:RUNNER_TEMP 'course-check-reports') --game-version $env:VERSION
+          if ($LASTEXITCODE -ne 0) { throw "Installing the course from the live host failed (exit $LASTEXITCODE)." }
+      - name: Upload live check logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: course-live-logs-windows
+          path: ${{ runner.temp }}/course-check-reports/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Remove live check files
+        if: always()
+        run: |
+          foreach ($path in (Join-Path $env:RUNNER_TEMP 'course-check-game'), (Join-Path $env:RUNNER_TEMP 'course-check-reports'),
+                  'course-check', 'course-check-dist') {
+              if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+          }

@@ -92,7 +92,12 @@ public:
         const FString LogDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("NGX"));
         IFileManager::Get().MakeDirectory(*LogDir, true);
         const FString ProjectId = GetDefault<UGeneralProjectSettings>()->ProjectID.ToString(EGuidFormats::DigitsWithHyphens);
+#if WITH_EDITOR
+        const FString RuntimeDir = FPaths::ConvertRelativePathToFull(
+            IPluginManager::Get().FindPlugin(TEXT("OpenGolfLinuxDLSS"))->GetBaseDir() / TEXT("Binaries/Linux"));
+#else
         const FString RuntimeDir = FPlatformProcess::BaseDir();
+#endif
         auto WideDir = StringCast<wchar_t>(*RuntimeDir);
         auto WideLog = StringCast<wchar_t>(*LogDir);
         const wchar_t* RuntimePaths[] = { WideDir.Get() };
@@ -116,16 +121,33 @@ public:
         return bInitialized;
     }
 
+    // Game thread. The answer depends only on the output size and mode, so NGX is asked once per change instead of
+    // taking SDKLock, which Evaluate holds on the RHI thread, every frame.
     float GetFraction(FIntPoint OutputSize, EMode Mode)
     {
         if (Mode == EMode::DLAA) return 1.0f;
-        FScopeLock Lock(&SDKLock);
-        unsigned int Width = 0, Height = 0, MaxWidth = 0, MaxHeight = 0, MinWidth = 0, MinHeight = 0;
-        float Sharpness = 0;
-        const auto Result = NGX_DLSS_GET_OPTIMAL_SETTINGS(Parameters, OutputSize.X, OutputSize.Y, Quality(Mode),
-            &Width, &Height, &MaxWidth, &MaxHeight, &MinWidth, &MinHeight, &Sharpness);
-        if (NVSDK_NGX_FAILED(Result) || Width == 0 || Height == 0) return 0;
-        return float(Width) / OutputSize.X;
+        if (OutputSize != Fraction.Size || Mode != Fraction.Mode)
+            Fraction = {OutputSize, Mode, QueryFraction(OutputSize, Mode)};
+        return Fraction.Value;
+    }
+
+    // Game thread. Evaluate frees replaced features, but it stops running once DLSS is off or has failed. This frees
+    // the current and retired features after the GPU has finished with them, and repeats each frame until none remain.
+    void ReleaseFeatures()
+    {
+        if (!bHoldsFeatures.Load()) return;
+        ENQUEUE_RENDER_COMMAND(ReleaseOpenGolfDLSSFeatures)([this](FRHICommandListImmediate& Cmd)
+        {
+            // On the RHI thread, after any Evaluate already queued.
+            Cmd.EnqueueLambda(TEXT("Release OpenGolf DLSS features"), [this](FRHICommandListBase&)
+            {
+                FScopeLock Lock(&SDKLock);
+                if (Feature.Handle) Retired.Add(MoveTemp(Feature));
+                Feature = {};
+                ReleaseFinishedRetired();
+                bHoldsFeatures.Store(!Retired.IsEmpty());
+            });
+        });
     }
 
     static NVSDK_NGX_Resource_VK Resource(IVulkanDynamicRHI& Vulkan, FRHITexture* Texture, bool bWrite = false)
@@ -142,20 +164,14 @@ public:
         const FGPUFenceRHIRef& Fence)
     {
         FScopeLock Lock(&SDKLock);
-        for (int32 Index = Retired.Num() - 1; Index >= 0; --Index)
-        {
-            if (!Retired[Index].LastUse.IsValid() || Retired[Index].LastUse->Poll())
-            {
-                NVSDK_NGX_VULKAN_ReleaseFeature(Retired[Index].Handle);
-                Retired.RemoveAtSwap(Index, EAllowShrinking::No);
-            }
-        }
+        ReleaseFinishedRetired();
 
         const VkCommandBuffer Buffer = RHI->RHIGetVkCommandBuffer(Cmd);
         if (!Feature.Handle || Feature.Input != Input.Size() || Feature.Output != Output.Size() || Feature.Mode != Mode)
         {
             if (Feature.Handle) Retired.Add(MoveTemp(Feature));
             Feature = {};
+            bHoldsFeatures.Store(true);
             NVSDK_NGX_DLSS_Create_Params Create{};
             Create.Feature.InWidth = Input.Width();
             Create.Feature.InHeight = Input.Height();
@@ -216,6 +232,7 @@ public:
             for (const auto& Item : Retired) NVSDK_NGX_VULKAN_ReleaseFeature(Item.Handle);
             Retired.Empty();
             Feature = {};
+            bHoldsFeatures.Store(false);
             if (Parameters) NVSDK_NGX_VULKAN_DestroyParameters(Parameters);
             NVSDK_NGX_VULKAN_Shutdown1(RHI->RHIGetVkDevice());
         });
@@ -232,12 +249,47 @@ private:
         bFailed.Store(true);
     }
 
+    float QueryFraction(FIntPoint OutputSize, EMode Mode)
+    {
+        FScopeLock Lock(&SDKLock);
+        unsigned int Width = 0, Height = 0, MaxWidth = 0, MaxHeight = 0, MinWidth = 0, MinHeight = 0;
+        float Sharpness = 0;
+        const auto Result = NGX_DLSS_GET_OPTIMAL_SETTINGS(Parameters, OutputSize.X, OutputSize.Y, Quality(Mode),
+            &Width, &Height, &MaxWidth, &MaxHeight, &MinWidth, &MinHeight, &Sharpness);
+        if (NVSDK_NGX_FAILED(Result) || Width == 0 || Height == 0) return 0;
+        return float(Width) / OutputSize.X;
+    }
+
+    // Needs SDKLock. Frees the retired features whose last frame the GPU has finished.
+    void ReleaseFinishedRetired()
+    {
+        for (int32 Index = Retired.Num() - 1; Index >= 0; --Index)
+        {
+            if (!Retired[Index].LastUse.IsValid() || Retired[Index].LastUse->Poll())
+            {
+                NVSDK_NGX_VULKAN_ReleaseFeature(Retired[Index].Handle);
+                Retired.RemoveAtSwap(Index, EAllowShrinking::No);
+            }
+        }
+    }
+
+    struct FFraction
+    {
+        FIntPoint Size = FIntPoint::ZeroValue;
+        EMode Mode = EMode::Off;
+        float Value = 0;
+    };
+
     bool bTriedInit = false, bSDKStarted = false, bInitialized = false;
     FCriticalSection SDKLock;
     IVulkanDynamicRHI* RHI = nullptr;
     NVSDK_NGX_Parameter* Parameters = nullptr;
     FDLSSFeature Feature;
     TArray<FDLSSFeature> Retired;
+    // Set when a feature is created or retired; cleared once ReleaseFeatures has freed them all.
+    TAtomic<bool> bHoldsFeatures{false};
+    // Game thread only.
+    FFraction Fraction;
 };
 
 class FDLSSHistory : public ITemporalUpscaler::IHistory, public FRefCountedObject
@@ -292,9 +344,11 @@ public:
         Evaluate->Velocity = Velocity;
         Evaluate->Output = Result;
         Evaluate->Fallback = Fallback;
+        // The immediate command list keeps this pass off RDG's parallel contexts (r.RDG.ParallelExecute=1 on Linux).
+        // RHIFinishExternalComputeWork accepts only the immediate context's command buffer.
         Graph.AddPass(RDG_EVENT_NAME("OpenGolf Linux DLSS"), Evaluate, ERDGPassFlags::Compute | ERDGPassFlags::Copy,
             [Context = &Context, Mode = Mode, Input, Output, Evaluate, Jitter = Inputs.TemporalJitterPixels,
-                Exposure = Inputs.PreExposure, bReset = View.bCameraCut || !Inputs.PrevHistory](FRHICommandList& Cmd)
+                Exposure = Inputs.PreExposure, bReset = View.bCameraCut || !Inputs.PrevHistory](FRHICommandListImmediate& Cmd)
         {
             const FGPUFenceRHIRef Fence = RHICreateGPUFence(TEXT("OpenGolfDLSS"));
             const FDLSSFrameTextures Textures{Evaluate->Color->GetRHI(), Evaluate->Depth->GetRHI(),
@@ -325,8 +379,13 @@ public:
     void BeginRenderViewFamily(FSceneViewFamily& Family) override
     {
         const UGameViewportClient* Viewport = GEngine ? GEngine->GameViewport : nullptr;
-        if (Mode == EMode::Off || Context.bFailed.Load() || !Viewport || Family.RenderTarget != Viewport->Viewport ||
-            Family.Views.Num() != 1 || Family.Views[0]->bIsSceneCapture || Family.GetTemporalUpscalerInterface()) return;
+        if (!Viewport || Family.RenderTarget != Viewport->Viewport) return;
+        if (Mode == EMode::Off || Context.bFailed.Load())
+        {
+            Context.ReleaseFeatures();
+            return;
+        }
+        if (Family.Views.Num() != 1 || Family.Views[0]->bIsSceneCapture || Family.GetTemporalUpscalerInterface()) return;
         const FIntPoint Size = Family.Views[0]->UnscaledViewRect.Size();
         if (Size.X <= 0 || Size.Y <= 0) return;
         const float Fraction = Context.GetFraction(Size, Mode);

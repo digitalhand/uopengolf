@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
+import re
 import sys
 from pathlib import Path
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / 'blender'))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / 'blender'))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'OpenGolfCourse/Scripts'))
 import asset_naming  # noqa: E402
 import training_turf as training  # noqa: E402
@@ -76,6 +78,25 @@ class TrainingTurfTest(unittest.TestCase):
         self.assertEqual(training.PRESETS[tuft_name]['cull_distance_m'], 150)
         self.assertEqual(training.SAMPLE_PRESETS[:2], ('DA_TurfFairwayTrainingGrass', 'DA_TurfCollarGrass'))
         self.assertTrue(set(training.SAMPLE_PRESETS) - {'DA_TurfCollarGrass'} <= set(training.PRESETS))
+
+    def test_folded_tiles_cross_region_edges_by_more_than_the_fold_moves_the_line(self):
+        # The fold moves each blade's line by its jitter, half the ground's edge wobble and half an 8-bit step of the
+        # fairway field; tiles must reach that far past an outline, or the line would show the tile grid where the
+        # jitter pushes it outward.
+        wobble = float(re.search(r"'EdgeWobbleM': ([\d.]+)", (HERE / 'turf_field.py').read_text()).group(1))
+        field_step = 2 * training.FIELD_FAIRWAY_RANGE_M / 255
+        self.assertGreaterEqual(roughs.EDGE_OVERLAP_M, training.EDGE_JITTER_M + wobble / 2 + field_step / 2)
+        first_cut = training.PRESETS['DA_TurfFirstCutTrainingGrass']
+        self.assertEqual(first_cut['edge_overlap_m'], roughs.EDGE_OVERLAP_M)
+        self.assertEqual(first_cut['edge_overlap_surfaces'], roughs.FOLDED_SURFACES)
+        self.assertEqual(training.PRESETS[roughs.preset_names(training.ROUGH)[0]]['edge_overlap_m'],
+                         roughs.EDGE_OVERLAP_M)
+        # Families without the fold keep the centre test: their blades would stand past the line.
+        for name, preset in training.PRESETS.items():
+            tiled = preset.get('placement_pattern', 'TILED') == 'TILED'
+            if preset['family'] not in training.MOWED or not tiled:
+                self.assertNotIn('edge_overlap_m', preset, name)
+                self.assertNotIn('edge_overlap_surfaces', preset, name)
 
     def test_rough_blades_catch_light_but_short_cuts_stay_upright(self):
         rough = training.BLADES[roughs.ROUGHS[training.ROUGH].blade]

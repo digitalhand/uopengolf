@@ -5,8 +5,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from Assets.Scripts.check_course_install import (MISSING_DEFINITION, check_kept, installed_version,
-                                                 write_bad_update)
+from Assets.Scripts.check_course_install import (MISSING_DEFINITION, OFFLINE_BASE, check_kept, check_live, game_args,
+                                                 installed_version, live_version, write_bad_update)
+from Assets.Scripts.course_catalog import Response
 
 DEFINITION = "/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch"
 
@@ -144,6 +145,45 @@ class CheckKeptTests(unittest.TestCase):
         installed_folder(self.profile, ["1.3"])
         with self.assertRaisesRegex(RuntimeError, "rejected"):
             check_kept(self.profile, "1.3", "1.3-badmount")
+
+
+class LiveTests(unittest.TestCase):
+    BASE = "https://d1.cloudfront.net/courses"
+
+    def fetch(self, *entries):
+        body = json.dumps({"courses": list(entries)}).encode()
+        return lambda url, method="GET": Response(200, {}, body)
+
+    @staticmethod
+    def entry(version, platform="Linux", game_version=GAME):
+        return {"id": "HunterRanch", "version": version, "platform": platform, "game_version": game_version}
+
+    def test_live_version_is_this_platforms_entry_for_the_game_version(self):
+        fetch = self.fetch(self.entry("2", "Windows"), self.entry("1", game_version="0.2.0"), self.entry("3"))
+        self.assertEqual(live_version(self.BASE, GAME, "Linux", fetch), "3")
+
+    def test_a_course_missing_from_the_live_catalog_is_reported(self):
+        with self.assertRaisesRegex(RuntimeError, "does not list"):
+            live_version(self.BASE, GAME, "Linux", self.fetch(self.entry("2", "Windows")))
+
+    def test_the_live_run_uses_the_packaged_address_then_plays_offline(self):
+        calls = []
+
+        def run(game, profile, base_url, action, report, version=None):
+            calls.append((action, base_url, version))
+        with tempfile.TemporaryDirectory() as temp:
+            installed = check_live(Path("/game"), self.BASE, Path(temp), GAME, "Linux", run=run,
+                                   fetch=self.fetch(self.entry("3")))
+        self.assertEqual(installed, "3")
+        self.assertEqual(calls, [("absent", None, None), ("install", None, None), ("play", OFFLINE_BASE, "3"),
+                                 ("remove", OFFLINE_BASE, None), ("absent", OFFLINE_BASE, None)])
+
+    def test_game_arguments_keep_the_packaged_address_when_none_is_given(self):
+        args = game_args(Path("/game"), Path("/profile"), None, "install", Path("/report"))
+        self.assertFalse(any(arg.startswith("-ini:Game:[CourseDownloads]") for arg in args))
+        args = game_args(Path("/game"), Path("/profile"), "http://127.0.0.1:9", "play", Path("/report"), "3")
+        self.assertIn("-ini:Game:[CourseDownloads]:BaseUrl=http://127.0.0.1:9", args)
+        self.assertIn("-CourseTestVersion=3", args)
 
 
 if __name__ == "__main__":

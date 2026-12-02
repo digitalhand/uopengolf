@@ -49,6 +49,13 @@ public:
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Surface")
     TObjectPtr<UMaterialInterface> Material;
+
+    /**
+     * Vegetation keeps off regions of this preset as it keeps off the level tee box, whatever surface they play as:
+     * a course's tee pads play as fairway but stay finely cut, without blades.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Surface")
+    bool bKeepVegetationOff = false;
 };
 
 UCLASS(BlueprintType)
@@ -151,6 +158,18 @@ public:
     /** Tiles sit this far into the ground so their edges never float on uneven ground. */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Tiles", meta = (ClampMin = "0", ClampMax = "0.2", Units = "m", EditCondition = "PlacementPattern == EOpenGolfPlacementPattern::Tiled"))
     float TileSinkM = 0.02f;
+
+    /**
+     * For blades whose material trims them along the course field (UseBladeMowing): a smallest tile centred on one of
+     * EdgeOverlapSurfaces is kept when its footprint, grown by this distance, reaches the preset's surface. The material
+     * then draws each edge instead of the tile grid. Needs a zero BoundaryClearanceM. Zero keeps the centre test.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Tiles", meta = (ClampMin = "0", ClampMax = "0.25", Units = "m", EditCondition = "PlacementPattern == EOpenGolfPlacementPattern::Tiled"))
+    float EdgeOverlapM = 0;
+
+    /** The surfaces edge tiles may cross onto: only those the blade material lays this preset's blades flat on. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Tiles", meta = (EditCondition = "EdgeOverlapM > 0"))
+    TArray<EOpenFairwaySurface> EdgeOverlapSurfaces;
 
     /** Distance over which rough tiles rise to full height beside fairways and tees. Zero keeps full height. */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vegetation|Tiles", meta = (ClampMin = "0", Units = "m", EditCondition = "PlacementPattern == EOpenGolfPlacementPattern::Tiled"))
@@ -302,18 +321,30 @@ public:
     double DistanceFromPlay(FVector2D PointM) const;
     /** Signed distance from the tee box: negative inside, infinite without one. */
     double TeeBoxDistance(FVector2D PointM) const;
+    /**
+     * Signed distance from the ground vegetation keeps off: the tee box and the regions whose preset sets
+     * bKeepVegetationOff. Negative inside, infinite without any.
+     */
+    double KeepOutDistance(FVector2D PointM) const;
     UFUNCTION(BlueprintPure, Category = "Terrain")
     double DistanceFromSurface(FVector2D PointM, EOpenFairwaySurface Surface) const;
     static bool Contains(const TArray<FVector2D>& Outline, FVector2D Point);
     static double DistanceToOutline(const TArray<FVector2D>& Outline, FVector2D Point);
     /** 0 when Point is inside Outline or on its edge, else its distance to the edge: Contains and DistanceToOutline in one pass. */
     static double DistanceFromOutline(const TArray<FVector2D>& Outline, FVector2D Point);
+    /**
+     * A transient copy for scattering inside AreaM (terrain metres): the regions whose bounds come within MarginM of it,
+     * in their order, and the elevation grid cut to the area and margin. Surface, height and distance queries inside
+     * the area match this definition's, up to MarginM for distances, but scan only nearby regions. Game thread only.
+     */
+    UOpenGolfTerrainDefinition* MakeWindow(const FBox2D& AreaM, double MarginM, UObject* Outer = nullptr) const;
 
 private:
     /**
      * Tiled placement, after Scatter has validated the preset: every grid cell whose whole footprint lies on the
      * preset's surface and BoundaryClearanceM from every region edge and the tee gets one tile. Other cells are halved
-     * down to the smallest tile, which needs only its centre to pass. Cells on curved ground are halved too. The
+     * down to the smallest tile, which needs only its centre to pass, or with EdgeOverlapM, a corner of its grown
+     * footprint on the surface. Cells on curved ground are halved too. The
      * distance band is judged at cell centres, so its outer edge stays soft. Yaw turns in 90 degree steps.
      */
     bool ScatterTiles(const UOpenGolfVegetationPreset& Preset, const TArray<FVector2D>* AreaOutlineM, FGroundQuery Ground,

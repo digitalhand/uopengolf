@@ -19,7 +19,7 @@ import json
 import math
 from pathlib import Path
 
-SURFACES = ("fairway", "tee", "green", "bunker")
+SURFACES = ("fairway", "tee", "fringe", "green", "bunker")
 HOLE_POINT_KEYS = ("cup_m", "tees_m", "aim_m")
 TOLERANCE_M = 0.05
 AUTHOR_NOTE = "corrected by author"
