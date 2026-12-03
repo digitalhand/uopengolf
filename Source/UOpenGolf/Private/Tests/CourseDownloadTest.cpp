@@ -108,10 +108,19 @@ namespace
             }
             if (Action == TEXT("install"))
                 return Install(W, Library, Courses, Course);
+            if (Action == TEXT("remove-incompatible"))
+            {
+                if (Library.Busy()) return false;
+                Test->TestNull(TEXT("Incompatible definition stays unmounted"), Course);
+                Test->TestTrue(TEXT("Offline browser has the incompatible receipt"), Library.IncompatiblePacks().Contains(Id));
+                Library.Uninstall(Id);
+                Test->TestFalse(TEXT("Incompatible pack removed"), Library.IsInstalled(Id));
+                return true;
+            }
             if (!Test->TestNotNull(TEXT("Installed course resolves offline"), Course))
                 return true;
             if (Action == TEXT("update"))
-                return Update(Library);
+                return Update(Library, Courses, *Course);
             if (!ExpectedVersion.IsEmpty())
             {
                 const FCoursePack* Pack = Library.Local().Find(Id);
@@ -124,7 +133,25 @@ namespace
                 Test->AddInfo(Library.Message());
                 return true;
             }
-            return Action == TEXT("play") ? Play(W, *Course) : true;
+            if (Action == TEXT("play"))
+            {
+                if (Step == 0)
+                {
+                    if (Library.Busy())
+                        return false;
+                    Test->TestTrue(TEXT("Hunter Ranch preview is loaded on startup before reinstall"), Course->Preview.IsValid());
+                    Library.Uninstall(Id);
+                    Test->TestTrue(TEXT("Removed pack offers a local reinstall offline"), Library.PendingRemovals().Contains(Id));
+                    Test->TestFalse(TEXT("Removed pack leaves the playable list"), Courses.GetCourses().Contains(Course));
+                    Library.Install(Id);
+                    Test->TestFalse(TEXT("Reinstall clears pending removal"), Library.IsPendingRemoval(Id));
+                    Test->TestTrue(TEXT("Reinstalled course is available immediately"), Courses.GetCourses().Contains(Course));
+                    Test->TestTrue(TEXT("The installed receipt is available"), Library.IsInstalled(Id));
+                    ++Step;
+                }
+                return Play(W, *Course);
+            }
+            return true;
         }
 
         bool Install(UWorld& W, UCourseDownloads& Library, UGolfCourseSubsystem& Courses, const UGolfCourseDefinition* Course)
@@ -158,7 +185,7 @@ namespace
         }
 
         /** Downloads the catalog's version of an installed, mounted course; it is opened at the next start. */
-        bool Update(UCourseDownloads& Library)
+        bool Update(UCourseDownloads& Library, UGolfCourseSubsystem& Courses, const UGolfCourseDefinition& Course)
         {
             if (Step == 0)
             {
@@ -180,6 +207,13 @@ namespace
             }
             Test->AddInfo(Library.Message());
             Test->TestTrue(TEXT("The update is downloaded for the next start"), Entry && Library.IsCurrent(*Entry));
+            Test->TestNotNull(TEXT("The mounted card keeps its actions after staging"), Library.FindInstalledDefinition(Course.GetPathName()));
+            Library.Uninstall(Id);
+            Test->TestFalse(TEXT("Removal hides the mounted revision"), Courses.GetCourses().Contains(&Course));
+            Library.Install(Id);
+            Test->TestTrue(TEXT("Reinstall restores the mounted revision"), Courses.GetCourses().Contains(&Course));
+            Test->TestFalse(TEXT("Reinstall clears the removal marker"), Library.IsPendingRemoval(Id));
+            Test->TestTrue(TEXT("The staged update survives reinstall"), Entry && Library.IsCurrent(*Entry));
             return true;
         }
 
@@ -190,6 +224,7 @@ namespace
                 auto* Controller = Cast<AUOpenGolfPlayerController>(W.GetFirstPlayerController());
                 if (!Controller)
                     return false;
+                Test->TestTrue(TEXT("Hunter Ranch preview is loaded before starting the round"), Course.Preview.IsValid());
                 OpenGolfPlay::FOpenGolfRoundSetup Setup;
                 Setup.TeeIndex = RedTees;
                 Controller->StartCourse(Course, Setup);

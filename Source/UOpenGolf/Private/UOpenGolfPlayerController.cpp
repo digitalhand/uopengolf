@@ -255,6 +255,9 @@ void AUOpenGolfPlayerController::SetupInputComponent()
     UInputAction* Turn = MakeAction(TEXT("IA_TurnAim"), EInputActionValueType::Axis1D);
     KeyMapping->MapKey(Turn, EKeys::D);
     KeyMapping->MapKey(Turn, EKeys::A).Modifiers.Add(NewObject<UInputModifierNegate>(KeyMapping));
+    // Arrow keys moving camera left/right. 
+    KeyMapping->MapKey(Turn, EKeys::Right);
+    KeyMapping->MapKey(Turn, EKeys::Left).Modifiers.Add(NewObject<UInputModifierNegate>(KeyMapping));
     Input->BindAction(Turn, ETriggerEvent::Started, this, &ThisClass::StartTurn);
     Input->BindAction(Turn, ETriggerEvent::Triggered, this, &ThisClass::HoldTurn);
     Input->BindAction(Turn, ETriggerEvent::Completed, this, &ThisClass::StopTurn);

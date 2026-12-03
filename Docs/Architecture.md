@@ -115,7 +115,7 @@ single hole from the range's own tee and cup.
 
 A course pack is a content-only plugin (for example `Plugins/HunterRanch`, category **Golf courses**) cooked separately
 from the base game into `Course.pak`/`.utoc`/`.ucas` by `Assets/Scripts/package_course.py`, which also writes a static
-`catalog.json` (version, game version, files, sizes and SHA-256) and publishes the course's derived layout data beside
+`catalog.json` (course revision, game version, course compatibility, files, sizes and SHA-256) and publishes the course's derived layout data beside
 each pack. `UCourseDownloads` reads the catalog from `[CourseDownloads] BaseUrl`, stages each file under
 `Saved/InstalledCourses/<id>`, checks its hash, then mounts the pack; `UGolfCourseSubsystem::AddCourse` lists it at
 once. A mounted pack stays open for the session. `installed.json` names the version that last opened: it mounted and
@@ -123,7 +123,8 @@ its course definition loaded. A download is recorded in `pending.json`. A new co
 mounted course opens at the next start, before the installed version. Only once it opens does `pending.json` replace
 `installed.json` and the other versions get deleted. An update that does not open is unmounted and deleted, its
 version is written to `rejected` (no longer offered), and the installed version is mounted and keeps playing.
-Uninstall also removes the files at the next start.
+Uninstall removes the files at the next start. Reinstall during the same session cancels removal and restores the
+course from its local files.
 Installed courses play offline. In the editor, course plugins are scanned directly, so a course plays without
 packaging. `Assets/Scripts/check_course_install.py` exercises the catalog, install, offline play, two updates that
 pass their checksums but do not open, and removal on a packaged build.

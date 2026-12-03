@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: MIT
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from urllib.error import URLError
 
 from Assets.Scripts.course_catalog import (Response, catalog_url, entry_problems, fetch_catalog, is_dev_version,
-                                           read_base_url)
+                                           read_base_url, read_compatibility)
 
 SHA = "ab" * 32
 
@@ -29,6 +31,8 @@ class EntryRuleTests(unittest.TestCase):
 
     def test_rejected_entries(self):
         cases = {
+            "malformed compatibility": entry(course_compatibility=[]),
+            "empty compatibility": entry(course_compatibility=""),
             "dotted version": entry(version="1.3"),
             "empty version": entry(version=""),
             "long id": entry(id="H" * 81, definition="/" + "H" * 81 + "/Course/DA.DA"),
@@ -50,6 +54,14 @@ class EntryRuleTests(unittest.TestCase):
 
 
 class VersionTests(unittest.TestCase):
+    def test_read_course_compatibility_settings(self):
+        text = "[CourseDownloads]\nCompatibilityVersion=1\nLegacyGameVersions=0.2.3, 0.2.4"
+        self.assertEqual(read_compatibility(text), ("1", ("0.2.3", "0.2.4")))
+        with TemporaryDirectory() as temp:
+            override = Path(temp) / "WindowsGame.ini"
+            override.write_text("[CourseDownloads]\nLegacyGameVersions=0.2.5", encoding="utf-8")
+            self.assertEqual(read_compatibility(text, override), ("1", ("0.2.5",)))
+
     def test_dev_versions_from_project_version_are_recognised(self):
         self.assertTrue(is_dev_version("0.2.3-dev.abc1234"))
         self.assertTrue(is_dev_version("0.2.3-rc.1.dev.abc1234"))

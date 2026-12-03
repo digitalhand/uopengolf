@@ -10,7 +10,6 @@ A pack holds only its course plugin's content. The course cook keeps the engine'
 release did not cook, instead of shipping a pack that loads without it.
 """
 import argparse
-import configparser
 import hashlib
 import json
 import os
@@ -18,7 +17,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from course_catalog import platform_compatibility
+from project_version import DEFAULT_INI, read_project_version
 
 
 ATTRIBUTION = "Course layout © OpenStreetMap contributors, available under the Open Database License 1.0"
@@ -154,16 +158,13 @@ def site_folder(args):
     return args.source or SITE_ROOT / args.course
 
 
-def project_version():
-    config = configparser.ConfigParser(strict=False, interpolation=None)
-    config.read(ROOT / "Config/DefaultGame.ini")
-    return config["/Script/EngineSettings.GeneralProjectSettings"]["ProjectVersion"]
-
-
 def main(argv=None):
     args = parse_args(argv)
     layout = layout_files(site_folder(args))
-    version = project_version()
+    settings = DEFAULT_INI.read_text(encoding="utf-8")
+    version = read_project_version(settings)
+    platform = "Windows" if args.platform == "Win64" else "Linux"
+    compatibility, _ = platform_compatibility(settings, platform)
     release = args.base_release or "Courses-" + version
     work = ROOT / "Saved/CoursePackaging"
     if args.base_release and not (work / "Releases" / release).is_dir():
@@ -181,7 +182,8 @@ def main(argv=None):
         base = paks[0]
         publish([base, base.with_suffix(".utoc"), base.with_suffix(".ucas")], args.host.resolve(),
                 {"id": args.course, "name": args.name, "definition": args.definition, "version": args.version,
-                 "platform": "Windows" if args.platform == "Win64" else "Linux", "game_version": version, "files": []},
+                 "platform": platform, "game_version": version,
+                 "course_compatibility": compatibility, "files": []},
                 layout)
 
 

@@ -45,9 +45,9 @@ public:
     /** The URL options that start a round of Course. */
     static FString TravelOptions(const UGolfCourseDefinition& Course);
 
-    /** Lists a course installed while the game runs, with its menu preview; the caller refreshes the browser. */
+    /** Registers a downloaded course and retains its menu preview. */
     void AddCourse(UGolfCourseDefinition& Course);
-    /** Takes an uninstalled course off the list for the rest of the session. */
+    /** Takes an uninstalled course off the playable list. */
     void RemoveCourse(const FSoftObjectPath& Definition);
 
     /**
@@ -61,15 +61,18 @@ public:
     TArray<OpenGolfPlay::FOpenGolfRoundPlayer> TravelRoster;
 
 private:
+    void RegisterDownloadedCourse(UGolfCourseDefinition& Course);
     void HandleLoaded();
     void SortCourses();
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UGolfCourseDefinition>> Courses;
-    // Courses installed after startup are outside the original bundle load.
+    // Runtime-registered packs supply their menu previews directly.
     UPROPERTY(Transient)
     TMap<FSoftObjectPath, TObjectPtr<UTexture2D>> InstalledPreviews;
     TSharedPtr<FStreamableHandle> Handle;
+    TSharedPtr<FStreamableHandle> PreviewHandle;
+    bool bStartupRequestsIssued = false;
     bool bLoaded = false;
     struct FRememberedSetup
     {

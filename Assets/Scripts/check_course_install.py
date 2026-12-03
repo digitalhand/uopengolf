@@ -20,7 +20,7 @@ from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from project_version import DEFAULT_INI, read_project_version  # noqa: E402  (run as a script or imported as Assets.Scripts.check_course_install)
-from course_catalog import current_platform, fetch, fetch_catalog  # noqa: E402
+from course_catalog import compatible_entries, current_platform, fetch, fetch_catalog, platform_compatibility  # noqa: E402
 
 COURSE_ID = "HunterRanch"
 # Updates that pass their checksums and still do not open: the game must keep the installed version.
@@ -29,7 +29,7 @@ MISSING_DEFINITION = f"/{COURSE_ID}/Missing/DA_Missing.DA_Missing"
 OFFLINE_BASE = "http://127.0.0.1:9"
 
 
-def game_args(game, profile, base_url, action, report, version=None):
+def game_args(game, profile, base_url, action, report, version=None, project_version=None):
     """The packaged game's command line for one test action. base_url None keeps the packaged BaseUrl."""
     args = [str(game), "-nullrhi", "-nosound", "-unattended", "-nopause", "-nosplash", "-stdout",
             f"-UserDir={profile}", "-SaveToUserDir"]
@@ -37,14 +37,18 @@ def game_args(game, profile, base_url, action, report, version=None):
         args.append(f"-ini:Game:[CourseDownloads]:BaseUrl={base_url}")
     args += [f"-CourseTestAction={action}", "-ExecCmds=Automation RunTests UOpenGolf.Course.PackagedDownload",
              "-TestExit=Automation Test Queue Empty", f"-ReportExportPath={report}", f"-abslog={report/'game.log'}"]
+    if project_version:
+        args.append(f"-ini:Game:[/Script/EngineSettings.GeneralProjectSettings]:ProjectVersion={project_version}")
+    if action == "remove-incompatible":
+        args.append("-ini:Game:[CourseDownloads]:CompatibilityVersion=incompatible-test")
     if version:
         args.append(f"-CourseTestVersion={version}")
     return args
 
 
-def run(game, profile, base_url, action, report, version=None):
+def run(game, profile, base_url, action, report, version=None, project_version=None):
     report.mkdir(parents=True, exist_ok=True)
-    args = game_args(game, profile, base_url, action, report, version)
+    args = game_args(game, profile, base_url, action, report, version, project_version)
     with (report / "stdout.log").open("wb") as log:
         result = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, timeout=150)
     path = report / "index.json"
@@ -70,18 +74,19 @@ def serve(folder):
             server.join()
 
 
-def course_entries(catalog_folder, game_version):
+def course_entries(catalog_folder, game_version, compatibility=None, legacy=()):
     """The catalog's entries for the tested course and game version, one per platform; the game ignores the rest."""
     data = json.loads((catalog_folder / "catalog.json").read_text(encoding="utf-8"))
-    entries = [entry for entry in data["courses"] if entry["id"] == COURSE_ID and entry["game_version"] == game_version]
+    entries = compatible_entries(data["courses"], COURSE_ID, game_version, compatibility, legacy)
     if not entries:
         raise RuntimeError(f"{catalog_folder / 'catalog.json'} does not list {COURSE_ID} for game version {game_version}.")
     return entries
 
 
-def installed_version(catalog_folder, game_version):
+def installed_version(catalog_folder, game_version, compatibility=None, legacy=(), platform=None):
     """The version the game installs from catalog_folder: its entries for the course must all name the same one."""
-    versions = {entry["version"] for entry in course_entries(catalog_folder, game_version)}
+    versions = {entry["version"] for entry in course_entries(catalog_folder, game_version, compatibility, legacy)
+                if platform is None or entry["platform"] == platform}
     if len(versions) != 1:
         raise RuntimeError(f"{COURSE_ID} is listed in more than one version ({sorted(versions)}); host one version.")
     return versions.pop()
@@ -92,7 +97,7 @@ def file_record(path):
     return {"name": path.name, "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}
 
 
-def write_bad_update(catalog_folder, game_version, host, kind):
+def write_bad_update(catalog_folder, game_version, host, kind, compatibility=None, legacy=(), platform=None):
     """Writes a catalog to host whose next version of the course passes its checksums but does not open.
 
     badmount: Course.pak is not a pak, so mounting fails. baddefinition: the installed pack's files under a new
@@ -101,7 +106,9 @@ def write_bad_update(catalog_folder, game_version, host, kind):
     if kind not in BAD_UPDATES:
         raise ValueError(f"Unknown bad update {kind}.")
     courses = []
-    for source in course_entries(catalog_folder, game_version):
+    for source in course_entries(catalog_folder, game_version, compatibility, legacy):
+        if platform and platform != source["platform"]:
+            continue
         entry = {key: value for key, value in source.items() if key != "layout"}
         entry["version"] = f"{source['version']}-{kind}"
         folder = host / COURSE_ID / entry["version"] / entry["platform"]
@@ -142,26 +149,25 @@ def check_kept(profile, kept, rejected):
     print(f"{rejected} rejected, {kept} kept", flush=True)
 
 
-def live_version(base_url, game_version, platform, fetch=fetch):
+def live_version(base_url, game_version, platform, fetch=fetch, compatibility=None, legacy=()):
     """The version the live catalog offers this platform's build of game_version."""
-    entries = [entry for entry in fetch_catalog(base_url, fetch)["courses"] if entry.get("id") == COURSE_ID and
-               entry.get("game_version") == game_version and entry.get("platform") == platform]
-    if not entries:
-        raise RuntimeError(f"{base_url}/catalog.json does not list {COURSE_ID} for {platform} game version {game_version}.")
-    versions = {entry["version"] for entry in entries}
-    if len(versions) != 1:
-        raise RuntimeError(f"{COURSE_ID} is listed for {platform} in more than one version ({sorted(versions)}).")
-    return versions.pop()
+    courses = compatible_entries(fetch_catalog(base_url, fetch)["courses"], COURSE_ID, game_version, compatibility, legacy)
+    for entry in courses:
+        if entry["platform"] == platform:
+            return entry["version"]
+    raise RuntimeError(f"{base_url}/catalog.json does not list {COURSE_ID} for {platform} game version {game_version}.")
 
 
-def check_live(game, base_url, reports, game_version, platform, run=run, fetch=fetch):
+def check_live(game, base_url, reports, game_version, platform, run=run, fetch=fetch, compatibility=None, legacy=()):
     """Absent and install through the packaged BaseUrl, then offline play, remove and absent. Returns the version."""
-    installed = live_version(base_url, game_version, platform, fetch)
+    installed = live_version(base_url, game_version, platform, fetch, compatibility, legacy)
     with TemporaryDirectory() as temp:
         profile = Path(temp)
         for action in ("absent", "install"):
             run(game, profile, None, action, reports / f"live-{action}")
         run(game, profile, OFFLINE_BASE, "play", reports / "live-offline-play", installed)
+        run(game, profile, OFFLINE_BASE, "play", reports / "live-offline-upgrade", installed,
+            project_version=game_version + "-upgrade-test")
         for action in ("remove", "absent"):
             run(game, profile, OFFLINE_BASE, action, reports / f"live-offline-{action}")
     return installed
@@ -174,32 +180,42 @@ def main():
     parser.add_argument("reports", type=Path)
     parser.add_argument("--game-version", help="the packaged game's ProjectVersion (default: Config/DefaultGame.ini's)")
     args = parser.parse_args()
-    game_version = args.game_version or read_project_version(DEFAULT_INI.read_text(encoding="utf-8"))
+    settings = DEFAULT_INI.read_text(encoding="utf-8")
+    game_version = args.game_version or read_project_version(settings)
+    compatibility, legacy = platform_compatibility(settings, current_platform())
     game = args.game.resolve()
     reports = args.reports.resolve()
     reports.mkdir(parents=True, exist_ok=True)
     if args.catalog.startswith("https://"):
-        installed = check_live(game, args.catalog.rstrip("/"), reports, game_version, current_platform())
+        installed = check_live(game, args.catalog.rstrip("/"), reports, game_version, current_platform(),
+                               compatibility=compatibility, legacy=legacy)
         print(f"Live {COURSE_ID} {installed} installed, played offline and removed", flush=True)
         return
     catalog_folder = Path(args.catalog).resolve()
-    installed = installed_version(catalog_folder, game_version)
+    installed = installed_version(catalog_folder, game_version, compatibility, legacy, current_platform())
     with TemporaryDirectory() as temp:
         profile = Path(temp)
         with serve(catalog_folder) as base:
             for action in ("absent", "install"):
                 run(game, profile, base, action, reports / action)
         run(game, profile, OFFLINE_BASE, "play", reports / "offline-play", installed)
+        run(game, profile, OFFLINE_BASE, "play", reports / "offline-upgrade", installed,
+            project_version=game_version + "-upgrade-test")
         for kind in BAD_UPDATES:
             with TemporaryDirectory() as host_temp:
                 host = Path(host_temp)
-                version = write_bad_update(catalog_folder, game_version, host, kind)
+                version = write_bad_update(catalog_folder, game_version, host, kind, compatibility, legacy, current_platform())
                 with serve(host) as base:
                     run(game, profile, base, "update", reports / f"update-{kind}")
             run(game, profile, OFFLINE_BASE, "play", reports / f"offline-play-after-{kind}", installed)
             check_kept(profile, installed, version)
         for action in ("remove", "absent"):
             run(game, profile, OFFLINE_BASE, action, reports / ("offline-" + action))
+        with serve(catalog_folder) as base:
+            run(game, profile, base, "install", reports / "install-before-bump")
+        run(game, profile, OFFLINE_BASE, "remove-incompatible", reports / "remove-incompatible")
+        if any(profile.rglob(f"InstalledCourses/{COURSE_ID}")):
+            raise RuntimeError("The incompatible pack still occupies disk space after uninstall.")
 
 
 if __name__ == "__main__":

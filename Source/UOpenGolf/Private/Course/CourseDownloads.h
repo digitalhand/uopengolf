@@ -15,7 +15,7 @@ struct FCoursePackFile
 
 struct FCoursePack
 {
-    FString Id, Name, Version, Definition, GameVersion;
+    FString Id, Name, Version, Definition, GameVersion, Compatibility;
     TArray<FCoursePackFile> Files;
     int64 DownloadBytes() const;
 };
@@ -41,11 +41,14 @@ public:
     void Refresh();
     void Install(const FString& Id);
     void Uninstall(const FString& Id);
-    bool IsInstalled(const FString& Id) const { return Installed.Contains(Id); }
+    bool IsInstalled(const FString& Id) const { return Installed.Contains(Id) || Incompatible.Contains(Id); }
     bool IsCurrent(const FCoursePack& Pack) const;
+    bool NeedsUpdate(const FString& Id) const { return Incompatible.Contains(Id); }
+    const TMap<FString, FCoursePack>& IncompatiblePacks() const { return Incompatible; }
     /** This catalog version was downloaded before and did not open, so it is not offered again. */
     bool WasRejected(const FCoursePack& Pack) const;
-    /** Uninstalled in this session; its files go at the next start, and it cannot be downloaded again until then. */
+    /** These local packs can be reinstalled until the next start deletes their files. */
+    const TMap<FString, FCoursePack>& PendingRemovals() const { return Removed; }
     bool IsPendingRemoval(const FString& Id) const { return Removed.Contains(Id); }
     bool Busy() const { return Request.IsValid() || !Pending.Id.IsEmpty(); }
     /** The course being downloaded, or empty. */
@@ -63,6 +66,8 @@ private:
     void Commit();
     void Finish(const FString& Message);
     void StartInstalled(const FString& Id);
+    bool IsCompatible(const FCoursePack& Pack) const;
+    void StampLegacyReceipt(const FString& Path, FCoursePack& Pack) const;
     bool ReadReceipt(const FString& Path, const FString& Id, FCoursePack& Out) const;
     bool WriteReceipt(const FString& Path, const FCoursePack& Pack) const;
     /** Makes the pending receipt the installed one. */
@@ -75,14 +80,17 @@ private:
     void RemoveOtherVersions(const FString& Id, const FString& Keep) const;
     FString Directory(const FCoursePack& Pack) const;
     FString Root, BaseUrl, GameVersion, Status, Staging;
+    FString Compatibility;
+    TArray<FString> LegacyGameVersions;
+    TMap<FString, FCoursePack> Incompatible;
     TMap<FString, FCoursePack> Installed;
     TArray<FCoursePack> Catalog;
     FCoursePack Pending;
-    TSet<FString> Removed;
+    TMap<FString, FCoursePack> Removed;
     /** Course id to the version that was downloaded but did not open. */
     TMap<FString, FString> Rejected;
     /** Packs mounted in this session; their files cannot be replaced until the next start. */
-    TSet<FString> Mounted;
+    TMap<FString, FCoursePack> Mounted;
     int32 FileIndex = 0;
     FHttpRequestPtr Request;
 };

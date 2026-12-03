@@ -99,7 +99,8 @@ void SCourseBrowser::RebuildCards()
     Cards->ClearChildren();
     Previews.Reset();
     const UGolfCourseSubsystem* Subsystem = Courses.Get();
-    const int32 Count = Subsystem ? Subsystem->GetCourses().Num() : 0;
+    const int32 Count = (Subsystem ? Subsystem->GetCourses().Num() : 0)
+        + (Downloads.IsValid() ? Downloads->IncompatiblePacks().Num() : 0);
     InstalledCount->SetText(FText::FromString(FString::Printf(TEXT("%d installed"), Count)));
     if (!Subsystem)
         return;
@@ -124,13 +125,17 @@ void SCourseBrowser::RebuildCards()
     }
     if (!Downloads.IsValid())
         return;
+    for (const auto& Pair : Downloads->PendingRemovals())
+        Cards->AddSlot()[MakeDownloadCard(Pair.Key, Pair.Value.Name, TEXT("Available on this device"))];
+    for (const auto& Pair : Downloads->IncompatiblePacks())
+        Cards->AddSlot()[MakeDownloadCard(Pair.Key, Pair.Value.Name, TEXT("Update required"))];
     // Catalog courses not installed yet; installed ones show Update and Uninstall on their own card.
     for (const FCoursePack& Pack : Downloads->Entries())
     {
         if (Downloads->IsInstalled(Pack.Id) || Downloads->IsPendingRemoval(Pack.Id))
             continue;
         // A version that was downloaded and did not open is not offered again; the catalog's next version is.
-        const FString Detail = Downloads->WasRejected(Pack)
+        FString Detail = Downloads->WasRejected(Pack)
             ? FString::Printf(TEXT("Version %s could not be opened"), *Pack.Version)
             : FString::Printf(TEXT("Version %s  ·  %.0f MB"), *Pack.Version, Pack.DownloadBytes() / 1e6);
         Cards->AddSlot()[MakeDownloadCard(Pack.Id, Pack.Name, Detail)];
@@ -140,6 +145,9 @@ void SCourseBrowser::RebuildCards()
 TSharedRef<SWidget> SCourseBrowser::MakeDownloadCard(const FString& Id, const FString& Name, const FString& Detail)
 {
     const FSlateBrush* Fill = FCoreStyle::Get().GetBrush("WhiteBrush");
+    const bool bReinstall = Downloads->IsPendingRemoval(Id);
+    const bool bNeedsUpdate = Downloads->NeedsUpdate(Id);
+    const FCoursePack* Entry = Downloads->FindEntry(Id);
     // clang-format off
     return SNew(SBox).WidthOverride(CardWidth)
         .Visibility_Lambda([this, Name] { return Filter.IsEmpty() || Name.Contains(Filter) ? EVisibility::Visible : EVisibility::Collapsed; })
@@ -152,16 +160,32 @@ TSharedRef<SWidget> SCourseBrowser::MakeDownloadCard(const FString& Id, const FS
                 + SVerticalBox::Slot().AutoHeight()
                 [
                     SNew(SButton).ButtonStyle(&Style->PrimaryButton).Tag(TEXT("CourseDownload"))
-                    .IsEnabled_Lambda([this, Id]
+                    .Visibility(!bNeedsUpdate || (Entry && !Downloads->WasRejected(*Entry)) ? EVisibility::Visible : EVisibility::Collapsed)
+                    .IsEnabled_Lambda([this, Id, bReinstall]
                     {
                         const FCoursePack* Pack = Downloads.IsValid() ? Downloads->FindEntry(Id) : nullptr;
-                        return Pack && !Downloads->Busy() && !Downloads->WasRejected(*Pack);
+                        return Downloads.IsValid() && !Downloads->Busy() && (bReinstall || (Pack && !Downloads->WasRejected(*Pack)));
                     })
                     .OnClicked_Lambda([this, Id] { if (Downloads.IsValid()) Downloads->Install(Id); return FReply::Handled(); })
                     [
                         SNew(STextBlock).Font(HudStyle::Font("Regular", MenuStyle::BodySize)).ColorAndOpacity(Style->PrimaryLabelColor)
-                        .Text_Lambda([this, Id] { return FText::FromString(Downloads.IsValid() && Downloads->DownloadingId() == Id ? TEXT("Downloading…") : TEXT("Download")); })
+                        .Text_Lambda([this, Id, bReinstall, bNeedsUpdate]
+                        {
+                            if (bReinstall)
+                                return FText::FromString(TEXT("Reinstall"));
+                            if (Downloads.IsValid() && Downloads->DownloadingId() == Id)
+                                return FText::FromString(TEXT("Downloading…"));
+                            return FText::FromString(bNeedsUpdate ? TEXT("Update") : TEXT("Download"));
+                        })
                     ]
+                ]
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(SButton).ButtonStyle(&Style->Button)
+                    .Visibility(bNeedsUpdate ? EVisibility::Visible : EVisibility::Collapsed)
+                    .IsEnabled_Lambda([this] { return Downloads.IsValid() && !Downloads->Busy(); })
+                    .OnClicked_Lambda([this, Id] { if (Downloads.IsValid()) Downloads->Uninstall(Id); return FReply::Handled(); })
+                    [ MakeText(FText::FromString(TEXT("Uninstall")), MenuStyle::BodySize) ]
                 ]
             ]
         ];

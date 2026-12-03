@@ -156,7 +156,7 @@ class CookCommandTests(unittest.TestCase):
         self.assertIn("-dlcname=HunterRanch", dlc)
         self.assertIn("-basedonreleaseversion=Courses-0.2.4", dlc)
         self.assertIn(f"-basedonreleaseversionroot={self.WORK / 'Releases'}", dlc)
-        self.assertIn("-stagingdirectory=/stage", dlc)
+        self.assertIn(f"-stagingdirectory={Path('/stage')}", dlc)
         self.assertFalse(any(arg.startswith("-createreleaseversion") for arg in dlc))
         self.assertNotIn("-build", dlc)
 

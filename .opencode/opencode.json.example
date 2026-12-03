@@ -1,0 +1,141 @@
+"_comment": "Save it to $HOME\.config\opencode\opencode.json"
+{
+    "$schema": "https://opencode.ai/config.json",
+    "model": "ollama/nemotron-agent:latest",
+    "default_agent": "plan",
+    "providers": {
+        "ollama": {
+            "models": {
+                "code-agent:latest": {
+                    "limit": {
+                        "context": 32768,
+                        "input": 28672,
+                        "output": 4096
+                    }
+                },
+                "nemotron-agent:latest": {
+                    "limit": {
+                        "context": 32768,
+                        "input": 28672,
+                        "output": 4096
+                    }
+                }
+            }
+        }
+    },
+"agents": {
+    "build": {
+        "permissions": [
+            {
+                "action": "edit",
+                "resource": "*",
+                "effect": "ask"
+            },
+            {
+                "action": "shell",
+                "resource": "*",
+                "effect": "ask"
+            },
+            {
+                "action": "shell",
+                "resource": "git status*",
+                "effect": "allow"
+            },
+            {
+                "action": "shell",
+                "resource": "git diff*",
+                "effect": "allow"
+            },
+            {
+                "action": "shell",
+                "resource": "git commit*",
+                "effect": "deny"
+            },
+            {
+                "action": "shell",
+                "resource": "git push*",
+                "effect": "deny"
+            },
+            {
+                "action": "subagent",
+                "resource": "*",
+                "effect": "ask"
+            },
+            {
+                "action": "edit",
+                "resource": "C:/Program Files/Epic Games/UE_5.8/Engine/*",
+                "effect": "deny"
+            }
+        ]
+    },
+    "plan": {
+        "permissions": [
+            {
+                "action": "edit",
+                "resource": "*",
+                "effect": "deny"
+            },
+            {
+                "action": "shell",
+                "resource": "*",
+                "effect": "ask"
+            },
+            {
+                "action": "shell",
+                "resource": "git status*",
+                "effect": "allow"
+            },
+            {
+                "action": "shell",
+                "resource": "git diff*",
+                "effect": "allow"
+            },
+            {
+                "action": "subagent",
+                "resource": "*",
+                "effect": "ask"
+            }
+        ]
+    }
+},
+    "compaction": {
+        "auto": true,
+        "background": false,
+        "keep": {
+            "tokens": 8192
+        },
+        "buffer": "20%"
+    },
+    "references": {
+        "unreal-source": {
+            "path": "C:/Program Files/Epic Games/UE_5.8/Engine/Source",
+            "description": "Authoritative Unreal Engine 5.8 C++ API declarations, types, classes, functions and implementation. Consult before making claims about Unreal Engine APIs."
+        },
+        "unreal-plugins": {
+            "path": "C:/Program Files/Epic Games/UE_5.8/Engine/Plugins",
+            "description": "Unreal Engine 5.8 plugin source, including Enhanced Input, gameplay systems and other engine plugins."
+        }
+    },
+    "permissions": [
+        {
+            "action": "external_directory",
+            "resource": "*",
+            "effect": "ask"
+        },
+        {
+            "action": "external_directory",
+            "resource": "C:/Program Files/Epic Games/UE_5.8/Engine/*",
+            "effect": "allow"
+        },
+        {
+            "action": "read",
+            "resource": "C:/Program Files/Epic Games/UE_5.8/Engine/*",
+            "effect": "allow"
+        },
+        {
+            "action": "edit",
+            "resource": "C:/Program Files/Epic Games/UE_5.8/Engine/*",
+            "effect": "deny"
+        }
+    ]
+}

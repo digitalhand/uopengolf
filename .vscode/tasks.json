@@ -1,0 +1,67 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "uopengolf: refresh compile commands",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/Assets/Scripts/ue.sh", "compilecommands"],
+      "windows": {
+        "command": "powershell.exe",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/Assets/Scripts/ue.ps1", "CompileCommands"]
+      },
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "uopengolf: build editor",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/Assets/Scripts/ue.sh", "build"],
+      "windows": {
+        "command": "powershell.exe",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/Assets/Scripts/ue.ps1", "Build"]
+      },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "uopengolf: generate VS Code project",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/Assets/Scripts/ue.sh", "projectfiles"],
+      "windows": {
+        "command": "powershell.exe",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/Assets/Scripts/ue.ps1", "ProjectFiles"]
+      },
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "uopengolf: smoke",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/Assets/Scripts/ue.sh", "smoke"],
+      "windows": {
+        "command": "powershell.exe",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/Assets/Scripts/ue.ps1", "Smoke"]
+      },
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Unreal: Run C++ Unit Tests",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/Assets/Scripts/ue.sh", "test", "--filter", "UOpenGolf.Physics"],
+      "windows": {
+        "command": "powershell.exe",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/Assets/Scripts/ue.ps1", "Test", "-Filter", "UOpenGolf.Physics"]
+      },
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    }
+  ]
+}

@@ -20,6 +20,19 @@ def listed(version, platform="Linux", game_version="0.2.4", course="HunterRanch"
 
 
 class LabelTests(unittest.TestCase):
+    def test_compatible_release_reuses_latest_tagged_revision(self):
+        catalog = {"courses": [listed("14"), dict(listed("2"), course_compatibility="1"),
+                               dict(listed("10"), course_compatibility="1"),
+                               dict(listed("12"), course_compatibility="2")]}
+        label = label_for(catalog, "HunterRanch", "Linux", "0.2.5", compatibility="1", legacy=("0.2.4",))
+        self.assertEqual(label, ("10", True))
+
+    def test_verified_legacy_reused_and_format_bump_allocates_new_label(self):
+        catalog = {"courses": [listed("3"), dict(listed("4"), course_compatibility="1")]}
+        self.assertEqual(label_for(catalog, "HunterRanch", "Linux", "0.2.5", compatibility="2"), ("5", False))
+        self.assertEqual(label_for(catalog, "HunterRanch", "Linux", "0.2.5", compatibility="2",
+                                   legacy=("0.2.4",)), ("3", True))
+
     def test_first_publish_is_one(self):
         self.assertEqual(label_for({"courses": []}, "HunterRanch", "Linux", "0.2.4"), ("1", False))
 
