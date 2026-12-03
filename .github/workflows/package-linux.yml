@@ -41,6 +41,8 @@ jobs:
             Assets/Images/Icons/png
             Assets/Data/CourseDesign
             Plugins/OpenGolfCourse/Scripts/build_course.py
+            Plugins/OpenGolfSavanna/Scripts/savanna_hole.py
+            Docs/CourseDesign/map_building_standard.md
             Plugins/OpenGameUpdate/Resources
       - name: Install package tools
         # rpmbuild for the .rpm tests; dash is /bin/sh on Ubuntu, for the update helper's tests.
