@@ -107,6 +107,13 @@ namespace OpenFairway
             {
                 RecalibrateTurf(Catalog[static_cast<int32>(Turf)], PortedFairway);
             }
+            auto SetRollDistance = [&](ESurface Surface, float Feet)
+            {
+                auto& Turf = Catalog[static_cast<int32>(Surface)];
+                Turf.RollingFriction = StimpRollingFriction(Feet * MetersPerFoot, Turf.GrassViscosity, Turf.GrassFormDrag);
+            };
+            SetRollDistance(ESurface::Fairway, FairwaySpeed::StandardStimpFeet);
+            SetRollDistance(ESurface::Rough, 1.0f);
             return Catalog;
         }
     } // namespace SurfacesDetail
@@ -204,14 +211,8 @@ namespace OpenFairway
     float FairwaySpeed::RollingFriction(float StimpFeet)
     {
         const FSurfacePhysicsSettings& Fairway = SurfaceCatalog::Get(ESurface::Fairway);
-        const float Reading = Clamp(StimpFeet);
-        if (FMath::IsNearlyEqual(Reading, StandardStimpFeet, 1e-3f))
-        {
+        if (Clamp(StimpFeet) == StandardStimpFeet)
             return Fairway.RollingFriction;
-        }
-        // The fitted value times the solve's ratio: the solve's own error near the standard cancels.
-        auto Solve = [&Fairway](float Feet)
-        { return SurfacesDetail::StimpRollingFriction(Feet * MetersPerFoot, Fairway.GrassViscosity, Fairway.GrassFormDrag); };
-        return Fairway.RollingFriction * Solve(Reading) / Solve(StandardStimpFeet);
+        return SurfacesDetail::StimpRollingFriction(Clamp(StimpFeet) * MetersPerFoot, Fairway.GrassViscosity, Fairway.GrassFormDrag);
     }
 } // namespace OpenFairway

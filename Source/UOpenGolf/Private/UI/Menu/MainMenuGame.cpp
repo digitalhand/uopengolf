@@ -47,8 +47,8 @@ void SMainMenu::BuildGame(TSharedRef<SVerticalBox> Rows)
             {TEXT("Off"), TEXT("3 ft"), TEXT("6 ft")}, {0, 3, 6});
     AddPreference(Rows, TEXT("Stimp"), TEXT("Green speed for Training and the starting choice for new rounds. Higher stimp means faster greens."), &P::Stimp,
         {TEXT("8 ft"), TEXT("9 ft"), TEXT("10 ft"), TEXT("11 ft"), TEXT("12 ft"), TEXT("13 ft"), TEXT("14 ft"), TEXT("15 ft")}, {8, 9, 10, 11, 12, 13, 14, 15});
-    AddPreference(Rows, TEXT("Fairway speed"), TEXT("Every fairway in the game, from the next shot. Standard is the calibrated fairway."), &P::FairwayStimpTenths,
-        {TEXT("6 ft"), TEXT("Standard (7.4 ft)"), TEXT("8 ft"), TEXT("9 ft"), TEXT("10 ft")}, {60, 74, 80, 90, 100});
+    AddPreference(Rows, TEXT("Fairway speed"), TEXT("Fairway speed for Training and the starting choice for new rounds."), &P::FairwayStimpTenths,
+        {TEXT("2.5 ft"), TEXT("3.0 ft"), TEXT("3.5 ft"), TEXT("4.0 ft"), TEXT("4.5 ft"), TEXT("5.0 ft"), TEXT("5.5 ft"), TEXT("6.0 ft")}, {25, 30, 35, 40, 45, 50, 55, 60});
     // In a round the wind is the round's own, shown but not changed here.
     if (const AUOpenGolfGameMode* Mode = RoundMode(Controller.Get()))
         AddChoice(Rows, TEXT("Wind"), FString::Printf(TEXT("Random for each round and fixed over the course; read against hole %d's tee shot."), Mode->GetHoleNumber()),

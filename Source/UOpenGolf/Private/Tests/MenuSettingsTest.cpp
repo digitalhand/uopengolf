@@ -45,10 +45,10 @@ bool FMenuPreferencesTest::RunTest(const FString&)
     for(int32 Radius:{0,3,6}){P.GimmieFeet=Radius;P.Validate();TestEqual(TEXT("Approved radius"),P.GimmieFeet,Radius);}
     // The old 5, 8 and 10 ft choices became 6 ft when the radius was cut to 3 or 6 ft.
     for(int32 Radius:{5,8,10}){P.GimmieFeet=Radius;P.Validate();TestEqual(TEXT("An old radius becomes 6 ft"),P.GimmieFeet,6);}
-    TestEqual(TEXT("Fairway speed starts at the standard 7.4 ft"),GolfSettings::FPreferences().FairwayStimpTenths,74);
-    for(int32 Tenths:{60,74,80,90,100}){P.FairwayStimpTenths=Tenths;P.Validate();TestEqual(TEXT("Approved fairway speed"),P.FairwayStimpTenths,Tenths);}
-    P.FairwayStimpTenths=75;P.Validate();TestEqual(TEXT("An unknown fairway speed plays the standard"),P.FairwayStimpTenths,74);
-    TestEqual(TEXT("Fairway speed in feet"),GolfSettings::FairwayStimpFeet(P),7.4f);
+    TestEqual(TEXT("Fairway speed starts at the standard 4.0 ft"),GolfSettings::FPreferences().FairwayStimpTenths,40);
+    for(int32 Tenths:{25,30,35,40,45,50,55,60}){P.FairwayStimpTenths=Tenths;P.Validate();TestEqual(TEXT("Approved fairway speed"),P.FairwayStimpTenths,Tenths);}
+    P.FairwayStimpTenths=74;P.Validate();TestEqual(TEXT("An unknown fairway speed plays the standard"),P.FairwayStimpTenths,40);
+    TestEqual(TEXT("Fairway speed in feet"),GolfSettings::FairwayStimpFeet(P),4.0f);
     TestEqual(TEXT("Auto fast-forward starts at 4.5 s"),GolfSettings::FPreferences().AutoFastForwardTenths,45);
     for(int32 Tenths:{0,35,40,45,50,55,60,65}){P.AutoFastForwardTenths=Tenths;P.Validate();TestEqual(TEXT("Approved auto fast-forward delay"),P.AutoFastForwardTenths,Tenths);}
     for(int32 Tenths:{-5,10,30,37,70,999}){P.AutoFastForwardTenths=Tenths;P.Validate();TestEqual(TEXT("An unknown auto fast-forward delay plays 4.5 s"),P.AutoFastForwardTenths,45);}
@@ -68,7 +68,7 @@ bool FMenuPreferencesTest::RunTest(const FString&)
     TestEqual(TEXT("Spin mode retained before connection"),Monitor->GetSpinMode(),ESquareSpinMode::Calculated);
     Monitor->SetSpinMode(ESquareSpinMode::Measured);TestEqual(TEXT("Measured selectable"),Monitor->GetSpinMode(),ESquareSpinMode::Measured);
     const FString File=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Automation")/(FGuid::NewGuid().ToString()+TEXT(".ini")));
-    P.CalculatedSpin=1;P.AutoTee=0;P.GimmieFeet=6;P.FairwayStimpTenths=90;P.AutoFastForwardTenths=50;TestTrue(TEXT("Write preferences"),P.WriteConfig(File));
+    P.CalculatedSpin=1;P.AutoTee=0;P.GimmieFeet=6;P.FairwayStimpTenths=55;P.AutoFastForwardTenths=50;TestTrue(TEXT("Write preferences"),P.WriteConfig(File));
     GConfig->UnloadFile(File);
     GolfSettings::FPreferences Loaded;Loaded.ReadConfig(File);
     TestTrue(TEXT("Preferences survive disk round trip"),P==Loaded);

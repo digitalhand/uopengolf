@@ -1701,3 +1701,7 @@ Full `UOpenGolf.Visual.CoastalTerrain` (default cloud drift), scale 1 → 4:
 Canopy-box sparkle (> 16/255, boxes include sky) fell from 0.153% to 0.050% at the tee, 0.077% to 0.059% at the green, 0.120% to 0.057% at the edge and 0.184% to 0.095% at the bunker. The tee's top 40% went from 1.089% to 0.080%. The cloud pass went from 0.22–0.28 ms to 0.76–0.98 ms in these views. The slow-moving camera (a 5 cm slide per frame) showed continuous cloud banks with no smearing in the start, middle and end frames. Camera rotation, the DebugGame editor, packaged rendering and Windows remain unchecked.
 
 At scale 1, part of the clouds' fine grain was this sampling noise. At scale 4 the cloud bodies look softer; the shapes are unchanged. Sharper billows would need a material change, which needs its own shimmer check.
+
+### Course fairway speed and fixed rough roll
+
+Training and new rounds default to 4.0 ft fairways and 10 ft greens. Course setup allows 2.5 to 6.0 ft fairways in half-foot steps. Rough measures 1.0 ft. The gameplay regression pins reflect the shorter rollout. The reference drive carries 248.05 yd and finishes at 263.96 yd, down from 267.21 yd on the fitted fairway.

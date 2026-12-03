@@ -10,6 +10,7 @@
 #include "GolfCourseDefinition.h"
 #include "Misc/AutomationTest.h"
 #include "OpenFairwayBall.h"
+#include "OpenGolfSettings.h"
 #include "OpenGolfEnvironment.h"
 #include "Play/OpenGolfRoundSetup.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -86,6 +87,7 @@ namespace RoundSelectionTestDetail
                 bStarted = true;
                 Mode->SetPlayMode(EOpenGolfPlayMode::Hole, Course, &Setup);
                 Test->TestTrue(TEXT("The round keeps its setup"), Mode->GetRoundSetup() == Setup);
+                GolfSettings::ApplyRuntime(Mode->GetWorld());
                 CheckConditions(*Mode);
             }
             const int32 Count = Setup.Holes.Num();
@@ -98,11 +100,15 @@ namespace RoundSelectionTestDetail
                 }
                 Test->TestTrue(TEXT("The last picked hole ends the round"), Mode->IsRoundComplete());
                 Test->TestEqual(TEXT("The card numbers the holes played"), Mode->GetCompletedHoleNumbers(), Setup.Holes);
+                Mode->SetPlayMode(EOpenGolfPlayMode::Range);
+                Test->TestEqual(TEXT("Training restores its fairway speed"), Mode->GetBall()->FairwayStimpFeet,
+                    GolfSettings::FairwayStimpFeet(GolfSettings::Get()));
                 return true;
             }
             if (Mode->GetHoleNumber() != Setup.Holes[Holed])
                 return false;
             Test->TestTrue(FString::Printf(TEXT("Hole %d is open before its hole out"), Setup.Holes[Holed]), !Mode->IsRoundComplete());
+            Test->TestEqual(TEXT("Each hole plays the round's fairway speed"), Mode->GetBall()->FairwayStimpFeet, Setup.FairwayStimpTenths / 10.0f);
             Test->TestEqual(TEXT("Each hole plays the round's green speed"), Mode->GetBall()->GreenStimpFeet, static_cast<float>(Setup.GreenStimpFeet));
             Test->TestEqual(TEXT("Each hole plays the round's Gimmie"), Mode->GetGimmieRadiusFeet(), static_cast<float>(Setup.AppliedGimmieFeet()));
             FOpenFairwayShotResult Rest;
@@ -137,6 +143,7 @@ bool FRoundSelectionBackNineTest::RunTest(const FString&)
         return false;
     FOpenGolfRoundSetup Setup;
     Setup.GreenStimpFeet = 12;
+    Setup.FairwayStimpTenths = 60;
     Setup.WindSpeedMph = MaxRoundWindMph;
     Setup.WindFromDeg = WorldFrom(9, 90.0f);
     Setup.bGimmie = true;

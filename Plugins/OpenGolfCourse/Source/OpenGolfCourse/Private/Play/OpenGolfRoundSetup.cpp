@@ -78,6 +78,8 @@ namespace OpenGolfPlay
         using namespace RoundSetupDetail;
         TeeIndex = FMath::Clamp(TeeIndex, 0, FMath::Max(TeeCount - 1, 0));
         GreenStimpFeet = FMath::Clamp(GreenStimpFeet, MinRoundStimpFeet, MaxRoundStimpFeet);
+        if (FairwayStimpTenths < 25 || FairwayStimpTenths > 60 || FairwayStimpTenths % 5 != 0)
+            FairwayStimpTenths = 40;
         WindFromDeg = WholeDirection(WindFromDeg);
         WindSpeedMph = FMath::Clamp(WindSpeedMph, 0, MaxRoundWindMph);
         GimmieFeet = NearestGimmieFeet(GimmieFeet);
@@ -107,7 +109,7 @@ namespace OpenGolfPlay
     FString FOpenGolfRoundSetup::ToOptions() const
     {
         using namespace RoundSetupDetail;
-        FString Options = FString::Printf(TEXT("?TeeIndex=%d?Stimp=%d?WindMph=%d?WindFrom=%d?Gimmie=%d"), TeeIndex, GreenStimpFeet, WindSpeedMph,
+        FString Options = FString::Printf(TEXT("?TeeIndex=%d?Stimp=%d?FairwayStimpTenths=%d?WindMph=%d?WindFrom=%d?Gimmie=%d"), TeeIndex, GreenStimpFeet, FairwayStimpTenths, WindSpeedMph,
             FMath::RoundToInt(WindFromDeg), AppliedGimmieFeet());
         if (!Holes.IsEmpty())
             Options += TEXT("?Holes=") + FormatHoles(Holes);
@@ -120,6 +122,7 @@ namespace OpenGolfPlay
         FOpenGolfRoundSetup Setup = Defaults;
         FindInt(Options, TEXT("TeeIndex"), Setup.TeeIndex);
         FindInt(Options, TEXT("Stimp"), Setup.GreenStimpFeet);
+        FindInt(Options, TEXT("FairwayStimpTenths"), Setup.FairwayStimpTenths);
         FindInt(Options, TEXT("WindMph"), Setup.WindSpeedMph);
         int32 WholeNumber = 0;
         if (FindInt(Options, TEXT("WindFrom"), WholeNumber))
@@ -139,7 +142,7 @@ namespace OpenGolfPlay
 
     bool FOpenGolfRoundSetup::operator==(const FOpenGolfRoundSetup& Other) const
     {
-        return TeeIndex == Other.TeeIndex && GreenStimpFeet == Other.GreenStimpFeet && WindSpeedMph == Other.WindSpeedMph &&
+        return TeeIndex == Other.TeeIndex && GreenStimpFeet == Other.GreenStimpFeet && FairwayStimpTenths == Other.FairwayStimpTenths && WindSpeedMph == Other.WindSpeedMph &&
                WindFromDeg == Other.WindFromDeg && bGimmie == Other.bGimmie && GimmieFeet == Other.GimmieFeet && Holes == Other.Holes;
     }
 

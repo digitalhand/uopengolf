@@ -50,6 +50,7 @@ namespace OpenGolfPlay
         /** The course's tee set, by its index on the first hole. */
         int32 TeeIndex = 0;
         int32 GreenStimpFeet = 10;
+        int32 FairwayStimpTenths = 40;
         /** Whole mph, 0 (no wind) to MaxRoundWindMph. */
         int32 WindSpeedMph = 0;
         /**

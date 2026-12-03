@@ -323,7 +323,7 @@ bool FOpenFairwayRolloutRegressionTest::RunTest(const FString& Parameters)
         const FShotSimulationResult Mid = ShotSimulator::Simulate(MakeLaunch(109.0f, 13.8f, 0.0f, 4242.0f, 0.0f), ESurface::Fairway, Current);
         const FShotSimulationResult High = ShotSimulator::Simulate(MakeLaunch(78.0f, 23.5f, 0.0f, 7528.0f, 0.0f), ESurface::Fairway, Current);
         AddInfo(FString::Printf(TEXT("Roll: 109 mph / 13.8 deg / 4242 rpm %.1f yd, 78 mph / 23.5 deg / 7528 rpm %.1f yd"), RollYd(Mid), RollYd(High)));
-        TestTrue(TEXT("109 mph, 13.8 deg, 4,242 rpm releases 8-16 yd"), RollYd(Mid) > 8.0f && RollYd(Mid) < 16.0f);
+        TestTrue(TEXT("109 mph, 13.8 deg, 4,242 rpm releases 6-9 yd on the 4 ft fairway"), RollYd(Mid) > 6.0f && RollYd(Mid) < 9.0f);
         TestTrue(TEXT("78 mph, 23.5 deg, 7,528 rpm holds within 0.5-5 yd"), RollYd(High) > 0.5f && RollYd(High) < 5.0f);
     }
 

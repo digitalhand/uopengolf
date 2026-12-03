@@ -12,6 +12,7 @@
 #include "UI/Menu/CourseScorecard.h"
 #include "Course/RoundConditions.h"
 #include "UI/Hud/HudNavigation.h"
+#include "UI/Hud/FrameRateDisplay.h"
 #include "UI/Hud/TrainingControls.h"
 
 #include "Camera/CameraActor.h"
@@ -44,6 +45,8 @@
 #include "Training/TrainingSession.h"
 #include "UI/Hud/ReplayShotPanel.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
+#include "Widgets/SViewport.h"
 
 namespace
 {
@@ -362,6 +365,28 @@ void AUOpenGolfPlayerController::StartCourse(const UGolfCourseDefinition& Course
 
 bool AUOpenGolfPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+    if (Params.Key == EKeys::H)
+    {
+        if (Params.Event == IE_Pressed)
+        {
+            const auto Modifiers = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetModifierKeys() : FModifierKeysState();
+            const bool bCtrl = Modifiers.IsControlDown() || IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl);
+            const bool bShift = Modifiers.IsShiftDown() || IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
+            bConsumedFrameRateKey = bCtrl && bShift && !bMainMenuOpen;
+            if (bConsumedFrameRateKey)
+            {
+                if (auto* Display = ULocalPlayer::GetSubsystem<UFrameRateDisplay>(GetLocalPlayer()))
+                    Display->bVisible = !Display->bVisible;
+                return true;
+            }
+        }
+        else if (bConsumedFrameRateKey)
+        {
+            if (Params.Event == IE_Released)
+                bConsumedFrameRateKey = false;
+            return true;
+        }
+    }
     if (Params.Key == EKeys::T && (Params.Event == IE_Pressed || Params.Event == IE_Repeat) &&
         (IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl) ||
          (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown())))
@@ -446,8 +471,20 @@ void AUOpenGolfPlayerController::SetPlacingBall(bool bPlacing)
         return;
     bPlacingBall = bCanPlace;
     CurrentMouseCursor = bPlacingBall ? EMouseCursor::Crosshairs : EMouseCursor::Default;
-    if (IsLocalController() && FSlateApplication::IsInitialized())
-        FSlateApplication::Get().OnCursorSet();
+    if (ULocalPlayer* LocalPlayer = GetLocalPlayer(); LocalPlayer && FSlateApplication::IsInitialized())
+    {
+        auto& Slate = FSlateApplication::Get();
+        if (bPlacingBall && LocalPlayer->ViewportClient)
+        {
+            // The viewport queries the controller's cursor only while it has focus or mouse capture.
+            // Clicking the Place Ball button can leave focus on the toolbar until the next ground click.
+            const TSharedPtr<SViewport> Viewport = LocalPlayer->ViewportClient->GetGameViewportWidget();
+            const TSharedPtr<FSlateUser> User = LocalPlayer->GetSlateUser();
+            if (Viewport && User)
+                Slate.SetUserFocus(User->GetUserIndex(), Viewport, EFocusCause::SetDirectly);
+        }
+        Slate.OnCursorSet();
+    }
 }
 
 void AUOpenGolfPlayerController::HandleLeftClick()

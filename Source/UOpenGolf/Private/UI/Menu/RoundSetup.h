@@ -65,6 +65,7 @@ public:
     /** The player's tee selector. */
     static const FName TeesTag;
     static const FName GreenSpeedTag;
+    static const FName FairwaySpeedTag;
     static const FName StartTag;
     static const FName ResetTag;
     /** The checkbox of hole Number. */
@@ -87,7 +88,7 @@ private:
     TSharedRef<SWidget> MakeMatch();
     TSharedRef<SWidget> MakeCourse();
     TSharedRef<SWidget> MakeTees();
-    TSharedRef<SWidget> MakeGreenSpeed();
+    TSharedRef<SWidget> MakeSpeedSlider(bool bFairway);
     TSharedRef<SWidget> MakeGimmieSwitch();
     TSharedRef<SWidget> MakeGimmieRadius();
     TSharedRef<SWidget> MakeHoles();

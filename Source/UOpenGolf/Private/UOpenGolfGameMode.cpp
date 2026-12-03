@@ -355,6 +355,7 @@ bool AUOpenGolfGameMode::SetPlayMode(EOpenGolfPlayMode Mode, const UGolfCourseDe
     if (Course) RoundConditions::ApplyDaylight(GetWorld());
     if (Course && !Course->Layout.IsEmpty()) ActivateCourseHole();
     UE_LOG(LogUOpenGolfGameMode, Log, TEXT("Play mode: %s."), Mode == EOpenGolfPlayMode::Hole ? TEXT("hole") : TEXT("range"));
+    if (Mode != EOpenGolfPlayMode::Hole) StartSessionDefaults();
     ResetBallToTee();
     return true;
 }
@@ -770,7 +771,7 @@ void AUOpenGolfGameMode::StartSessionDefaults()
     if (Ball)
     {
         Ball->GreenStimpFeet = Course ? RoundSetup.GreenStimpFeet : Preferences.Stimp;
-        Ball->FairwayStimpFeet = GolfSettings::FairwayStimpFeet(Preferences);
+        Ball->FairwayStimpFeet = Course ? RoundSetup.FairwayStimpTenths / 10.0f : GolfSettings::FairwayStimpFeet(Preferences);
     }
     // A course round's wind is fixed (the range holds it there); Training starts from the preference.
     if (Range && Course) Range->SetWind(RoundSetup.WindMph(), RoundSetup.WindFromDeg);
