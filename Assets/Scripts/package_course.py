@@ -28,7 +28,7 @@ LAYOUT_FILES = ("source_layout.json", "source.geojson")
 OPTIONAL_LAYOUT_FILES = ("corrections.json",)
 LICENCE_FILE = "LICENSE.md"
 NAME = re.compile(r"[A-Za-z0-9_-]+")
-RELEASE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+RELEASE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*", re.ASCII)
 HASH_CHUNK = 1 << 20
 BASE_CONTENT_HINT = ('If the log says "is being referenced by DLC", the course uses content the base game does not '
                      "ship. Add its folder to DirectoriesToAlwaysCook in Config/DefaultGame.ini (the game must be "
