@@ -8,7 +8,10 @@ Intermediate/
 Saved/
 .vs/
 .idea/
-.vscode/
+.vscode/*
+# Do this form Linux first. 
+!.vscode/tasks.json
+!.vscode/extensions.json
 *.sln
 *.suo
 *.sdf
@@ -25,7 +28,8 @@ Saved/
 *.slnx
 
 # Agents
-AGENTS.md
+# Allowing for local LLM
+#AGENTS.md
 CLAUDE.md
 CLAUDE.local.md
 .claude

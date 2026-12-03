@@ -334,20 +334,20 @@ install the first release with Linux updates by hand once, and later releases up
 
 ### Course packs
 
-Downloadable courses are released separately from the game, as content-only packs for one game version. The package
-workflows cook, check and publish them; nobody uploads packs from a workstation.
+Downloadable courses ship as platform-specific content packs. Compatible game releases share the same pack.
 
-**Every run**, after the game package and its start check, the package job:
+**Package job**
 
-1. records the shipped cook as release version `Courses-<version>` (`ue.sh package --release-version`,
-   `ue.ps1 Package -ReleaseVersion`), so the pack is cooked against exactly what players install;
-2. picks the pack's label with `publish_course.py label` (branch builds use `1` and never publish);
-3. cooks Hunter Ranch against that release with `package_course.py --base-release`, publishing the layout from
-   `Assets/Data/CourseDesign/HunterRanch/`;
-4. runs `check_course_install.py` on the packaged game against a local copy of the host;
-5. uploads the host folder as the `course-pack-<platform>` artifact.
+1. Record the shipped cook as release version `Courses-<version>` with `ue.sh package --release-version` or
+   `ue.ps1 Package -ReleaseVersion`.
+2. On release builds, check the live catalog with `publish_course.py label`. Reuse a compatible published pack
+   unless the workflow requests a new revision. Branch builds use the local label `1`.
+3. When a cook is needed, cook Hunter Ranch with `package_course.py --base-release` and include the layout from
+   `Assets/Data/CourseDesign/HunterRanch/`.
+4. Check the new pack with `check_course_install.py` against a local copy of the host and upload that folder as the
+   `course-pack-<platform>` artifact.
 
-**Version tags** then run two more jobs per platform:
+**Version tags** then check the live pack on each platform. Publishing runs when the job produced a new pack.
 
 - **Publish course pack** (GitHub-hosted Ubuntu) assumes the `uopengolf-course-publisher` role through GitHub OIDC; no
   AWS keys are stored. `publish_course.py upload --verify-download`:
@@ -357,7 +357,8 @@ workflows cook, check and publish them; nobody uploads packs from a workstation.
   4. waits until CloudFront serves the entry, then checks every file's size and SHA-256.
 - **Install course from the live host** (self-hosted) extracts the platform's package artifact and runs
   `check_course_install.py <game> <BaseUrl>`. The game keeps its packaged `BaseUrl` for absent and install, then plays
-  offline, uninstalls and checks it is absent.
+  offline. A second offline launch overrides the game version to exercise a compatible update. The test also
+  reinstalls the course in-session, uninstalls it and checks it is absent on the following launch.
 
 **What a pack may use.** A pack holds only its course plugin's content; everything else it refers to must already be in
 the base game it is cooked against.
@@ -388,18 +389,21 @@ courses/<id>/<label>/layout/                                 the OpenStreetMap-d
 
 **Labels** are whole numbers, because the game accepts only letters, digits, `_` and `-` in a version.
 
-- Both platforms of one game version share a label, and each new game version takes the course's next number.
-- A run whose platform is already listed for its game version skips the course steps, so re-running a release
-  publishes nothing new.
-- To publish a fixed course for a game version that is already listed, run the workflow with **new_course_revision**
-  ticked. That platform's entry moves to a new label; run both platforms to keep them on one label.
-- A listed version is never overwritten. Files an interrupted upload left behind are not listed, so no player has seen
-  them, and the next run replaces them.
+- Each new course revision takes the next available number for that course. Compatible releases reuse the published
+  pack and run the live install and offline play checks against the new game build.
+- When the course content changes, set **new_course_revision** on the platform release workflows to publish a new
+  immutable pack. Existing catalog entries for earlier game releases remain available to their clients.
 
-**Game versions.** An entry's `game_version` must equal the build's `ProjectVersion` exactly. Branch builds (`-dev.`)
-never match, and every release needs its own packs. Entries for older game versions stay listed for players who
-haven't updated. After a game update, an installed pack stops loading until the new version's pack is published,
-which the release run does.
+**Course compatibility.** Each new catalog entry records its cook's `game_version` and the
+`[CourseDownloads] CompatibilityVersion` as `course_compatibility`. Keep the compatibility version stable for game
+updates that can open the same cooked assets. Bump it when a change to the engine, serialization, or shared base
+content requires recooking the courses. This triggers a new pack for each platform on the next release run.
+
+For course packs published before this field existed, the client accepts its exact game version and previously
+verified versions in the comma-separated `LegacyGameVersions` setting. A platform-specific verification belongs
+in that platform's Game.ini override. Check the shipped pack with the new packaged game on that platform before
+adding its release. Clear or revalidate the list when bumping compatibility. Within the matching platform and course
+the client prefers tagged entries, then the highest numeric revision.
 
 **One-time setup:**
 

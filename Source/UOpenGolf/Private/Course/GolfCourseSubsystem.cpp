@@ -18,6 +18,7 @@ void UGolfCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     UAssetManager* Manager = UAssetManager::GetIfInitialized();
     if (!Manager)
     {
+        bStartupRequestsIssued = true;
         HandleLoaded();
         return;
     }
@@ -27,18 +28,29 @@ void UGolfCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
             Manager->ScanPathsForPrimaryAssets(UGolfCourseDefinition::AssetType, {Plugin->GetMountedAssetPath()},
                 UGolfCourseDefinition::StaticClass(), false);
     }
+    TSet<FSoftObjectPath> PreviewPaths;
     if (Downloads)
         for (const auto& Pair : Downloads->Local())
         {
             const FSoftObjectPath Path(Pair.Value.Definition);
             if (auto* Definition = Cast<UGolfCourseDefinition>(Path.TryLoad()))
-                Manager->RegisterSpecificPrimaryAsset(Definition->GetPrimaryAssetId(), FAssetData(Definition));
+            {
+                RegisterDownloadedCourse(*Definition);
+                Courses.AddUnique(Definition);
+                if (!Definition->Preview.IsNull())
+                {
+                    PreviewPaths.Add(Definition->Preview.ToSoftObjectPath());
+                    InstalledPreviews.Add(Path, nullptr);
+                }
+            }
         }
+    if (!PreviewPaths.IsEmpty())
+        PreviewHandle = Manager->GetStreamableManager().RequestAsyncLoad(PreviewPaths.Array(),
+            FStreamableDelegate::CreateUObject(this, &ThisClass::HandleLoaded));
     Handle = Manager->LoadPrimaryAssetsWithType(UGolfCourseDefinition::AssetType, {UGolfCourseDefinition::MenuBundle},
         FStreamableDelegate::CreateUObject(this, &ThisClass::HandleLoaded));
-    // No handle: nothing to load, or everything already loaded, and the delegate is not called.
-    if (!Handle.IsValid() || Handle->HasLoadCompleted())
-        HandleLoaded();
+    bStartupRequestsIssued = true;
+    HandleLoaded();
 }
 
 void UGolfCourseSubsystem::Deinitialize()
@@ -46,6 +58,9 @@ void UGolfCourseSubsystem::Deinitialize()
     if (Handle.IsValid())
         Handle->CancelHandle();
     Handle.Reset();
+    if (PreviewHandle)
+        PreviewHandle->CancelHandle();
+    PreviewHandle.Reset();
     Courses.Empty();
     InstalledPreviews.Empty();
     Super::Deinitialize();
@@ -53,7 +68,8 @@ void UGolfCourseSubsystem::Deinitialize()
 
 void UGolfCourseSubsystem::HandleLoaded()
 {
-    if (bLoaded)
+    if (bLoaded || !bStartupRequestsIssued || (Handle && !Handle->HasLoadCompleted()) ||
+        (PreviewHandle && !PreviewHandle->HasLoadCompleted()))
         return;
     bLoaded = true;
     if (UAssetManager* Manager = UAssetManager::GetIfInitialized())
@@ -62,8 +78,12 @@ void UGolfCourseSubsystem::HandleLoaded()
         Manager->GetPrimaryAssetObjectList(UGolfCourseDefinition::AssetType, Loaded);
         for (UObject* Object : Loaded)
             if (auto* Course = Cast<UGolfCourseDefinition>(Object))
-                Courses.Add(Course);
+                Courses.AddUnique(Course);
     }
+    for (const auto& Course : Courses)
+        if (auto* Preview = InstalledPreviews.Find(FSoftObjectPath(Course)))
+            *Preview = Course->Preview.Get();
+    PreviewHandle.Reset();
     SortCourses();
     OnCoursesLoaded.Broadcast();
 }
@@ -74,10 +94,15 @@ void UGolfCourseSubsystem::SortCourses()
         { return A->DisplayName.CompareTo(B->DisplayName) < 0; });
 }
 
-void UGolfCourseSubsystem::AddCourse(UGolfCourseDefinition& Course)
+void UGolfCourseSubsystem::RegisterDownloadedCourse(UGolfCourseDefinition& Course)
 {
     if (UAssetManager* Manager = UAssetManager::GetIfInitialized())
         Manager->RegisterSpecificPrimaryAsset(Course.GetPrimaryAssetId(), FAssetData(&Course));
+}
+
+void UGolfCourseSubsystem::AddCourse(UGolfCourseDefinition& Course)
+{
+    RegisterDownloadedCourse(Course);
     InstalledPreviews.Add(FSoftObjectPath(&Course), Course.Preview.LoadSynchronous());
     Courses.AddUnique(&Course);
     SortCourses();

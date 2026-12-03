@@ -169,14 +169,15 @@ class LiveTests(unittest.TestCase):
     def test_the_live_run_uses_the_packaged_address_then_plays_offline(self):
         calls = []
 
-        def run(game, profile, base_url, action, report, version=None):
-            calls.append((action, base_url, version))
+        def run(game, profile, base_url, action, report, version=None, project_version=None):
+            calls.append((action, base_url, version, project_version))
         with tempfile.TemporaryDirectory() as temp:
             installed = check_live(Path("/game"), self.BASE, Path(temp), GAME, "Linux", run=run,
                                    fetch=self.fetch(self.entry("3")))
         self.assertEqual(installed, "3")
-        self.assertEqual(calls, [("absent", None, None), ("install", None, None), ("play", OFFLINE_BASE, "3"),
-                                 ("remove", OFFLINE_BASE, None), ("absent", OFFLINE_BASE, None)])
+        self.assertEqual(calls, [("absent", None, None, None), ("install", None, None, None),
+                                 ("play", OFFLINE_BASE, "3", None), ("play", OFFLINE_BASE, "3", GAME + "-upgrade-test"),
+                                 ("remove", OFFLINE_BASE, None, None), ("absent", OFFLINE_BASE, None, None)])
 
     def test_game_arguments_keep_the_packaged_address_when_none_is_given(self):
         args = game_args(Path("/game"), Path("/profile"), None, "install", Path("/report"))

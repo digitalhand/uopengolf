@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Start from Actions > Package Linux > Run workflow and choose a branch or version tag.
 # Branch builds produce artifacts; version tags also attach archives to an unpublished release for review.
-# Every run cooks the Hunter Ranch course pack against the shipped cook and checks it installs. Version tags also
-# publish it to the course host (S3 behind CloudFront) and install it from there with the packaged game.
+# Release builds reuse compatible course packs, or publish a new cook through S3 and CloudFront.
+# The packaged game checks the live download on every release.
 # This public repository's self-hosted runners must never run pull request workflows.
 name: Package Linux
 run-name: Package Linux @ ${{ github.ref_name }}
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       new_course_revision:
-        description: Publish a new course pack label even if this version already has one (a fixed course)
+        description: Publish a new course revision when a compatible pack already exists
         type: boolean
         default: false
 
@@ -111,7 +111,7 @@ jobs:
           fi
           args=(label --platform Linux)
           if [[ "$NEW_COURSE_REVISION" == true ]]; then args+=(--new-revision); fi
-          # Reads the live catalog anonymously: skip=true when this release already lists the Linux pack.
+          # Reads the live catalog anonymously: skip=true when the catalog already lists a compatible Linux pack.
           python3 -B Assets/Scripts/publish_course.py "${args[@]}" | tee -a "$GITHUB_OUTPUT"
       - name: Cook and check course pack
         if: steps.course-label.outputs.skip != 'true'
@@ -253,7 +253,10 @@ jobs:
 
   live-course-check-linux:
     name: Install course from the live host (Linux)
-    needs: [prepare, publish-course-linux]
+    needs: [prepare, package-linux, publish-course-linux]
+    if: >-
+      ${{ !cancelled() && needs.prepare.outputs.is_release == 'true' && needs.package-linux.result == 'success' &&
+      (needs.publish-course-linux.result == 'success' || needs.package-linux.outputs.course_skip == 'true') }}
     runs-on: [self-hosted, Linux, X64, ue-5.8]
     timeout-minutes: 45
     # No concurrency group: a pending job in package-linux would be cancelled by a later package run.

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Start from Actions > Package Windows > Run workflow and choose a branch or version tag.
 # Branch builds produce artifacts; version tags also attach archives to an unpublished release for review.
-# Every run cooks the Hunter Ranch course pack against the shipped cook and checks it installs. Version tags also
-# publish it to the course host (S3 behind CloudFront) and install it from there with the packaged game.
+# Release builds reuse compatible course packs, or publish a new cook through S3 and CloudFront.
+# The packaged game checks the live download on every release.
 # This public repository's self-hosted runners must never run pull request workflows.
 name: Package Windows
 run-name: Package Windows @ ${{ github.ref_name }}
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       new_course_revision:
-        description: Publish a new course pack label even if this version already has one (a fixed course)
+        description: Publish a new course revision when a compatible pack already exists
         type: boolean
         default: false
 
@@ -120,7 +120,7 @@ jobs:
           $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
           $labelArgs = @('-B', 'Assets\Scripts\publish_course.py', 'label', '--platform', 'Windows')
           if ($env:NEW_COURSE_REVISION -eq 'true') { $labelArgs += '--new-revision' }
-          # Reads the live catalog anonymously: skip=true when this release already lists the Windows pack.
+          # Reads the live catalog anonymously: skip=true when the catalog already lists a compatible Windows pack.
           $ErrorActionPreference = 'Continue'
           $output = & $python @labelArgs
           if ($LASTEXITCODE -ne 0) { throw "Choosing the course pack label failed (exit $LASTEXITCODE)." }
@@ -297,7 +297,10 @@ jobs:
 
   live-course-check-windows:
     name: Install course from the live host (Windows)
-    needs: [prepare, publish-course-windows]
+    needs: [prepare, package-windows, publish-course-windows]
+    if: >-
+      ${{ !cancelled() && needs.prepare.outputs.is_release == 'true' && needs.package-windows.result == 'success' &&
+      (needs.publish-course-windows.result == 'success' || needs.package-windows.outputs.course_skip == 'true') }}
     runs-on: [self-hosted, Windows, X64, ue-5.8]
     timeout-minutes: 45
     # No concurrency group: a pending job in package-windows would be cancelled by a later package run.

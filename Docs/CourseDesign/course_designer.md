@@ -167,7 +167,8 @@ python3 Assets/Scripts/check_course_install.py Saved/CoursePackaging/Base/Linux/
 
 - is absent before install
 - downloads, installs and plays without a restart
-- plays offline after a restart
+- retains its thumbnail and plays offline after a restart and a compatible game version change
+- can be reinstalled offline immediately after uninstall
 - can be uninstalled and is gone at the next start
 
 Players see the catalog in **Courses** through `[CourseDownloads] BaseUrl` in `Config/DefaultGame.ini`.

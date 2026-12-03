@@ -46,6 +46,9 @@ namespace
             !Json->TryGetStringField(TEXT("name"), Out.Name) || !Json->TryGetStringField(TEXT("game_version"), Out.GameVersion) ||
             !Json->TryGetStringField(TEXT("definition"), Out.Definition) || !Out.Definition.StartsWith(TEXT("/") + Out.Id + TEXT("/")) ||
             !FPackageName::IsValidObjectPath(Out.Definition) || !Json->TryGetArrayField(TEXT("files"), Files)) return false;
+        if (Json->HasField(TEXT("course_compatibility")) &&
+            (!Json->TryGetStringField(TEXT("course_compatibility"), Out.Compatibility) || !Token(Out.Compatibility)))
+            return false;
         TSet<FString> Seen;
         for (const auto& Value : *Files)
         {
@@ -64,6 +67,24 @@ namespace
     {
         return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Out) && Out.IsValid();
     }
+
+    // Published revisions are decimal labels. Compare as digits to support the full token length.
+    FString RevisionDigits(const FString& Revision)
+    {
+        for (TCHAR C : Revision)
+            if (C < '0' || C > '9') return {};
+        int32 Start = 0;
+        while (Start + 1 < Revision.Len() && Revision[Start] == '0') ++Start;
+        return Revision.Mid(Start);
+    }
+
+    bool Prefer(const FCoursePack& Candidate, const FCoursePack& Current)
+    {
+        if (Candidate.Compatibility.IsEmpty() != Current.Compatibility.IsEmpty())
+            return !Candidate.Compatibility.IsEmpty();
+        const FString A = RevisionDigits(Candidate.Version), B = RevisionDigits(Current.Version);
+        return A.Len() == B.Len() ? A > B : A.Len() > B.Len();
+    }
 }
 
 int64 FCoursePack::DownloadBytes() const
@@ -78,8 +99,8 @@ FString UCourseDownloads::Directory(const FCoursePack& Pack) const { return Root
 
 const FCoursePack* UCourseDownloads::FindInstalledDefinition(const FString& ObjectPath) const
 {
-    for (const auto& Pair : Installed)
-        if (Pair.Value.Definition == ObjectPath)
+    for (const auto& Pair : Mounted)
+        if (Pair.Value.Definition == ObjectPath && Installed.Contains(Pair.Key))
             return &Pair.Value;
     return nullptr;
 }
@@ -95,7 +116,22 @@ void UCourseDownloads::RemoveOtherVersions(const FString& Id, const FString& Kee
 bool UCourseDownloads::IsCurrent(const FCoursePack& Pack) const
 {
     const auto* Current = Installed.Find(Pack.Id);
-    return Current && Current->Version == Pack.Version && Current->GameVersion == Pack.GameVersion;
+    return Current && Current->Version == Pack.Version;
+}
+
+bool UCourseDownloads::IsCompatible(const FCoursePack& Pack) const
+{
+    if (!Pack.Compatibility.IsEmpty())
+        return Pack.Compatibility == Compatibility;
+    return Pack.GameVersion == GameVersion || LegacyGameVersions.Contains(Pack.GameVersion);
+}
+
+void UCourseDownloads::StampLegacyReceipt(const FString& Path, FCoursePack& Pack) const
+{
+    if (!Pack.Compatibility.IsEmpty() || Compatibility.IsEmpty()) return;
+    Pack.Compatibility = Compatibility;
+    if (!WriteReceipt(Path, Pack))
+        UE_LOG(LogCourseDownloads, Warning, TEXT("Could not migrate course receipt %s."), *Path);
 }
 
 bool UCourseDownloads::WasRejected(const FCoursePack& Pack) const
@@ -110,6 +146,11 @@ void UCourseDownloads::Initialize(FSubsystemCollectionBase& Collection)
     Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("InstalledCourses"));
     GConfig->GetString(TEXT("CourseDownloads"), TEXT("BaseUrl"), BaseUrl, GGameIni);
     BaseUrl.RemoveFromEnd(TEXT("/"));
+    GConfig->GetString(TEXT("CourseDownloads"), TEXT("CompatibilityVersion"), Compatibility, GGameIni);
+    FString LegacyVersions;
+    GConfig->GetString(TEXT("CourseDownloads"), TEXT("LegacyGameVersions"), LegacyVersions, GGameIni);
+    LegacyVersions.ParseIntoArray(LegacyGameVersions, TEXT(","));
+    for (FString& Version : LegacyGameVersions) Version.TrimStartAndEndInline();
     GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), GameVersion, GGameIni);
     TArray<FString> Ids;
     auto& Files = IFileManager::Get();
@@ -140,10 +181,17 @@ void UCourseDownloads::StartInstalled(const FString& Id)
     }
     FCoursePack Working, Update;
     const bool bWorking = ReadReceipt(Folder / InstalledReceipt, Id, Working);
-    if (ReadReceipt(Folder / PendingReceipt, Id, Update))
+    const bool bPending = ReadReceipt(Folder / PendingReceipt, Id, Update);
+    if (bWorking && !IsCompatible(Working))
+        Incompatible.Add(Id, Working);
+    else if (bPending && !IsCompatible(Update))
+        Incompatible.Add(Id, Update);
+    if (bPending && IsCompatible(Update))
     {
         if (Open(Update))
         {
+            StampLegacyReceipt(Folder / PendingReceipt, Update);
+            Incompatible.Remove(Id);
             Installed.Add(Id, Update);
             // The installed version stays on disk until the receipt names its replacement.
             if (Promote(Id))
@@ -158,7 +206,7 @@ void UCourseDownloads::StartInstalled(const FString& Id)
             bWorking ? *FString::Printf(TEXT("keeping version %s"), *Working.Version) : TEXT("it is not installed"));
         Reject(Update, !bWorking || Update.Version != Working.Version);
     }
-    if (!bWorking)
+    if (!bWorking || !IsCompatible(Working))
         return;
     if (!Open(Working))
     {
@@ -166,9 +214,12 @@ void UCourseDownloads::StartInstalled(const FString& Id)
         UE_LOG(LogCourseDownloads, Error, TEXT("Installed %s version %s did not open; its files are kept."), *Id, *Working.Version);
         return;
     }
+    StampLegacyReceipt(Folder / InstalledReceipt, Working);
+    Incompatible.Remove(Id);
     Installed.Add(Id, Working);
     // An interrupted download leaves its staging folder behind.
-    RemoveOtherVersions(Id, Working.Version);
+    if (!bPending || IsCompatible(Update))
+        RemoveOtherVersions(Id, Working.Version);
 }
 
 bool UCourseDownloads::ReadReceipt(const FString& Path, const FString& Id, FCoursePack& Out) const
@@ -176,7 +227,7 @@ bool UCourseDownloads::ReadReceipt(const FString& Path, const FString& Id, FCour
     FString JsonText;
     TSharedPtr<FJsonObject> Json;
     return FFileHelper::LoadFileToString(JsonText, *Path) && ReadJson(JsonText, Json) && ParsePack(Json, Out) &&
-           Out.Id == Id && Out.GameVersion == GameVersion;
+           Out.Id == Id;
 }
 
 bool UCourseDownloads::WriteReceipt(const FString& Path, const FCoursePack& Pack) const
@@ -186,6 +237,8 @@ bool UCourseDownloads::WriteReceipt(const FString& Path, const FCoursePack& Pack
     Json->SetStringField(TEXT("name"), Pack.Name);
     Json->SetStringField(TEXT("version"), Pack.Version);
     Json->SetStringField(TEXT("game_version"), Pack.GameVersion);
+    if (!Pack.Compatibility.IsEmpty())
+        Json->SetStringField(TEXT("course_compatibility"), Pack.Compatibility);
     Json->SetStringField(TEXT("definition"), Pack.Definition);
     Json->SetStringField(TEXT("platform"), Platform());
     TArray<TSharedPtr<FJsonValue>> Objects;
@@ -240,7 +293,7 @@ bool UCourseDownloads::Mount(const FCoursePack& Pack)
     if (!FCoreDelegates::MountPak.IsBound()) return false;
     const FString Path = Directory(Pack) / TEXT("Course.pak");
     if (!FCoreDelegates::MountPak.Execute(Path, 0)) return false;
-    Mounted.Add(Pack.Id);
+    Mounted.Add(Pack.Id, Pack);
     const FString VirtualRoot = TEXT("/") + Pack.Id + TEXT("/");
     if (!FPackageName::MountPointExists(VirtualRoot))
         FPackageName::RegisterMountPoint(VirtualRoot, FPaths::ProjectPluginsDir() / Pack.Id / TEXT("Content/"));
@@ -298,7 +351,12 @@ void UCourseDownloads::Refresh()
         {
             const TSharedPtr<FJsonObject>* Obj;
             FCoursePack Pack;
-            if (Value->TryGetObject(Obj) && ParsePack(*Obj, Pack) && Pack.GameVersion == GameVersion)
+            if (!Value->TryGetObject(Obj) || !ParsePack(*Obj, Pack) || !IsCompatible(Pack)) continue;
+            if (FCoursePack* Existing = Catalog.FindByPredicate([&](const FCoursePack& Item) { return Item.Id == Pack.Id; }))
+            {
+                if (Prefer(Pack, *Existing)) *Existing = MoveTemp(Pack);
+            }
+            else
                 Catalog.Add(MoveTemp(Pack));
         }
         FString Notice;
@@ -313,7 +371,23 @@ void UCourseDownloads::Refresh()
 
 void UCourseDownloads::Install(const FString& Id)
 {
-    if (Busy() || IsPendingRemoval(Id)) return;
+    if (Busy()) return;
+    if (Removed.Contains(Id))
+    {
+        UGolfCourseSubsystem* Courses = GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>();
+        const FCoursePack& Active = Mounted.FindChecked(Id);
+        UGolfCourseDefinition* Course = Cast<UGolfCourseDefinition>(FSoftObjectPath(Active.Definition).TryLoad());
+        if (!Courses || !Course || !IFileManager::Get().Delete(*(Root / Id / TEXT("remove")), false))
+        {
+            Finish(TEXT("Could not reinstall the local course. Try again."));
+            return;
+        }
+        const FCoursePack Pack = Removed.FindAndRemoveChecked(Id);
+        Installed.Add(Id, Pack);
+        Courses->AddCourse(*Course);
+        Finish(FString::Printf(TEXT("%s reinstalled."), *Pack.Name));
+        return;
+    }
     const auto* Pack = Catalog.FindByPredicate([&](const auto& Item){ return Item.Id == Id; });
     if (!Pack || IsCurrent(*Pack) || WasRejected(*Pack)) return;
     Pending = *Pack;
@@ -381,19 +455,31 @@ void UCourseDownloads::Commit()
     }
     const FCoursePack Pack = Pending;
     // The card stops offering this version; the next start opens it, or keeps the installed one if it does not open.
-    Installed.Add(Pack.Id, Pack);
     // A course already mounted keeps playing its old files until the next start; a new one opens now.
     if (Mounted.Contains(Pack.Id))
     {
+        Installed.Add(Pack.Id, Pack);
         Finish(FString::Printf(TEXT("%s updated. Restart the game to use the new version."), *Pack.Name));
         return;
     }
     UGolfCourseSubsystem* Courses = GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>();
     UGolfCourseDefinition* Course = Open(Pack);
     // Unpromoted, the receipt stays pending and the next start opens the pack again.
-    if (Course)
-        Promote(Pack.Id);
-    if (!Course || !Courses)
+    if (!Course)
+    {
+        FCoursePack Previous;
+        const bool bKeepFiles = ReadReceipt(Root / Pack.Id / InstalledReceipt, Pack.Id, Previous) &&
+            Previous.Version == Pack.Version;
+        Reject(Pack, !bKeepFiles);
+        Finish(FString::Printf(TEXT("%s could not be opened."), *Pack.Name));
+        return;
+    }
+    FCoursePack& LocalPack = Installed.Add(Pack.Id, Pack);
+    StampLegacyReceipt(Root / Pack.Id / PendingReceipt, LocalPack);
+    Incompatible.Remove(Pack.Id);
+    if (Promote(Pack.Id))
+        RemoveOtherVersions(Pack.Id, Pack.Version);
+    if (!Courses)
     {
         Finish(FString::Printf(TEXT("%s installed. Restart the game to play it."), *Pack.Name));
         return;
@@ -404,15 +490,29 @@ void UCourseDownloads::Commit()
 
 void UCourseDownloads::Uninstall(const FString& Id)
 {
-    if (Busy() || !Installed.Contains(Id)) return;
+    if (Busy()) return;
+    if (const FCoursePack* Pack = Incompatible.Find(Id))
+    {
+        const FString Name = Pack->Name;
+        if (!IFileManager::Get().DeleteDirectory(*(Root / Id), false, true))
+        {
+            Finish(TEXT("Could not remove the incompatible course. Try again."));
+            return;
+        }
+        Incompatible.Remove(Id);
+        Rejected.Remove(Id);
+        Finish(FString::Printf(TEXT("%s uninstalled."), *Name));
+        return;
+    }
+    if (!Installed.Contains(Id)) return;
     if (!FFileHelper::SaveStringToFile(TEXT("remove"), *(Root / Id / TEXT("remove"))))
     {
         Finish(TEXT("Could not queue course removal.")); return;
     }
     // A mounted pack's files stay open, so they are deleted at the next start; the course leaves the list now.
     const FCoursePack Pack = Installed.FindAndRemoveChecked(Id);
-    Removed.Add(Id);
+    Removed.Add(Id, Pack);
     if (UGolfCourseSubsystem* Courses = GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>())
-        Courses->RemoveCourse(FSoftObjectPath(Pack.Definition));
+        Courses->RemoveCourse(FSoftObjectPath(Mounted.FindChecked(Id).Definition));
     Finish(FString::Printf(TEXT("%s removed. Its files are deleted when the game next starts."), *Pack.Name));
 }

@@ -5,6 +5,7 @@ entry_problems mirrors ParsePack in Source/UOpenGolf/Private/Course/CourseDownlo
 skip never goes live. Keep the two in step.
 """
 from dataclasses import dataclass
+from configparser import ConfigParser
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,7 @@ OBJECT_PATH = re.compile(r"/[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)+\.[A-Za-z0-9_]+")
 PLATFORMS = ("Linux", "Windows")
 PACK_FILES = ("Course.pak", "Course.utoc", "Course.ucas")
 SHA256 = re.compile(r"[0-9a-f]{64}")
-# project_version.py stamps branch builds <version>-dev.<sha>, or <prerelease>.dev.<sha>; no catalog matches them.
+# project_version.py stamps branch builds <version>-dev.<sha>, or <prerelease>.dev.<sha>; only releases publish.
 DEV_VERSION = re.compile(r"[-.]dev\.[0-9a-f]{7,40}$")
 SECTION = "[CourseDownloads]"
 DEFAULT_INI = Path(__file__).resolve().parents[2] / "Config" / "DefaultGame.ini"
@@ -40,6 +41,9 @@ def entry_problems(entry):
             problems.append(f"{key} is missing")
     if problems:
         return problems
+    if "course_compatibility" in entry and (not isinstance(entry["course_compatibility"], str) or
+                                            not TOKEN.fullmatch(entry["course_compatibility"])):
+        problems.append("invalid course_compatibility")
     if not TOKEN.fullmatch(entry["id"]):
         problems.append(f"id {entry['id']!r} must be 1-80 letters, digits, '_' or '-'")
     if not TOKEN.fullmatch(entry["version"]):
@@ -69,6 +73,44 @@ def entry_problems(entry):
     if ("Course.utoc" in seen) != ("Course.ucas" in seen):
         problems.append("Course.utoc and Course.ucas must be listed together")
     return problems
+
+
+def read_compatibility(text, platform_ini=None):
+    config = ConfigParser(strict=False, interpolation=None)
+    config.read_string(text)
+    if platform_ini:
+        config.read(platform_ini, encoding="utf-8")
+    settings = config["CourseDownloads"]
+    version = settings["CompatibilityVersion"].strip()
+    if not TOKEN.fullmatch(version):
+        raise ValueError("Invalid course CompatibilityVersion")
+    legacy = tuple(v.strip() for v in settings.get("LegacyGameVersions", "").split(",") if v.strip())
+    return version, legacy
+
+
+def platform_compatibility(settings, platform):
+    platform_ini = DEFAULT_INI.parent / platform / f"{platform}Game.ini"
+    return read_compatibility(settings, platform_ini)
+
+
+def compatible_entries(entries, course, game_version, compatibility=None, legacy=()):
+    """The preferred available revision for each platform, as selected by the game."""
+    chosen = {}
+    for entry in entries:
+        if entry.get("id") != course:
+            continue
+        tagged = "course_compatibility" in entry
+        if tagged:
+            if entry["course_compatibility"] != compatibility:
+                continue
+        elif entry.get("game_version") not in (game_version, *legacy):
+            continue
+        revision = entry["version"]
+        rank = (tagged, int(revision) if revision.isascii() and revision.isdigit() else -1)
+        platform = entry["platform"]
+        if platform not in chosen or rank > chosen[platform][0]:
+            chosen[platform] = rank, entry
+    return [entry for _, entry in chosen.values()]
 
 
 def is_dev_version(version):

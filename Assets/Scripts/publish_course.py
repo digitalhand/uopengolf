@@ -5,8 +5,7 @@ The release workflows run `label` on the packaging runner before cooking, and `u
 assumed the course publisher role through GitHub OIDC; nobody publishes from a workstation. Both read the host
 address, [CourseDownloads] BaseUrl, from Config/DefaultGame.ini, the same value the game reads.
 
-Labels are whole numbers, because the game accepts only letters, digits, '_' and '-'. Both platforms of one game
-version share a label, and a label is never reused for another game version. A version the live catalog lists is
+Labels are whole numbers, because the game accepts only letters, digits, '_' and '-'. Compatible game releases share an existing platform pack until a new course revision is requested. A version the live catalog lists is
 never overwritten; files an interrupted upload left behind are not listed, so no player has seen them, and a later
 run replaces them.
 """
@@ -23,7 +22,7 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from course_catalog import (PLATFORMS, USER_AGENT, TIMEOUT_S, catalog_url, entry_problems, fetch,  # noqa: E402
-                            fetch_catalog, is_dev_version, read_base_url)
+                            compatible_entries, fetch_catalog, is_dev_version, read_base_url, platform_compatibility)
 from package_course import merge_entry, sha256_file  # noqa: E402
 from project_version import DEFAULT_INI, read_project_version  # noqa: E402
 
@@ -51,22 +50,18 @@ def prefix_of(base_url):
     return prefix
 
 
-def label_for(catalog, course, platform, game_version, new_revision=False):
-    """(label, skip) for one platform's pack of course for game_version.
-
-    skip: this platform is already listed for this game version, so a re-run publishes nothing. Otherwise the label
-    another platform already published for this game version is reused, or the next whole number for the course.
-    """
+def label_for(catalog, course, platform, game_version, new_revision=False, compatibility=None, legacy=()):
+    """Reuse a compatible revision, or allocate a fresh immutable label for a new cook."""
     if is_dev_version(game_version):
         raise ValueError(f"{game_version} is a branch build; only release tags publish course packs")
     entries = [c for c in catalog.get("courses", []) if c.get("id") == course]
-    same = [c for c in entries if c.get("game_version") == game_version]
+    same = compatible_entries(entries, course, game_version, compatibility, legacy)
     if not new_revision:
         for entry in same:
             if entry.get("platform") == platform:
                 return entry["version"], True
         shared = sorted({c["version"] for c in same if str(c.get("version", "")).isdigit()}, key=int)
-        if shared:
+        if shared and not is_listed(catalog, course, shared[-1], platform):
             return shared[-1], False
     numbers = [int(c["version"]) for c in entries if str(c.get("version", "")).isdigit()]
     return str(max(numbers, default=0) + 1), False
@@ -242,9 +237,9 @@ def upload(host, course, version, platform, store, base_url, fetch=fetch, hash_u
     return entry
 
 
-def project_settings():
+def project_settings(platform):
     text = DEFAULT_INI.read_text(encoding="utf-8")
-    return read_base_url(text), read_project_version(text)
+    return read_base_url(text), read_project_version(text), *platform_compatibility(text, platform)
 
 
 def main(argv=None):
@@ -263,9 +258,10 @@ def main(argv=None):
     send.add_argument("--verify-download", action="store_true", help="also download every file and check its SHA-256")
     send.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
-    base_url, game_version = project_settings()
+    base_url, game_version, compatibility, legacy = project_settings(args.platform)
     if args.command == "label":
-        version, skip = label_for(fetch_catalog(base_url), args.course, args.platform, game_version, args.new_revision)
+        version, skip = label_for(fetch_catalog(base_url), args.course, args.platform, game_version,
+                                  args.new_revision, compatibility, legacy)
         print(f"{args.course} {args.platform} for game {game_version}: label {version}"
               f"{', already published' if skip else ''}", file=sys.stderr)
         print(f"version={version}\nskip={'true' if skip else 'false'}")
