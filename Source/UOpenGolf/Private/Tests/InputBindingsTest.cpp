@@ -4,6 +4,10 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Editor.h"
+#include "Engine/LocalPlayer.h"
+#include "OpenFairwayBall.h"
+#include "Tests/PermissionTestAccess.h"
+#include "UI/Hud/FrameRateDisplay.h"
 #include "Tests/BundledCourse.h"
 #include "InputKeyEventArgs.h"
 #include "TestMaps.h"
@@ -90,11 +94,47 @@ public:
                 return false;
             Test->TestEqual(TEXT("Releasing D stops the turn"), Controller->GetAimYaw(), AimReleased);
             Controller->SetAimYaw(0.0f);
+            FOpenGolfPermissionTestAccess::Set(World);
+            InitialShot = Mode->GetBall()->GetShotNumber();
+            Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::RightControl, IE_Pressed, 1));
+            Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Pressed, 1));
+            ++Stage;
+            return false;
+        case 5:
+        {
+            auto* Display = ULocalPlayer::GetSubsystem<UFrameRateDisplay>(Controller->GetLocalPlayer());
+            if (!Test->TestNotNull(TEXT("FPS display state"), Display)) return true;
+            Test->TestFalse(TEXT("FPS starts hidden"), Display->bVisible);
+            Controller->ForwardUIKey(EKeys::H, true);
+            Test->TestTrue(TEXT("Ctrl+Shift+H shows FPS"), Display->bVisible);
+            Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::H, IE_Repeat, 1));
+            Test->TestTrue(TEXT("Holding the chord keeps FPS visible"), Display->bVisible);
+            Controller->ForwardUIKey(EKeys::H, false);
+            Controller->ForwardUIKey(EKeys::H, true);
+            Test->TestFalse(TEXT("Pressing the chord again hides FPS"), Display->bVisible);
+            Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::RightControl, IE_Released, 0));
+            Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Released, 0));
+            Controller->ForwardUIKey(EKeys::H, false);
+            ++Stage;
+            return false;
+        }
+        case 6:
+            Test->TestEqual(TEXT("The FPS chord never fires a shot"), Mode->GetBall()->GetShotNumber(), InitialShot);
+            Controller->ForwardUIKey(EKeys::H, true);
+            Frames = 0;
+            ++Stage;
+            return false;
+        case 7:
+            if (Mode->GetBall()->GetShotNumber() == InitialShot && Frames < 10) return false;
+            Test->TestTrue(TEXT("Plain H still fires a test shot"), Mode->GetBall()->GetShotNumber() > InitialShot);
+            Controller->ForwardUIKey(EKeys::H, false);
+            FOpenGolfPermissionTestAccess::Set(World, false);
+            Mode->ResetBallToTee();
             Mode->SetPlayMode(EOpenGolfPlayMode::Hole,BundledCourse::Load());
             Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftControl,IE_Pressed,1));
             ++Stage;
             return false;
-        case 5:
+        case 8:
             Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::T,IE_Pressed,1));
             Test->TestTrue(TEXT("Ctrl+T opens the course scorecard"),Controller->IsScorecardOpen());
             Test->TestFalse(TEXT("The disconnect action never receives the chord"),Controller->IsInputKeyDown(EKeys::T));
@@ -111,6 +151,7 @@ private:
     FAutomationTestBase* Test;
     int32 Stage = 0;
     int32 Frames = 0;
+    int32 InitialShot = 0;
     double HoldStart = 0.0;
     float AimBefore = 0.0f;
     float AimHeld = 0.0f;

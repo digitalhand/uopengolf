@@ -26,6 +26,7 @@ namespace RoundConditions
     {
         FOpenGolfRoundSetup Setup = FOpenGolfRoundSetup().WithGimmie(Preferences.GimmieFeet);
         Setup.GreenStimpFeet = Preferences.Stimp;
+        Setup.FairwayStimpTenths = Preferences.FairwayStimpTenths;
         Setup.Validate(HoleCount(Course), TeeCount(Course));
         return Setup;
     }

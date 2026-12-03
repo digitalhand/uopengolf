@@ -45,6 +45,7 @@ const FName SRoundSetup::HoleSetTag(TEXT("RoundHoles"));
 const FName SRoundSetup::GimmieTag(TEXT("RoundGimmie"));
 const FName SRoundSetup::GimmieSwitchTag(TEXT("RoundGimmieSwitch"));
 const FName SRoundSetup::TeesTag(TEXT("RoundTees"));
+const FName SRoundSetup::FairwaySpeedTag(TEXT("RoundFairwaySpeed"));
 const FName SRoundSetup::GreenSpeedTag(TEXT("RoundGreenSpeed"));
 const FName SRoundSetup::StartTag(TEXT("RoundStart"));
 const FName SRoundSetup::ResetTag(TEXT("RoundReset"));
@@ -410,7 +411,8 @@ TSharedRef<SWidget> SRoundSetup::MakeCourse()
 {
     const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
     AddHeading(Rows, TEXT("Course options"));
-    AddRow(Rows, TEXT("Green speed"), TEXT("Distance a Stimp putt rolls on a level green."), MakeGreenSpeed());
+    AddRow(Rows, TEXT("Green speed"), TEXT("Distance a Stimp putt rolls on a level green."), MakeSpeedSlider(false));
+    AddRow(Rows, TEXT("Fairway speed"), TEXT("Distance a Stimp ball rolls on a level fairway."), MakeSpeedSlider(true));
     if (HoleCount > 0)
     {
         AddHeading(Rows, TEXT("Holes"));
@@ -452,8 +454,11 @@ TSharedRef<SWidget> SRoundSetup::MakeTees()
         ];
 }
 
-TSharedRef<SWidget> SRoundSetup::MakeGreenSpeed()
+TSharedRef<SWidget> SRoundSetup::MakeSpeedSlider(bool bFairway)
 {
+    const float Min = bFairway ? 2.5f : float(MinRoundStimpFeet);
+    const float Max = bFairway ? 6.0f : float(MaxRoundStimpFeet);
+    const float Step = bFairway ? 0.5f : 1.0f;
     const FSlateRoundedBoxBrush Track(HudStyle::LabelColor().CopyWithNewOpacity(.55f), 2.f);
     const FSlateRoundedBoxBrush Thumb(Style.AccentColor, 8.f, FVector2f(16.f, 16.f));
     SliderStyle = FSliderStyle::GetDefault();
@@ -463,23 +468,30 @@ TSharedRef<SWidget> SRoundSetup::MakeGreenSpeed()
         + SVerticalBox::Slot().AutoHeight()
         [
             SNew(STextBlock).Font_Lambda([] { return HudStyle::Font("Bold", MenuStyle::BodySize); }).ColorAndOpacity(Style.TextColor)
-            .Text_Lambda([this] { return FText::FromString(GreenSpeedLabel(Setup.GreenStimpFeet)); })
+            .Text_Lambda([this, bFairway] { return FText::FromString(bFairway ? FString::Printf(TEXT("%.1f ft"), Setup.FairwayStimpTenths / 10.0f) : GreenSpeedLabel(Setup.GreenStimpFeet)); })
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0, 4)
         [
-            SNew(SSlider).Tag(GreenSpeedTag).MinValue(MinRoundStimpFeet).MaxValue(MaxRoundStimpFeet)
-            .Style(&SliderStyle).StepSize(1.f).RequiresControllerLock(false)
+            SNew(SSlider).Tag(bFairway ? FairwaySpeedTag : GreenSpeedTag).MinValue(Min).MaxValue(Max)
+            .Style(&SliderStyle).StepSize(Step).RequiresControllerLock(false)
 #if WITH_ACCESSIBILITY
-            .AccessibleText(FText::FromString(TEXT("Green speed")))
+            .AccessibleText(FText::FromString(bFairway ? TEXT("Fairway speed") : TEXT("Green speed")))
 #endif
-            .Value_Lambda([this] { return float(Setup.GreenStimpFeet); })
-            .OnValueChanged_Lambda([this](float Feet) { Setup.GreenStimpFeet = FMath::Clamp(FMath::RoundToInt(Feet), MinRoundStimpFeet, MaxRoundStimpFeet); })
+            .Value_Lambda([this, bFairway] { return bFairway ? Setup.FairwayStimpTenths / 10.0f : float(Setup.GreenStimpFeet); })
+            .OnValueChanged_Lambda([this, bFairway, Min, Max](float Feet)
+            {
+                Feet = FMath::Clamp(Feet, Min, Max);
+                if (bFairway)
+                    Setup.FairwayStimpTenths = FMath::RoundToInt(Feet * 2.0f) * 5;
+                else
+                    Setup.GreenStimpFeet = FMath::RoundToInt(Feet);
+            })
         ]
         + SVerticalBox::Slot().AutoHeight()
         [
             SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().FillWidth(1)[MakeText(FText::FromString(FString::Printf(TEXT("%d ft"), MinRoundStimpFeet)), MenuStyle::SmallSize, true)]
-            + SHorizontalBox::Slot().AutoWidth()[MakeText(FText::FromString(FString::Printf(TEXT("%d ft"), MaxRoundStimpFeet)), MenuStyle::SmallSize, true)]
+            + SHorizontalBox::Slot().FillWidth(1)[MakeText(FText::FromString(FString::Printf(TEXT("%g ft"), Min)), MenuStyle::SmallSize, true)]
+            + SHorizontalBox::Slot().AutoWidth()[MakeText(FText::FromString(FString::Printf(TEXT("%g ft"), Max)), MenuStyle::SmallSize, true)]
         ];
 }
 

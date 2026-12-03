@@ -73,7 +73,7 @@ namespace OpenFairway
         /**
          * Single source of truth for surface tuning (the default green is 10 ft on the stimpmeter). The turf
          * surfaces (fairway, soft fairway, rough, firm, fringe) share a landing law and ground resistance fitted to
-         * launch-monitor roll-out on fairway, each keeping its ported ratio of grass drag and rolling friction to fairway's.
+         * launch-monitor roll-out on fairway, with separate roll-distance targets for fairway and rough.
          */
         OPENFAIRWAYPHYSICS_API const FSurfacePhysicsSettings& Get(ESurface Surface);
 
@@ -105,20 +105,16 @@ namespace OpenFairway
         OPENFAIRWAYPHYSICS_API float RollingFriction(float StimpFeet, float Viscosity = GrassViscosity);
     } // namespace GreenSpeed
 
-    /**
-     * Fairway speed as a stimp reading, one setting for the whole game. The standard is the fitted fairway
-     * (SurfaceCatalog), which reads about 7.4 ft; another reading scales its rolling friction by the stimp solve with the
-     * fairway's grass drag, so the fitted roll-out is kept unless the reading changes. Only the fairway follows it.
-     */
+    /** Level fairway roll distance at Stimpmeter release speed. */
     namespace FairwaySpeed
     {
-        constexpr float StandardStimpFeet = 7.4f;
-        constexpr float MinStimpFeet = 5.0f;
-        constexpr float MaxStimpFeet = 12.0f;
+        constexpr float StandardStimpFeet = 4.0f;
+        constexpr float MinStimpFeet = 2.5f;
+        constexpr float MaxStimpFeet = 6.0f;
 
         /** Within the range; 0, below-zero and broken readings play the standard. */
         OPENFAIRWAYPHYSICS_API float Clamp(float StimpFeet);
-        /** The fairway's rolling friction at this reading: exactly the fitted value at the standard. */
+        /** The fairway's rolling friction at this reading. */
         OPENFAIRWAYPHYSICS_API float RollingFriction(float StimpFeet);
     } // namespace FairwaySpeed
 } // namespace OpenFairway

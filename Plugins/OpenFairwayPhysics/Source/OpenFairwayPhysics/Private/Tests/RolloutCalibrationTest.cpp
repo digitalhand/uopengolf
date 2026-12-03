@@ -391,7 +391,9 @@ bool FRolloutCalibrationTest::RunTest(const FString& Parameters)
     }
     Csv += TEXT(",struck_bias,struck_mae,flown_ground_bias,flown_ground_mae,worst_step,worst_fine_step,stimp_ft\n");
 
-    const float Catalog[ParameterCount] = {Fairway.LandingAngleLoss, Fairway.LandingSpinLoss, Fairway.RollingFriction, Fairway.GrassViscosity, Fairway.GrassFormDrag};
+    // The launch-monitor reference was recorded on the fitted 7.4 ft fairway.
+    constexpr float ReferenceRollingFriction = 0.0469f;
+    const float Catalog[ParameterCount] = {Fairway.LandingAngleLoss, Fairway.LandingSpinLoss, ReferenceRollingFriction, Fairway.GrassViscosity, Fairway.GrassFormDrag};
     const float CatalogStruck[StruckParameterCount] = {Fairway.StruckViscosityScale, Fairway.StruckFormDragScale};
     int32 Evaluations = 0;
     auto Record = [&](const float (&P)[ParameterCount], const float (&S)[StruckParameterCount], int32 Stage, const FScore& Score)

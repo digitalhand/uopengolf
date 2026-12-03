@@ -6,6 +6,8 @@
 #include "UI/Common/HudStyle.h"
 
 #include "OpenGolfWindIndicator.h"
+#include "Engine/LocalPlayer.h"
+#include "UI/Hud/FrameRateDisplay.h"
 #include "Play/OpenGolfWindSetting.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/StyleDefaults.h"
@@ -22,6 +24,8 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
+extern ENGINE_API float GAverageFPS;
+
 namespace
 {
     /** Where WBP_WindIndicator places the indicator (top centre, this far down) until it has been drawn. */
@@ -37,6 +41,8 @@ void SWindControl::Construct(const FArguments& Args)
     Controller = Args._Controller;
     SetTag(TEXT("WindControls"));
     WindIndicator = Args._WindIndicator;
+    const TWeakObjectPtr<UFrameRateDisplay> FrameRate = ULocalPlayer::GetSubsystem<UFrameRateDisplay>(
+        Controller.IsValid() ? Controller->GetLocalPlayer() : nullptr);
     // Only the indicator's click area and the open panel take clicks; the rest of the screen still reaches the game.
     SetVisibility(TAttribute<EVisibility>::CreateLambda([this]
         { return HudLayers::IsShown(Controller.Get()) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }));
@@ -49,6 +55,21 @@ void SWindControl::Construct(const FArguments& Args)
         SNew(SDPIScaler).DPIScale_Lambda([this] { return HudScale::Readable(Controller.IsValid() ? Controller->GetWorld() : nullptr); })
         [
             SAssignNew(Layer, SOverlay)
+            + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
+            .Padding(TAttribute<FMargin>::CreateLambda([this] { return FMargin(0, IndicatorPosition.Y, 0, 0); }))
+            [
+                SNew(SBox).HAlign(HAlign_Right).VAlign(VAlign_Center)
+                .WidthOverride_Lambda([this] { return FMath::Max(0.0, IndicatorPosition.X - 8.0); })
+                .HeightOverride_Lambda([IndicatorScale] { return SWindIndicator::PanelHeight * IndicatorScale(); })
+                .Visibility_Lambda([FrameRate] { return FrameRate.IsValid() && FrameRate->bVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+                [
+                    SNew(SBorder).BorderImage(&TileBrush).Padding(FMargin(6, 2))
+                    [
+                        SNew(STextBlock).Font(HudStyle::Font("Bold", 14)).ColorAndOpacity(HudStyle::TextColor())
+                        .Text_Lambda([] { return FText::FromString(FString::Printf(TEXT("%d FPS"), FMath::RoundToInt(GAverageFPS))); })
+                    ]
+                ]
+            ]
             + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(TAttribute<FMargin>::CreateSP(this, &SWindControl::GetColumnPadding))
             [
                 SNew(SBox).WidthOverride(PanelWidth)

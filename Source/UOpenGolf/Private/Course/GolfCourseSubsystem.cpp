@@ -116,6 +116,7 @@ OpenGolfPlay::FOpenGolfRoundSetup UGolfCourseSubsystem::LastSetup(const UGolfCou
         // The Game settings' radius is the starting choice: a change there since this setup wins over the last round's.
         OpenGolfPlay::FOpenGolfRoundSetup Setup = Remembered->GimmiePreference == Preferences.GimmieFeet
             ? Remembered->Setup : Remembered->Setup.WithGimmie(Preferences.GimmieFeet);
+        Setup.FairwayStimpTenths = Preferences.FairwayStimpTenths;
         Setup.Validate(RoundConditions::HoleCount(Course), RoundConditions::TeeCount(Course));
         return Setup;
     }

@@ -204,10 +204,10 @@ public:
     float GreenStimpFeet = OpenFairway::GreenSpeed::DefaultStimpFeet;
 
     /**
-     * Speed of every fairway as a stimp reading in feet (5-12; 7.4 is the fitted fairway, values outside play as the
+     * Speed of every fairway as a stimp reading in feet (2.5-6.0; 4.0 is standard, values outside play as the
      * nearest end). It sets only the fairway's rolling friction; applies from the next launch.
      */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenFairway", meta = (ClampMin = "5", ClampMax = "12"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenFairway", meta = (ClampMin = "2.5", ClampMax = "6"))
     float FairwayStimpFeet = OpenFairway::FairwaySpeed::StandardStimpFeet;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenFairway|Air")

@@ -89,7 +89,7 @@ namespace RoundSetupMenuTestDetail
     }
 } // namespace RoundSetupMenuTestDetail
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoundSetupMenuTest, "UOpenGolf.Menu.RoundSetup", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoundSetupMenuTest, "UOpenGolf.Menu.RoundSetup.Controls", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FRoundSetupMenuTest::RunTest(const FString&)
 {
     using namespace RoundSetupMenuTestDetail;
@@ -105,6 +105,7 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
     const FOpenGolfAccountStyle Style = MenuStyle::Make();
     GolfSettings::FPreferences Preferences;
     Preferences.Stimp = 11;
+    Preferences.FairwayStimpTenths = 55;
     Preferences.GimmieFeet = 3;
     FOpenGolfRoundSetup Defaults = RoundConditions::Defaults(*Hunter, Preferences);
     TestTrue(TEXT("A new round starts from the Game settings"), Defaults.GreenStimpFeet == 11 && Defaults.bGimmie && Defaults.GimmieFeet == 3);
@@ -183,6 +184,12 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
 
     OpenTab(*this, Page, ETab::Course);
     TestFalse(TEXT("Tees are on the player card"), Shown(Page, SRoundSetup::TeesTag));
+    const auto FairwaySlider = RenderedPlay::WithTag(Page, SRoundSetup::FairwaySpeedTag);
+    if (!TestTrue(TEXT("Fairway speed has a slider"), FairwaySlider && FairwaySlider->GetTypeAsString() == TEXT("SSlider")))
+        return false;
+    TestEqual(TEXT("Course starts at the preferred fairway speed"), Page->GetSetup().FairwayStimpTenths, 55);
+    FairwaySlider->OnNavigation(FGeometry(), FNavigationEvent(FModifierKeysState(), 0, EUINavigation::Right, ENavigationGenesis::Keyboard));
+    TestEqual(TEXT("Fairway speed advances half a foot"), Page->GetSetup().FairwayStimpTenths, 60);
     const auto Slider = RenderedPlay::WithTag(Page, SRoundSetup::GreenSpeedTag);
     if (!TestTrue(TEXT("Green speed has a slider"), Slider && Slider->GetTypeAsString() == TEXT("SSlider")))
         return false;
@@ -323,8 +330,10 @@ bool FRoundSetupRememberedGimmieTest::RunTest(const FString&)
     TestTrue(TEXT("The changed Game setting turns the Gimmie on"), Next.bGimmie && Next.AppliedGimmieFeet() == ShortGimmieFeet);
 
     // Unchanged Game settings keep the Club House choice, even where it differs from them.
-    const FOpenGolfRoundSetup Picked = Off.WithGimmie(LongGimmieFeet);
+    FOpenGolfRoundSetup Picked = Off.WithGimmie(LongGimmieFeet);
+    Picked.FairwayStimpTenths = Off.FairwayStimpTenths == 60 ? 25 : 60;
     Courses->RememberSetup(*Hunter, Picked);
+    TestEqual(TEXT("The next round starts at the Training fairway speed"), Courses->LastSetup(*Hunter).FairwayStimpTenths, Off.FairwayStimpTenths);
     TestEqual(TEXT("The Club House's 6 ft is kept"), Courses->LastSetup(*Hunter).AppliedGimmieFeet(), LongGimmieFeet);
     const FOpenGolfRoundSetup Declined = Off.WithGimmie(0);
     Courses->RememberSetup(*Hunter, Declined);

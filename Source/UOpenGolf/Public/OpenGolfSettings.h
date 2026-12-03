@@ -67,8 +67,8 @@ namespace GolfSettings
         // Settings › Game: the round's starting choices, the course conditions and the play assists.
         /** Green speed in stimp feet, 8 to 15: Training's, and the starting choice for new rounds. */
         int32 Stimp = 10;
-        /** Fairway speed for the whole game, in tenths of a stimp foot: 60, 74 (the fitted standard), 80, 90 or 100. */
-        int32 FairwayStimpTenths = 74;
+        /** Training and new-round fairway speed in tenths of a foot, 25 to 60 in steps of 5. */
+        int32 FairwayStimpTenths = 40;
         /** Training's Gimmie radius and new rounds' starting choice: 3 (the default) or 6 ft, or 0 for off. */
         int32 GimmieFeet = 3;
         /** Training's starting wind in mph: 0, 5, 10 or 20, or -1 for the range's own (course default). */

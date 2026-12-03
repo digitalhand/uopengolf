@@ -277,6 +277,7 @@ private:
     // -1 while A is held, +1 while D is held, 0 otherwise.
     float TurnInput = 0.0f;
     bool bFineAimHeld = false;
+    bool bConsumedFrameRateKey = false;
 
     UPROPERTY(Transient)
     TObjectPtr<UInputMappingContext> KeyMapping;

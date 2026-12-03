@@ -73,6 +73,7 @@ release page instead.
 | **R** | In free Training, reset the ball to its tee or practice lie |
 | **B** | In free Training, place the ball, then click the ground where it should go (right-click or Escape cancels) |
 | **W** | In Training, open or close the wind controls under the wind indicator (the same as clicking the indicator) |
+| **Ctrl + Shift + H** | Show or hide the FPS counter immediately left of the wind indicator. It starts hidden each time you launch the game. |
 | **Space** | While the ball rolls on the ground (not in the air): hold to play the roll four times faster, or tap to skip to where it stops. The ball stops in the same place either way, and the game is back at normal speed the moment it rests or drops into the cup. Nothing on screen marks it. A long roll off the green also skips on its own (see **Auto fast-forward** in [Settings](#settings)); Space works the same alongside it. In F6 mode Space presses the focused HUD button instead |
 | **A** / **D** | Turn the aim line left / right, all the way round, while the ball waits for the shot: a tap turns exactly 0.25° (0.1° with **Shift**), a hold starts slowly and speeds up to 20°/s, and a hold kept up past about 2.5 s sweeps at 90°/s, so you can face back past the ball in a few seconds (with **Shift** it stays at 2°/s). A click on the hole map aims straight at that point, in any direction. The camera turns with the aim, the aim stays set across shots, and Offline is measured from it. Use it to play round a dogleg, out of trees or into the rough |
 | **~** | Unreal console, for the [settings](#settings) below |
@@ -446,7 +447,7 @@ The footer says **All changes saved**, or why the last change could not be saved
 | Wind direction | 0° (headwind) | In Play: the wind controls' **Direction**. Saved with the map: **Wind From (degrees)**: `90` from the right, `180` tailwind, `270` from the left |
 | Editor flag preview | On | **Preview Wind in Editor**; viewport Realtime must be enabled |
 | Green speed | Stimp 10 ft | **Settings › Game › Stimp** (Training, and the starting choice for a round); a round's own on its [Club House](#club-house). Console: `uopengolf.GreenStimp 8` to `15`; applies from the next shot |
-| Fairway speed | Standard (7.4 ft, the calibrated fairway) | **Settings › Game › Fairway speed**: 6, 7.4, 8, 9 or 10 ft on the stimpmeter, for every fairway in the game from the next shot |
+| Fairway speed | 4.0 ft | Training and new rounds use the Game setting. Course setup offers a round-specific slider from 2.5 to 6.0 ft in half-foot steps. Rough plays at a fixed 1.0 ft equivalent. |
 | Gimmie radius | 3 ft | **Settings › Game › Gimmie radius**: Off, 3 ft or 6 ft (earlier 5, 8 and 10 ft choices became 6 ft); the starting choice for a round, whose own is on its [Club House](#club-house). Changed during a round, it applies to that round from the next putt |
 | Auto club | On | **Settings › Game › Auto club**: course rounds pick the club from the lie and the distance to the pin (see [Auto club](#auto-club)) |
 | Auto tee delay | 3 seconds | **Settings › Game › Auto tee delay**: 3, 5 or 8 seconds after a shot stops, or **Manual** (**R** resets the ball) |

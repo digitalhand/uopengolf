@@ -126,6 +126,7 @@ bool FOpenGolfRoundSetupTest::RunTest(const FString& Parameters)
     FOpenGolfRoundSetup Picked;
     Picked.TeeIndex = 1;
     Picked.GreenStimpFeet = 12;
+    Picked.FairwayStimpTenths = 55;
     Picked.WindSpeedMph = 12;
     Picked.WindFromDeg = 217.0f;
     Picked.bGimmie = true;

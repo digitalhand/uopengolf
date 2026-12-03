@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfSettings.h"
+#include "UOpenGolfGameMode.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
@@ -79,8 +80,8 @@ namespace GolfSettings
         // The radius is 3 or 6 ft; the earlier 5, 8 and 10 ft choices became 6 ft.
         if (GimmieFeet == 5 || GimmieFeet == 8 || GimmieFeet == 10) GimmieFeet = 6;
         if (GimmieFeet != 0 && GimmieFeet != 3 && GimmieFeet != 6) GimmieFeet = FPreferences().GimmieFeet;
-        if (FairwayStimpTenths != 60 && FairwayStimpTenths != 74 && FairwayStimpTenths != 80 && FairwayStimpTenths != 90 && FairwayStimpTenths != 100)
-            FairwayStimpTenths = 74;
+        if (FairwayStimpTenths < 25 || FairwayStimpTenths > 60 || FairwayStimpTenths % 5 != 0)
+            FairwayStimpTenths = 40;
         if (WindMph != -1 && WindMph != 0 && WindMph != 5 && WindMph != 10 && WindMph != 20) WindMph = -1;
         if (!IsAutoFastForwardChoice(AutoFastForwardTenths)) AutoFastForwardTenths = FPreferences().AutoFastForwardTenths;
         if (OpenConnectPort < 1 || OpenConnectPort > 65535) OpenConnectPort = LaunchMonitorDefaultOpenConnectPort;
@@ -136,8 +137,8 @@ namespace GolfSettings
         ConfigureDiagnostics(Current);
         SetCVar(TEXT("r.MotionBlurQuality"), Current.MotionBlur ? 4 : 0);
         SetCVar(TEXT("r.DepthOfFieldQuality"), Current.DepthOfField ? 2 : 0);
-        // One fairway speed for the whole game, Training and rounds alike; a ball takes it from its next launch.
-        if (World)
+        const auto* Mode = World ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
+        if (World && !(Mode && Mode->GetCourse()))
             for (TActorIterator<AOpenFairwayBall> Ball(World); Ball; ++Ball)
                 Ball->FairwayStimpFeet = FairwayStimpFeet(Current);
         if (World && World->GetGameInstance())
