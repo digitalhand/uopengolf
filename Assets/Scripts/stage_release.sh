@@ -20,7 +20,6 @@ shift 2
 unpublished="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | [.tag_name, .draft] | @tsv' |
     awk -F '\t' -v tag="$tag" '$1 == tag { print $2 }')"
 
-upload=(--clobber)
 case "$unpublished" in
     "")
         flags=(--draft --verify-tag --generate-notes --title "UOpenGolf $tag")
@@ -29,13 +28,12 @@ case "$unpublished" in
         ;;
     true) ;;
     false)
-        # Never replace a published release's files; a missing platform can still be added.
-        echo "Release $tag is already published; adding files without replacing existing ones."
-        upload=()
+        echo "Release $tag is published. Stage package changes under a new tag." >&2
+        exit 1
         ;;
     *)
         echo "More than one release uses $tag; delete the extra unpublished ones and run again." >&2
         exit 1
         ;;
 esac
-gh release upload "$tag" "$@" ${upload[@]+"${upload[@]}"}
+gh release upload "$tag" "$@" --clobber

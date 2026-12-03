@@ -168,10 +168,26 @@ added under GitHub → Settings → SSH and GPG keys. The key's address must als
 email on your account that matches `git config user.email`. Either way, `git tag -v` can
 check the signature.
 
-## Each release: sign the checksums
+## GitHub Actions release signing
 
-Do this between steps 4 and 5 of [Making a release](../../Docs/Releases.md#making-a-release):
-when every platform you're shipping is in the unpublished release, just before **Publish release**.
+The Linux hosted release job signs the Linux packages after they are staged. Review the tag
+and workflow before approving the `release-signing` deployment. Restrict this environment
+to `v*` tags and require a release owner as reviewer.
+
+From the repository, run these once in Bash to set the environment secrets. The first command
+exports the encrypted signing subkey used by existing installs. The second prompts for its
+passphrase. Keep the primary secret key offline.
+
+```bash
+set -o pipefail
+gpg --armor --export-secret-subkeys 'E63B3A0087C33AF312665316A8469FE2C273BAF3!' |
+  gh secret set RELEASE_SIGNING_SUBKEY --env release-signing
+gh secret set RELEASE_SIGNING_PASSPHRASE --env release-signing
+```
+
+## Manual release signing
+
+Use these steps for a manual release after staging the final packages and before publishing.
 
 1. Make an empty folder outside the repository:
 
@@ -328,11 +344,6 @@ gpg --armor --export "$FPR" > Assets/Installer/release-signing-key.asc
 
 ## Not covered here
 
-- **Signing in CI.** The package workflows run on self-hosted runners. Anyone with write
-  access can run any branch's workflow file on them; see
-  [Public repository safety](../../Docs/Releases.md#public-repository-safety). A key in
-  Actions secrets or on a runner would be exposed to every such run. Publishing is also
-  where you already check the unpublished release by hand, so signing there adds no extra trip.
 - **Signatures inside the `.deb`** (`debsigs`). Ubuntu ships dpkg with `no-debsig`, and
   players would have to install `debsig-verify` policies for those signatures to be
   checked. They add work without protecting anyone.

@@ -139,13 +139,17 @@ python3 Assets/Scripts/project_version.py for-ref tag v1.2.3 "$(git rev-parse HE
    **Tags → v0.1.0** and run it.
 4. When you're on the other OS, start its runner and run the other action on the same
    tag. Its archives join the same release. While the release is unpublished,
-   running a platform again replaces its archives. Once it's published, a run can still
-   add a missing platform but never replaces existing files.
+   running a platform again replaces its archives. Stage every platform before publishing.
+   Use a new tag for later package changes.
 5. Each run also publishes that platform's course pack for the tag's version and installs it from the live host
    ([Course packs](#course-packs)). Packs for a version no player has yet are harmless, so this happens before the
    release is published. A run whose platform is already listed skips the course steps.
-6. Open the unpublished release under **Releases**, check both platforms' assets and the generated
-   notes, then **Publish release**.
+6. Approve the Linux release job for the tag you reviewed. Once the Linux packages are staged,
+   the job checks their hashes, signs the Linux packages, uploads both signing files and checks
+   the uploaded copies. Set up the [release signing secrets](../Assets/Installer/CodeSigning.md#github-actions-release-signing)
+   before the first run.
+7. Wait for Linux signing and both platform staging jobs to succeed. Review the assets and release
+   notes, then select **Publish release**.
 
 A build always uses the tagged commit. To ship a fix, tag a new version (for example the
 next `-rc`); don't move a tag that has already been published.
@@ -169,7 +173,7 @@ download those artifacts too.
 | `UOpenGolf-<version>-Windows-x64.zip` | The same Windows package as a portable folder of the same name; run `UOpenGolf.exe` |
 | `UOpenGolf-<version>-Windows-x64-symbols.zip` | `.pdb` files, in the same folder layout |
 | `*.sha256` | The SHA-256 of each archive and installer; check with `sha256sum -c FILE.sha256`. In-game updates need these |
-| `SHA256SUMS`, `SHA256SUMS.asc` | Every file's SHA-256, signed by hand with the release key ([signing](../Assets/Installer/CodeSigning.md)). In-game `.deb` and `.rpm` updates need both |
+| `SHA256SUMS`, `SHA256SUMS.asc` | Linux package SHA-256 values, signed by the hosted Linux release job with the release key ([signing](../Assets/Installer/CodeSigning.md)). In-game `.deb` and `.rpm` updates need both |
 
 - **Build type:** packages are **Development** builds, with the console and logs, like the
   local `Package` action.

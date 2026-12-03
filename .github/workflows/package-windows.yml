@@ -245,7 +245,6 @@ jobs:
           path: dist
       - name: Attach to the unpublished release
         run: bash Assets/Scripts/stage_release.sh "$TAG" "$PRERELEASE" dist/*
-
   publish-course-windows:
     name: Publish course pack (Windows)
     needs: [prepare, package-windows]
