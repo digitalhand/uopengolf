@@ -1,10 +1,13 @@
 # Hunter Ranch turf: design
 
-Status, 2026-12-01:
+Status, 2026-12-03:
 - **Ground.** The whole course has the Training ground look: fairway passes, the first cut, the collar, fine tee pads
   and the one-hue rough. The owner accepted its colours ("Color, collar, rough color looks good").
-- **Blades.** Training's blades were placed on hole 1 as an editor preview for the owner's look. The preview was
-  removed again the same day at the owner's request, so the map has no blades. Runtime placement is not built.
+- **Blades.** The owner asked on 2026-12-03 why the course shows texture only, close up. The answer: the map had no
+  blades, because the hole 1 preview had been removed on 2026-12-01.
+  - The owner chose to bake blades over all 18 holes, as Training's are, instead of runtime placement.
+  - `ApplyCourseTurf.py --blades` does it; see [section 6](#6-blades).
+  - Baked on 2026-12-03: 4,430,681 blades in 175 square actors. The map grew from 1.5 MB to 574 MB.
 - **Tests and docs.** The docs are updated. Tests for the new code wait for the owner's approval of the blades.
 - **Details.** See [As built](#as-built--2026-12-01) and
   [Phase status](../PhasesStatus.md#hunter-ranch-turf-ground-look-and-hole-1-blade-preview--2026-12-01).
@@ -18,7 +21,8 @@ records what stood in the way, the measurements, the owner's decisions, what was
 1. **Fringe.** Add 2 m fringe rings around every green.
 2. **Tees.** Tees are finely cut, with no first cut round them and no blades on them. The tee channel first chosen
    was not needed; see [section 3](#3-tees).
-3. **Blades.** Place them at runtime, per 64 m ground square near the current hole.
+3. **Blades.** Bake them into the map over the whole course, one actor per 64 m ground square, as Training's are
+   baked (2026-12-03). This replaces the decision of 2026-12-01 to place them at runtime near the current hole.
 4. **Rough.** Primary.
 5. **Order.** The owner approves the look before tests and docs are written ("Add the assets to the turf so I can
    visually approve before updating anything else").
@@ -317,7 +321,45 @@ The static switch planned earlier, `UseSavannaGround` on `M_CutTurfRough`, is no
 
 ## 6. Blades
 
-Decided: runtime placement per 64 m square near the current hole.
+Decided on 2026-12-03: bake blades over the whole course into the map. The decision of 2026-12-01, runtime placement
+per 64 m square near the current hole, is kept below for its measurements.
+
+**Built (2026-12-03).**
+- **Code.** `UOpenGolfTerrainBuilder::PlaceCourseTurf` scatters every 64 m square that has play within reach, on
+  terrain windows, and grounds the blades on the built squares.
+  - Each square with blades becomes one actor, `CourseTurf_Tile_<x>_<y>` in `Terrain/CourseTurf`, with a component
+    per preset mesh.
+  - The actors are ground cover in the area's generated actors, so `uopengolf.Grass3D` hides them.
+  - `RemoveCourseTurf` takes them out.
+  - `UOpenGolf.Course.Terrain.CourseTurf` tests it.
+- **Command.** `ApplyCourseTurf.py --course HunterRanch --blades` runs it and saves the map. `--remove-blades` takes
+  the blades out.
+- **Presets.** `course_turf.BLADE_PRESETS` is the set the owner judged on hole 1 on 2026-12-01:
+  - `DA_TurfFairwayTrainingGrass`, `DA_TurfCollarGrass`, `DA_TurfFirstCutTrainingGrass`,
+    `DA_TurfRoughPrimaryGrass` and `DA_TurfRoughPrimaryTuftGrass`.
+  - `course_turf.blade_remap` swaps every shared blade material, including Training's edge-folded fairway and collar
+    instances, for the course's own.
+  - Training's sample moved to its spline boundaries on 2026-12-02. Its tee box preset would place a second fairway
+    layer here, and its edge-folded collar folds along boundary lines the course lacks. Both are left out.
+- **Known limits.**
+  - Training's fairway preset overlaps its edges by 5 cm onto fringe and sand. Hunter Ranch's fairway blades have no
+    fold, so near a bunker inside a fairway they can stand a few centimetres onto the sand.
+  - A Course Designer edit rebuilds a square's ground but not its blades, and a full rebuild makes a new map: run
+    `--blades` again after either.
+- **Baked (2026-12-03).**
+  - **Run.** Windows, UE 5.8.4 Development editor, headless with `-nullrhi`.
+    - 182 squares had play within reach; the rest were skipped.
+    - Blades: 4,430,681 in 175 actors, placed in 202 s.
+  - **Map.** `L_HunterRanch.umap` grew from 1,548,516 to 573,895,788 bytes.
+  - **More blades than estimated.** The total is above the 2.7–3.5 million estimate below. Since the estimate,
+    Training's first cut band reaches 3.5 m instead of 1.7 m (its fold hides the blades past 1.5 m), and the rough and
+    first cut overlap every edge by 5 cm.
+  - **Pack size.** Not measured yet. At the 63 bytes per instance in [Bytes per instance](#bytes-per-instance), the
+    blades add at most about 280 MB.
+  - **Ground traces.** They answer only once the map has ticked after opening. A run straight after `load_level`
+    grounds nothing, and `PlaceCourseTurf` then fails rather than replacing the turf with nothing.
+
+### The runtime plan of 2026-12-01
 
 Course-wide counts, extrapolated from Training's densities (not measured):
 
@@ -412,8 +454,9 @@ Options:
 3. **Blades.**
    - Done: the editor preview on hole 1, placed for the owner's look and removed again the same day at their
      request. `--preview-hole 1` places it again.
-   - After approval: tests for the new code, then runtime placement around the current hole, which replaces the
-     preview. Then:
+   - Done (2026-12-03): the whole-course bake (`--blades`) and its test, instead of runtime placement, and the bake on
+     the map (4.43 million blades).
+   - Next:
      - captures from tee to green, checking a known landmark on each side against the aerial;
      - shimmer and GPU time;
      - instances and timings on holes 1, 9 and 12.

@@ -68,11 +68,17 @@ void SPlayModeBar::Construct(const FArguments& Args)
                         SNew(SHorizontalBox).Visibility(EVisibility::SelfHitTestInvisible).Tag(TEXT("PlayToolbar"))
                         + SHorizontalBox::Slot().AutoWidth()
                         [
-                            SNew(SHudIconButton).Icon(SHudIconButton::EIcon::Close).Tag(TEXT("TrainingBack"))
-                            .Visibility_Lambda([this] { return bRangeMode ? EVisibility::Visible : EVisibility::Collapsed; })
-                            .ToolTip(HudToolTip::Make(FText::FromString(TEXT("Back (Esc)"))))
+                            // Training and course rounds alike: what Esc does, which opens the pause menu (Exit training / Exit game).
+                            SNew(SHudIconButton).Icon(SHudIconButton::EIcon::Close).Tag(TEXT("HudBack"))
+                            .ToolTip(HudToolTip::Make(TAttribute<FText>::CreateLambda([this]
+                            {
+                                return bHoleMode ? NSLOCTEXT("PlayModeBar", "PauseTip", "Pause (Esc)") : NSLOCTEXT("PlayModeBar", "BackTip", "Back (Esc)");
+                            })))
 #if WITH_ACCESSIBILITY
-                            .AccessibleText(FText::FromString(TEXT("Back")))
+                            .AccessibleText_Lambda([this]
+                            {
+                                return bHoleMode ? NSLOCTEXT("PlayModeBar", "Pause", "Pause") : NSLOCTEXT("PlayModeBar", "Back", "Back");
+                            })
 #endif
                             .OnClicked_Lambda([this] { if (Controller.IsValid()) Controller->HandleEscape(); })
                         ]

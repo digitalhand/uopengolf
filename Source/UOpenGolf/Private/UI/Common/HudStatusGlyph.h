@@ -18,11 +18,13 @@ public:
         Tee,
         Exit,
         Close,
-        Games
+        Games,
+        Expand,
+        Shrink
     };
 
     SLATE_BEGIN_ARGS(SHudStatusGlyph) : _Kind(EKind::Record), _Color(FLinearColor::White), _Filled(false) {}
-    SLATE_ARGUMENT(EKind, Kind)
+    SLATE_ATTRIBUTE(EKind, Kind)
     SLATE_ATTRIBUTE(FLinearColor, Color)
     /** The recording dot is filled while recording and an outline otherwise. */
     SLATE_ATTRIBUTE(bool, Filled)
@@ -40,7 +42,7 @@ public:
         const FLinearColor& Tint, bool bFilled = false);
 
 private:
-    EKind Kind = EKind::Record;
+    TAttribute<EKind> Kind;
     TAttribute<FLinearColor> Color;
     TAttribute<bool> Filled;
 

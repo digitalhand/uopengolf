@@ -15,13 +15,13 @@ namespace HudLayers
     inline constexpr int32 ShotHud = 5;
     /** Club, game mode, recording and wind controls, over the shot HUD. */
     inline constexpr int32 Controls = 6;
-    /** The test-shot panel, which hides the layers below while it is open. */
+    /** The test-shot panel, bottom left; the rest of the HUD stays up while it is open. */
     inline constexpr int32 TestShotPanel = 10;
 
-    /** The shot HUD and controls show unless the test-shot panel is open or showhud turned the HUD off. */
+    /** The shot HUD and controls show unless the main menu is open or showhud turned the HUD off. */
     inline bool IsShown(const AUOpenGolfPlayerController* Controller)
     {
         const AHUD* Hud = Controller ? Controller->GetHUD() : nullptr;
-        return Controller && !Controller->IsMainMenuOpen() && !Controller->IsReplayPanelOpen() && (!Hud || Hud->bShowHUD);
+        return Controller && !Controller->IsMainMenuOpen() && (!Hud || Hud->bShowHUD);
     }
 } // namespace HudLayers

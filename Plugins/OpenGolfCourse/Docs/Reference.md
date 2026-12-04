@@ -468,15 +468,34 @@ regions whose bounds come within `MarginM` of the area, and the elevation grid c
 - Call it on the game thread.
 
 **Blade preview (editor).** `UOpenGolfTerrainBuilder::PlaceTurfPreview(Area, Presets, MaterialRemap, PathM, RadiusM,
-Folder, ...)` checks one hole's blades before runtime placement exists.
+Folder, ...)` places one hole's blades so you can judge them.
 - It scatters each preset per 64 m square within `RadiusM` of a path, on a window.
 - It grounds them by tracing the area's meshes, so run it a few frames after the map opens.
-- It saves them as instanced-mesh actors tagged `OpenGolf.TurfPreview`, with materials swapped through
-  `MaterialRemap`.
+- It saves them as instanced-mesh actors tagged `OpenGolf.TurfPreview`.
+- `MaterialRemap` swaps each slot's material: the preset's `BladeMaterial`, or else the mesh's own.
 - `RemoveTurfPreview(Area)` deletes them.
 - `Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py --preview-hole N` and `--remove-preview` drive both. See
   [Course turf](../../../Docs/CourseTurf.md#a-course-built-in-squares).
 - The actors are saved in the map: hole 1 of Hunter Ranch adds about 110 MB.
+
+**Course turf (editor).** `UOpenGolfTerrainBuilder::PlaceCourseTurf(Area, Presets, MaterialRemap, Folder, Instances,
+Actors, Error)` bakes blades over a whole course built in squares, as Training's are baked.
+- **Placement.** It scatters each preset in the same way as the preview, on every 64 m square of the definition's
+  bounds.
+  - It skips a square with no play within `GrassReachM` of its farthest corner, unless a rough preset has no
+    distance band.
+  - It grounds the blades by tracing the area's meshes, so run it a few frames after the map opens.
+- **Actors.** Each square with blades becomes one actor, `CourseTurf_Tile_<x>_<y>`, with a static root at the area's
+  transform. It holds one grass component per preset mesh, so whole squares cull.
+- **Tags and ownership.**
+  - The actors are tagged `GeneratedTag`, `VegetationTag` and `UOpenGolfTerrainBuilder::CourseTurfTag`
+    (`OpenGolf.CourseTurf`).
+  - The area owns them and lists them in `GeneratedActors`, so the range's 3D grass switch hides them.
+  - They carry no `Tile_<x>_<y>` tag, so a square's ground rebuild leaves them alone.
+- **Replacing.** Earlier course turf is removed only after every square succeeds. A failed run keeps it.
+- **Removing.** `RemoveCourseTurf(Area)` deletes the turf.
+- **Script.** `ApplyCourseTurf.py --blades` and `--remove-blades` drive both.
+- **Test.** `UOpenGolf.Course.Terrain.CourseTurf` covers it.
 
 **Boundary strips** run along the rough side of every fairway, fringe, green, tee and sand
 outline. Each strip (`EdgeStripSizeM`, X along the edge, Y into the rough) is turned to follow

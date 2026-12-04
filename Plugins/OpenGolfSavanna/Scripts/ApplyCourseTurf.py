@@ -7,14 +7,21 @@ First bake the field outside Unreal, then run this in the editor:
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --preview-hole 1
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --remove-preview
+    py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --blades
+    py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --remove-blades
 
 It opens the course map, checks the field was baked from the built outlines, and writes everything under
 /<Course>/Turf. The shared /OpenGolfSavanna/CutTurf assets are only read. The ground squares take the new presets
 when build_course.py rebuilds the course with the site recipe's "turf" block.
 
---preview-hole places Training's blades around one hole, with the course's own blade materials, as instanced actors in
-the map's TurfPreview folder, so the look can be judged before runtime placement exists. --remove-preview takes them
-out again. A course rebuild also removes them.
+--blades bakes Training's blades (course_turf.BLADE_PRESETS) over the whole course with the course's own blade
+materials, one actor per 64 m square in the map's Terrain/CourseTurf folder, and saves the map. The range's 3D grass
+switch hides them. Run it after the turf assets exist, and again after every full course rebuild, which makes a new
+map, or after a Course Designer edit, which rebuilds a square's ground but not its blades. --remove-blades takes them
+out.
+
+--preview-hole places the same blades around one hole only, as instanced actors in the map's TurfPreview folder.
+--remove-preview takes them out again. A course rebuild also removes them.
 """
 import argparse
 import json
@@ -132,16 +139,20 @@ def _save_map():
         raise RuntimeError('Could not save the map')
 
 
+def blade_inputs(course):
+    """The course's blade presets (course_turf.BLADE_PRESETS) and the swap of each shared blade material for its own."""
+    presets = [s.required(turf.PRESETS + name) for name in turf.BLADE_PRESETS]
+    materials = f'{turf.mount(course)}/{turf.FOLDER}/Materials/'
+    remap = {s.required(turf.SHARED + shared): s.required(materials + own) for shared, own in turf.blade_remap(course).items()}
+    return presets, remap
+
+
 def preview(course, number):
     """Training's blades round one hole, with the course's blade materials, saved in the map's TurfPreview folder."""
     import ApplyTrainingTurf
-    import training_turf as training
     area = open_area(course)
     ApplyTrainingTurf.presets()  # Training's grass presets in full, with the edge overlap of 2026-12-01.
-    presets = [s.required(training.PRESETS_PATH + name) for name in training.sample_presets()]
-    materials = f'{turf.mount(course)}/{turf.FOLDER}/Materials/'
-    remap = {s.required(turf.SHARED + shared): s.required(materials + turf.blade_name(course, family))
-             for family, shared in turf.BLADES.items()}
+    presets, remap = blade_inputs(course)
     result = ue.OpenGolfTerrainBuilder.place_turf_preview(area, presets, remap, hole_path(course, number),
                                                           PREVIEW_RADIUS_M, f'TurfPreview/Hole_{number:02d}')
     # Unreal Python returns the out values, or None when the function returns false.
@@ -160,16 +171,43 @@ def remove_preview(course):
     return removed
 
 
+def blades(course):
+    """Training's blades over the whole course, baked into the map as Training's are, one actor per 64 m square."""
+    area = open_area(course)
+    presets, remap = blade_inputs(course)
+    result = ue.OpenGolfTerrainBuilder.place_course_turf(area, presets, remap, turf.BLADES_FOLDER)
+    # Unreal Python returns the out values, or None when the function returns false.
+    if not result:
+        raise RuntimeError('Course turf failed and the previous blades were kept; see the log')
+    count, actors, _ = result
+    _save_map()
+    ue.log(f'OPEN_GOLF_COURSE_TURF_BLADES {course}: {count} instances in {actors} actors')
+    return count, actors
+
+
+def remove_blades(course):
+    removed = ue.OpenGolfTerrainBuilder.remove_course_turf(open_area(course))
+    _save_map()
+    ue.log(f'OPEN_GOLF_COURSE_TURF_BLADES_REMOVED {course}: {removed} actors')
+    return removed
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--course', required=True, choices=sorted(turf.COURSES))
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--preview-hole', type=int)
     action.add_argument('--remove-preview', action='store_true')
+    action.add_argument('--blades', action='store_true')
+    action.add_argument('--remove-blades', action='store_true')
     args = parser.parse_args()
     if args.preview_hole:
         preview(args.course, args.preview_hole)
     elif args.remove_preview:
         remove_preview(args.course)
+    elif args.blades:
+        blades(args.course)
+    elif args.remove_blades:
+        remove_blades(args.course)
     else:
         apply(args.course)

@@ -88,8 +88,22 @@ namespace
                 return Wait(Map->GetVisibility().IsVisible() ? TEXT("the minimap's layout") : TEXT("the hole map capture"));
 
             auto* Player = CastChecked<AUOpenGolfPlayerController>(World->GetFirstPlayerController());
+            const TSharedPtr<SWidget> Resize = RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapResize"));
+            if (!Test.TestTrue(TEXT("The minimap has a resize button"), Resize.IsValid()))
+                return true;
+            const FVector2D MapSize = Map->GetTickSpaceGeometry().GetLocalSize();
+            const FVector2D OriginalSize(SHoleMinimap::Width, SHoleMinimap::Height);
+            const FVector2D DrawnSize = RenderedPlay::PointOn(*Map, {1, 1}) - RenderedPlay::PointOn(*Map, {0, 0});
             const FVector2D AimPoint = RenderedPlay::PointOn(*Map, {.9, .65});
             const auto Click = [&] { RenderedPlay::Click(Window.ToSharedRef(), AimPoint); };
+            const auto ToggleSize = [&]
+            {
+                const float Yaw = Player->GetAimYaw();
+                const double Distance = Player->GetAimTargetDistanceCm();
+                RenderedPlay::Click(Window.ToSharedRef(), RenderedPlay::PointOn(*Resize));
+                Test.TestEqual(TEXT("Resizing preserves the aim direction"), Player->GetAimYaw(), Yaw);
+                Test.TestEqual(TEXT("Resizing preserves the aim target distance"), Player->GetAimTargetDistanceCm(), Distance);
+            };
             switch (Stage)
             {
             case 0:
@@ -102,11 +116,25 @@ namespace
                 const UTexture2D* Picture = Range->GetHoleMapTexture();
                 Test.TestTrue(TEXT("The finished picture has mips for the zoomed-out view"), Picture && Picture->GetNumMips() > 1);
                 Test.TestTrue(TEXT("The hole map samples the ground's height"), Range->GetHoleMapHeights().IsValid());
-                Test.TestTrue(TEXT("The hole map has its header and elevation footer"), RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapHeader")).IsValid()
-                    && RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapFooter")).IsValid());
+                const TSharedPtr<SWidget> Footer = RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapFooter"));
+                Test.TestTrue(TEXT("The hole map has its header and elevation footer"),
+                    RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapHeader")).IsValid() && Footer.IsValid());
+                const FVector2D ResizeCenter = RenderedPlay::PointOn(*Resize);
+                Test.TestTrue(TEXT("The resize button is at the left of the footer"), Footer.IsValid()
+                    && Footer->GetTickSpaceGeometry().IsUnderLocation(ResizeCenter) && ResizeCenter.X < RenderedPlay::PointOn(*Footer).X);
                 // The hole and par are in the course heading; the header keeps the lie and its penalties.
                 Test.TestTrue(TEXT("The header shows the lie's speed and spin penalties"),
                     RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapLieCut")).IsValid() && RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapSpinCut")).IsValid());
+                Test.TestEqual(TEXT("The minimap starts at its original size"), MapSize, OriginalSize);
+                OriginalDrawnSize = DrawnSize;
+                ToggleSize();
+                ++Stage;
+                return false;
+            }
+            case 1:
+            {
+                if (!MapSize.Equals(OriginalSize * 1.5, .01) || DrawnSize.X <= OriginalDrawnSize.X || DrawnSize.Y <= OriginalDrawnSize.Y)
+                    return Wait(TEXT("the map to grow by 50% in both layout dimensions"));
                 Click();
                 Test.TestTrue(TEXT("Click turns range aim right"), Player->GetAimYaw() > 5);
                 const FVector Lie = Mode->GetRange()->GetTeeLocation() + FVector(6500, 1000, 0);
@@ -127,7 +155,7 @@ namespace
                 ++Stage;
                 return false;
             }
-            case 1:
+            case 2:
                 // The game reads the right click on its next input tick.
                 if (Player->IsPlacingBall() && GetCurrentRunTime() < CancelBy)
                     return Wait(TEXT("the right click to cancel placing"));
@@ -145,14 +173,17 @@ namespace
                     Test.TestEqual(TEXT("Click aims at the point the zoomed map shows"), FRotator::NormalizeAxis(double(Player->GetAimYaw()) - ClickDeg), 0.0, 0.5);
                     Test.TestEqual(TEXT("Click sets the target at that point"), Player->GetAimTargetDistanceCm(), FromBall.Size(), 50.0);
                 }
+                ToggleSize();
                 ShotOrigin = Mode->GetBall()->GetActorLocation();
                 CaptureAt = GetCurrentRunTime() + 1;
                 ++Stage;
                 return false;
-            case 2:
+            case 3:
             {
                 if (GetCurrentRunTime() < CaptureAt)
                     return Wait(TEXT("the address view to settle"));
+                Test.TestEqual(TEXT("Toggling again restores the original layout size"), MapSize, OriginalSize);
+                Test.TestTrue(TEXT("Toggling again restores the original drawn size"), DrawnSize.Equals(OriginalDrawnSize, .01));
                 RenderedPlay::SaveWindowPng(Test, Window.ToSharedRef(), TEXT("Minimap-address.png"));
                 AddressLie = HeaderLie(Window.ToSharedRef());
                 Test.TestFalse(TEXT("The header names the lie at address"), AddressLie.IsEmpty());
@@ -167,7 +198,7 @@ namespace
                 ++Stage;
                 return false;
             }
-            case 3:
+            case 4:
                 // The header has ticked at least once since the launch: in the air it keeps the lie the ball was hit from.
                 if (!bCheckedFlightLie && Mode->GetBall()->GetBallState() == EOpenFairwayBallState::Flight)
                 {
@@ -180,11 +211,13 @@ namespace
                     return Wait(TEXT("the shot to come to rest"));
                 Test.TestTrue(TEXT("The flight lie was checked"), bCheckedFlightLie);
                 Test.TestTrue(TEXT("New lie after rollout"), FVector::Dist2D(Mode->GetBall()->GetActorLocation(), ShotOrigin) > 100);
+                Test.TestTrue(TEXT("The resize button is clickable in a short window"),
+                    RenderedPlay::PathAt(Window.ToSharedRef(), RenderedPlay::PointOn(*Resize)).ContainsWidget(Resize.Get()));
                 RenderedPlay::SaveWindowPng(Test, Window.ToSharedRef(), TEXT("Minimap-landed.png"));
                 Player->ResetBallToTee();
                 ++Stage;
                 return false;
-            case 4:
+            case 5:
             {
                 // A course round, as Courses › Play starts one but without level travel, with the ball in the rough.
                 const UGolfCourseDefinition* Course = BundledCourse::Load();
@@ -202,7 +235,7 @@ namespace
                 ++Stage;
                 return false;
             }
-            case 5:
+            case 6:
             {
                 if (GetCurrentRunTime() < CaptureAt)
                     return Wait(TEXT("the course header to update"));
@@ -229,6 +262,7 @@ namespace
         double CancelBy = 0, CaptureAt = 0;
         const TCHAR* WaitingFor = TEXT("Play to start");
         FVector ShotOrigin;
+        FVector2D OriginalDrawnSize;
         FString AddressLie;
         bool bCheckedFlightLie = false;
         ELaunchMonitorClub PlayersClub = ELaunchMonitorClub::Driver;

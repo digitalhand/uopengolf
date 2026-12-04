@@ -11,6 +11,7 @@
 #include "UI/Club/ClubPicker.h"
 #include "UI/Menu/MainMenu.h"
 #include "UI/Menu/CourseBrowser.h"
+#include "UI/Menu/CourseLoadingScreen.h"
 
 namespace SlateArgumentDefaultsTestDetail
 {
@@ -67,6 +68,11 @@ bool FSlateArgumentDefaultsTest::RunTest(const FString&)
     {
         TestNull(TEXT("QR sign-in service defaults to null"), Args._Online);
         TestEqual(TEXT("QR sign-in has a default size"), Args._Size, 200.0f);
+    });
+    WithPatternedArguments<SCourseLoadingScreen::FArguments>([this](const SCourseLoadingScreen::FArguments& Args)
+    {
+        TestNull(TEXT("Loading screen card defaults to null"), Args._Info.Preview);
+        TestFalse(TEXT("Loading screen state defaults to none"), Args._State.IsValid());
     });
     return true;
 }

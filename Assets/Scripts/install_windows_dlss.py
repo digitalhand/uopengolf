@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import json
 from pathlib import Path, PurePosixPath
 import shutil
 from zipfile import ZipFile
@@ -33,8 +34,16 @@ def install(archive: Path, destination: Path) -> None:
             if not output.resolve().is_relative_to(destination.resolve()):
                 raise ValueError(f"Invalid path in NVIDIA archive: {member.filename}")
             output.parent.mkdir(parents=True, exist_ok=True)
-            with package.open(member) as source, output.open("wb") as target:
-                shutil.copyfileobj(source, target)
+            with package.open(member) as source:
+                if parts[2:] == (f"{parts[1]}.uplugin",):
+                    descriptor = json.load(source)
+                    # Discover the installed project plugin without a packaged optional reference.
+                    descriptor["EnabledByDefault"] = True
+                    descriptor["SupportedTargetPlatforms"] = ["Win64"]
+                    output.write_text(json.dumps(descriptor, indent=4) + "\n", encoding="utf-8")
+                else:
+                    with output.open("wb") as target:
+                        shutil.copyfileobj(source, target)
 
 
 if __name__ == "__main__":

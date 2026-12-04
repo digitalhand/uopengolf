@@ -139,12 +139,14 @@ These rules are for a placed actor's label, the name shown in the Outliner.
   - `Colliders_SavannaTree_Near_00`
   - `Canopy_Jacaranda`
   - `CourseGrass_TurfFairwayGrass1m`
+  - `CourseTurf_Tile_0_-10`, a course built in squares' baked blades for one square
 - **No spaces and no retired words** in any label.
 - **Outliner folders group actors by kind:**
   - `Terrain/Rough`, `Terrain/Fairway`, `Terrain/Green`, `Terrain/Sand`
   - `Terrain/Landscape`
   - `Terrain/Trees`
   - `Terrain/Vegetation`
+  - `Terrain/CourseTurf`
   - `Water`
   - `Range/Lighting`
   - `Range/Targets`

@@ -127,6 +127,28 @@ public:
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
     static int32 RemoveTurfPreview(AOpenGolfTerrainArea* Area);
 
+    /** Tag of the actors PlaceCourseTurf bakes. */
+    static const FName CourseTurfTag;
+
+    /**
+     * Bakes turf blades over a whole course built in squares, as Training's are baked: scatters each preset on every
+     * 64 m square of the definition's bounds that has play within reach (a square no preset can reach is skipped),
+     * on region-culled windows, and grounds every blade on the built squares. Each square with blades becomes one
+     * actor with an instanced component per preset mesh, with MaterialRemap applied, labelled CourseTurf_Tile_<x>_<y>
+     * in Folder. The actors are owned by the area, listed in its GeneratedActors and tagged VegetationTag, so the
+     * range's 3D grass switch hides them, and tagged CourseTurfTag. Earlier course turf is replaced only after every
+     * square succeeds; a failed run keeps it. A run whose blades find no ground fails too: traces answer only once the
+     * map has ticked after opening. Instances and Actors are the numbers placed.
+     */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static bool PlaceCourseTurf(AOpenGolfTerrainArea* Area, const TArray<UOpenGolfVegetationPreset*>& Presets,
+        const TMap<UMaterialInterface*, UMaterialInterface*>& MaterialRemap, const FString& Folder, int32& Instances, int32& Actors,
+        FString& Error);
+
+    /** Removes the area's course turf (PlaceCourseTurf) from its map and its GeneratedActors; returns how many actors. */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static int32 RemoveCourseTurf(AOpenGolfTerrainArea* Area);
+
     // An empty ground-cover actor owned by the area, for components placed by scripts (for example
     // understory). It is tagged and registered like baked vegetation, so the grass switch hides it
     // and the next vegetation rebuild removes it. Returns null, with a logged error, on failure.

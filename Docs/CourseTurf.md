@@ -172,10 +172,26 @@ its own.
    sand. The base game always cooks the kit, so a course pack can use it. Any preset from elsewhere must also be in the
    base game or in the course plugin (see [Course packs](Releases.md#course-packs)).
 4. **Mowing.** The range writes each hole's tee-to-cup direction when the hole starts (`SetCourseHole`).
-5. **Blades.** Runtime placement is not built yet.
-   - To judge them before then, `ApplyCourseTurf.py --course <Course> --preview-hole N` saves Training's sample presets
-     in the map, within 70 m of hole N's line, with the course's blade materials.
-   - It grows the map by about 100 MB, so take the preview out with `--remove-preview` before the map is committed.
+5. **Blades.** Bake them into the map, as Training's are (decided 2026-12-03):
+   `py ".../ApplyCourseTurf.py" --course <Course> --blades`.
+   - **Presets.** It places `course_turf.BLADE_PRESETS` over the whole course with the course's blade materials
+     (`course_turf.blade_remap`). These are Training's presets as judged on Hunter Ranch on 2026-12-01.
+     - Training's tee box preset is left out, because tee pads keep every blade off.
+     - Training's edge-folded collar is replaced by the shared unbound collar, because the course has no spline
+       boundaries to fold along.
+   - **Actors.** Each 64 m square with blades becomes one actor, `CourseTurf_Tile_<x>_<y>`, in the Outliner folder
+     `Terrain/CourseTurf`. The range's 3D grass switch hides them. The run saves the map.
+   - **Ground.** Blades are grounded by traces, which answer only once the map has ticked after opening.
+     - In an open editor, this is never a problem.
+     - A headless script must wait a few editor ticks after `load_level`.
+     - A bake whose blades find no ground fails and keeps the previous blades.
+   - **Hunter Ranch (2026-12-03).** 4.43 million blades in 175 actors, placed in 202 s. The map is 574 MB.
+   - **When to run it again.**
+     - After every full course rebuild, which makes a new map.
+     - After a Course Designer edit, which rebuilds a square's ground but not its blades.
+   - **Removing.** `--remove-blades` takes the blades out.
+   - **Preview.** `--preview-hole N` places the same blades within 70 m of hole N's line only. It grows the map by
+     about 100 MB, so take it out with `--remove-preview`.
 
 Still shared with Training:
 - the `TrainingTurf` gate, which is one global collection value;

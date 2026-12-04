@@ -467,10 +467,11 @@ compared with published wind data (see the physics [known gaps](../Plugins/OpenF
 
 ### Selecting test shots
 
-Click **Test shots [P]** at the bottom left, or press **P**, to open the dropdown.
-Choose a preset and click **Hit selected shot [H]**. Selecting an item only updates
-the preview; **H** hits and repeats the selected shot from the tee. **P** or **Close**
-returns to the range. The selection lasts for the current Play session.
+Click **Test shots [P]** at the bottom left, or press **P**, to open the Test shots panel in
+its place. The rest of the HUD stays up; the hole map above the button steps aside until the
+panel closes. Choose a preset from the dropdown and click **Hit selected shot [H]**. Selecting an
+item only updates the preview; **H** hits and repeats the selected shot from the tee. **P** or
+the **×** in the panel's corner returns to the range. The selection lasts for the current Play session.
 
 Ten presets include a 114.5 mph low wood and a 75.7 mph mid iron, the Square Home
 57.5 mph and putt captures, and a driver, iron, wedge, chip, high flop and straight
@@ -479,12 +480,15 @@ putt. The panel shows launch/spin inputs; synthetic samples are identified. See 
 
 #### Custom shots
 
-Click **Custom** next to the dropdown to type in your own shot. The fields start as a
-basic straight shot: 100 mph ball speed, 16° launch angle, 0° direction, 5000 rpm total
-spin and 0° spin axis. Ball speed is in your speed units (Settings › Player); a negative
-direction or axis is left, positive is right. Press **Enter** or click another control to
-keep a value. Text that is not a number puts the field back, and a value beyond what a
-launch monitor can report is limited to it. **Straight shot** restores the defaults.
+Click **Custom** next to the dropdown to set your own shot; it is outlined while it is the
+shot **H** hits. The values start as a basic straight shot: 100 mph ball speed, 16° launch
+angle, 0° direction, 5000 rpm total spin and 0° spin axis. Each value has a slider for quick
+changes (drag it, or focus it and use the arrow keys) and a box to type an exact number. Ball
+speed is in your speed units (Settings › Player); a negative direction or axis is left,
+positive is right, and those two sliders fill out from the centre. The sliders cover everyday
+shots; a typed value can go further. Press **Enter** or click another control to keep a typed
+value. Text that is not a number puts the field back, and a value beyond what a launch monitor
+can report is limited to it. **Straight shot** restores the defaults.
 
 **Hit custom shot [H]** hits the values, and **H** hits them again from the tee as often as
 you like, so the same shot can be repeated exactly. Keys typed into a field stay there:

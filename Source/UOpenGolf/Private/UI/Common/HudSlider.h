@@ -22,6 +22,8 @@ public:
     SLATE_ARGUMENT(float, MaxValue)
     /** Values are MinValue plus whole steps; 0 slides smoothly. */
     SLATE_ARGUMENT(float, Step)
+    /** The accent fill runs from this value to the thumb, such as 0 on a left/right slider; unset fills from MinValue. */
+    SLATE_ARGUMENT(TOptional<float>, Origin)
     SLATE_ATTRIBUTE(float, Value)
     SLATE_EVENT(FOnFloatValueChanged, OnValueChanged)
     SLATE_END_ARGS()
@@ -47,6 +49,7 @@ private:
     float MinValue = 0.0f;
     float MaxValue = 1.0f;
     float Step = 0.0f;
+    TOptional<float> Origin;
     TAttribute<float> Value;
     FOnFloatValueChanged OnValueChanged;
 

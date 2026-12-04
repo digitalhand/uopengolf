@@ -124,7 +124,7 @@ void AUOpenGolfHUD::DrawHUD()
     Super::DrawHUD();
     const auto* PlayMode = GetWorld()->GetAuthGameMode<AUOpenGolfGameMode>();
     const auto* Player = Cast<AUOpenGolfPlayerController>(GetOwningPlayerController());
-    if (Canvas && GEngine && bShowHUD && Player && !Player->IsReplayPanelOpen() && !Player->IsMainMenuOpen() &&
+    if (Canvas && GEngine && bShowHUD && Player && !Player->IsMainMenuOpen() &&
         PlayMode && PlayMode->GetRange() && PlayMode->GetRange()->GetFlagstick())
     {
         const auto* Flag = PlayMode->GetRange()->GetFlagstick();

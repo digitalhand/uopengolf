@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "UI/Common/HudStatusGlyph.h"
 
+#include "Styling/StarshipCoreStyle.h"
 #include "UI/Common/HudPen.h"
 
 void SHudStatusGlyph::Construct(const FArguments& Args)
@@ -20,7 +21,7 @@ int32 SHudStatusGlyph::OnPaint(const FPaintArgs&, const FGeometry& Geometry, con
 {
     FLinearColor Tint = Color.Get(FLinearColor::White) * WidgetStyle.GetColorAndOpacityTint();
     Tint.A *= bParentEnabled ? 1.0f : DisabledAlpha;
-    Paint(Kind, Geometry, OutDrawElements, LayerId, Tint, Filled.Get(false));
+    Paint(Kind.Get(EKind::Record), Geometry, OutDrawElements, LayerId, Tint, Filled.Get(false));
     return LayerId + 1;
 }
 
@@ -31,26 +32,8 @@ void SHudStatusGlyph::Paint(EKind Kind, const FGeometry& Geometry, FSlateWindowE
     switch (Kind)
     {
     case EKind::Settings:
-    {
-        static const TArray<FVector2f> Outline = []
-        {
-            TArray<FVector2f> Points;
-            constexpr int32 Steps = 32;
-            Points.SetNumUninitialized(Steps + 1);
-            for (int32 Index = 0; Index < Steps; ++Index)
-            {
-                const float Angle = Index * (2.0f * UE_PI / Steps);
-                const float Radius = Index % 4 < 2 ? 7.0f : 5.5f;
-                Points[Index] = FVector2f(8, 8) + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius;
-            }
-            // Close the outline without appending a reference into the same array.
-            Points.Last() = Points[0];
-            return Points;
-        }();
-        Pen.Line(Outline);
-        Pen.Arc({8, 8}, 2.3f, 0, 360);
+        Pen.Box(*FStarshipCoreStyle::GetCoreStyle().GetBrush("Icons.Settings"), 0, 0, Size, Size);
         break;
-    }
     case EKind::Club:
         Pen.Line({{13, 1.5f}, {8, 11}, {4, 11}, {2, 12.5f}, {2, 14}, {7.5f, 14}, {9, 12.5f}});
         break;
@@ -66,6 +49,17 @@ void SHudStatusGlyph::Paint(EKind Kind, const FGeometry& Geometry, FSlateWindowE
     case EKind::Close:
         Pen.Line({{3, 3}, {13, 13}});
         Pen.Line({{13, 3}, {3, 13}});
+        break;
+    case EKind::Expand:
+        Pen.Line({{8, 2}, {14, 2}, {14, 8}});
+        Pen.Line({{14, 2}, {2, 14}});
+        Pen.Line({{2, 8}, {2, 14}, {8, 14}});
+        break;
+    case EKind::Shrink:
+        Pen.Line({{9, 2}, {9, 7}, {14, 7}});
+        Pen.Line({{14, 2}, {9, 7}});
+        Pen.Line({{2, 9}, {7, 9}, {7, 14}});
+        Pen.Line({{2, 14}, {7, 9}});
         break;
     case EKind::Games:
         Pen.Arc({8, 8}, 6.5f, 0, 360);
