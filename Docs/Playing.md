@@ -33,8 +33,14 @@ Training clears the range.
 
 On Windows, download `UOpenGolf-<version>-Windows-x64-Setup.exe` from the
 [latest release](https://github.com/digitalhand/uopengolf/releases/latest) and run it. It installs for your account
-only (no administrator prompt) and adds UOpenGolf to the Start menu; uninstall it from **Apps**. The `.zip` is the same
-game as a portable folder.
+only and adds UOpenGolf to the Start menu; uninstall it from **Apps**. UOpenGolf needs the Microsoft Visual C++
+Runtime. If yours is missing or older than the game needs, Setup lists it before installing and installs it; that step
+alone asks for administrator approval. The `.zip` is the same game as a portable folder; its `UOpenGolf.exe` offers the
+same runtime install the first time it starts.
+
+If Windows says the Microsoft Visual C++ Redistributable is required, start the `UOpenGolf.exe` in the top folder of
+the install (not the one under `UOpenGolf\Binaries`) and accept its offer to install it, or install the latest x64
+version from [Microsoft](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
 
 On Ubuntu amd64, download `UOpenGolf-<version>-Linux-amd64.deb` and open it with your
 graphical package installer. Installation asks for administrator authorization; no `chmod`

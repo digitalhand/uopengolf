@@ -304,7 +304,18 @@ the release page instead.
 The installer (`Assets/Installer/UOpenGolf.iss`, Inno Setup 6) installs per user, without an
 administrator prompt, to `%LOCALAPPDATA%\Programs\UOpenGolf`, with a Start menu entry and an
 uninstaller in **Apps**. Its `AppId` must never change: it is how a newer Setup finds an
-existing install. To build one locally after `ue.ps1 Package`:
+existing install.
+
+`ue.ps1 Package` passes `-prereqs`, so every Windows package carries the engine's Microsoft Visual
+C++ Runtime installers in `Engine\Extras\Redist\en-us`. The top-level `UOpenGolf.exe` is the
+engine's launcher stub: it won't start the game when the runtime is missing or older than the
+engine needs, and offers to run those installers. Setup makes the same check, against the bundled
+installer's version, which `build_installer.ps1` reads. When the runtime is needed, Setup lists it
+on the Ready page and runs the installer after copying the files. That step alone asks for
+administrator approval, including during an in-game update. If it is declined or fails, Setup
+still finishes, and the launcher stub offers the install again.
+
+To build an installer locally after `ue.ps1 Package`:
 
 ```powershell
 powershell -File Assets\Installer\build_installer.ps1 -PackageDir Packaged\Windows -Version 0.1.0 -OutputDir Packaged\dist

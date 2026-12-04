@@ -42,7 +42,8 @@ class PackageRunnerTests(unittest.TestCase):
             if system == "Linux" else
             ["Binaries/Win64/UnrealEditor.exe", "Binaries/Win64/UnrealEditor-Cmd.exe",
              "Build/BatchFiles/Build.bat", "Build/BatchFiles/RunUAT.bat",
-             "Binaries/ThirdParty/Python3/Win64/python.exe"]
+             "Binaries/ThirdParty/Python3/Win64/python.exe",
+             "Extras/Redist/en-us/vc_redist.x64.exe", "Extras/Redist/en-us/vc_redist.arm64.exe"]
         )
         for tool in tools:
             self.write(f"Engine/{tool}", root=self.engine)
