@@ -73,7 +73,9 @@ NVIDIA's downloads outside the checkout and set the corresponding variable in th
 
 - Windows uses `UOPENGOLF_DLSS_UNREAL_PLUGIN` with NVIDIA's UE 5.8 DLSS 4.5 plugin
   archive version 8.9.0. For a local build, run
-  `python -B Assets/Scripts/install_windows_dlss.py <archive>` before building.
+  `python -B Assets/Scripts/install_windows_dlss.py <archive>` before building. With the variable set, or
+  `Plugins/NVIDIA/DLSS` present, the package start check also fails unless the game mounts the DLSS plugin (see
+  [Package](Development.md#package-windows-and-linux)).
 - Linux uses `UOPENGOLF_DLSS_SDK` with the extracted NVIDIA DLSS SDK 310.9.16
   directory containing `include`, `lib` and `LICENSE.txt`. Set this variable before
   building locally to include the native Vulkan backend.

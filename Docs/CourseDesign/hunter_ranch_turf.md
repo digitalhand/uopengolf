@@ -8,7 +8,8 @@ Status, 2026-12-03:
   - The owner chose to bake blades over all 18 holes, as Training's are, instead of runtime placement.
   - `ApplyCourseTurf.py --blades` does it; see [section 6](#6-blades).
   - Baked on 2026-12-03: 4,430,681 blades in 175 square actors. The map grew from 1.5 MB to 574 MB.
-- **Tests and docs.** The docs are updated. Tests for the new code wait for the owner's approval of the blades.
+- **Tests and docs.** The docs are updated, and `UOpenGolf.Course.Terrain.CourseTurf` tests the bake. Captures,
+  shimmer and GPU time on the baked course are next.
 - **Details.** See [As built](#as-built--2026-12-01) and
   [Phase status](../PhasesStatus.md#hunter-ranch-turf-ground-look-and-hole-1-blade-preview--2026-12-01).
 
@@ -122,7 +123,9 @@ Everything is in `Plugins/HunterRanch/Content/Turf/`, 1.0 MB, named by [Content 
 
 ### Blade preview on hole 1
 
-Runtime placement is not built yet. To judge the blades before then, an editor preview saves them in the map:
+Built on 2026-12-01 to judge the blades before any course-wide placement existed. The whole-course bake of 2026-12-03
+([section 6](#6-blades)) has replaced it; it stays as an optional tool for reviewing one hole. It saves the blades in
+the map:
 - **Command.** `py ".../ApplyCourseTurf.py" --course HunterRanch --preview-hole 1` places Training's five sample
   presets within 70 m of the line from the hole's tees through its aim points to the cup.
   - The presets are `DA_TurfFairwayTrainingGrass`, `DA_TurfCollarGrass`, `DA_TurfFirstCutTrainingGrass`,

@@ -8,7 +8,7 @@ In Training, open the target icon beside **X**. Choose a game and a **Winning ra
 **6 ft**, or **10 ft**; the Distance Ladder also asks for **3** or **5** tries per target. Press
 **Start** to begin. Both games show
 one white ring with the chosen radius. A ball counts as a hit when it stops inside or touching
-the white line, or goes in the cup. Each shot starts from the tee. Aim with the minimap or A and D.
+the white line, or goes in the cup. Each shot starts from the tee. Aim with the minimap, A and D, or the Left and Right arrows.
 
 - **Distance Practice.** Hit as many balls as you like; there is no shot limit. The flag starts
   25 yards from the tee. Whenever the ball is at rest, use the slider to choose a distance from
@@ -63,8 +63,8 @@ release page instead.
 
 | Key | Action |
 | --- | --- |
-| **C** | Connect to a Square Home (scans for up to 30 s) |
-| **T** | Disconnect the launch monitor |
+| **C** | Connect the launch monitor chosen in **Settings › Launch Monitor**: a Square Home (scans for up to 30 s), or, with Open Connect, start listening for a connector app (see [Open Connect](../Plugins/OpenLaunchMonitor/Docs/Reference.md#open-connect)) |
+| **T** | Disconnect the launch monitor, or stop listening |
 | **Ctrl+T** | Open or close the scorecard during a course round |
 | **Tab** | Next club: Driver (**DR**), 3/5/7 Wood (**3W**–**7W**), 4–9 Iron (**4i**–**9i**), Pitching/Gap/Sand Wedge (**PW**, **GW**, **SW**), Lob Wedge (**LW**; club code `0d06`; the Square Home arms and measures with it, but it may treat it like a sand wedge), Putter (**PT**), then back to Driver |
 | **F9** | On the range: record shots on/off, the same as clicking the record icon; while signed in, recorded shots also go to your online profile. Does nothing on the hole |
@@ -75,7 +75,7 @@ release page instead.
 | **W** | In Training, open or close the wind controls under the wind indicator (the same as clicking the indicator) |
 | **Ctrl + Shift + H** | Show or hide the FPS counter immediately left of the wind indicator. It starts hidden each time you launch the game. |
 | **Space** | While the ball rolls on the ground (not in the air): hold to play the roll four times faster, or tap to skip to where it stops. The ball stops in the same place either way, and the game is back at normal speed the moment it rests or drops into the cup. Nothing on screen marks it. A long roll off the green also skips on its own (see **Auto fast-forward** in [Settings](#settings)); Space works the same alongside it. In F6 mode Space presses the focused HUD button instead |
-| **A** / **D** | Turn the aim line left / right, all the way round, while the ball waits for the shot: a tap turns exactly 0.25° (0.1° with **Shift**), a hold starts slowly and speeds up to 20°/s, and a hold kept up past about 2.5 s sweeps at 90°/s, so you can face back past the ball in a few seconds (with **Shift** it stays at 2°/s). A click on the hole map aims straight at that point, in any direction. The camera turns with the aim, the aim stays set across shots, and Offline is measured from it. Use it to play round a dogleg, out of trees or into the rough |
+| **A** / **D** or **←** / **→** | Turn the aim line left / right, all the way round, while the ball waits for the shot: a tap turns exactly 0.25° (0.1° with **Shift**), a hold starts slowly and speeds up to 20°/s, and a hold kept up past about 2.5 s sweeps at 90°/s, so you can face back past the ball in a few seconds (with **Shift** it stays at 2°/s). A click on the hole map aims straight at that point, in any direction. The camera turns with the aim, the aim stays set across shots, and Offline is measured from it. Use it to play round a dogleg, out of trees or into the rough |
 | **~** | Unreal console, for the [settings](#settings) below |
 | **Escape** | During a drill, open or dismiss the drill dialog. In free Training, close the current tool or open the pause menu |
 | **F6** | Move the keys onto the HUD's buttons, or back to the game (see [Without a mouse](#without-a-mouse)) |
@@ -134,7 +134,7 @@ checked.
   - **Flag:** the distance to the pin.
   - **At address:** your aim runs to a target ring that shows its own distance and height change. A thin line
     continues from the ring to the flag. Click anywhere on the map to aim at that point and put the target there. A
-    and D turn the aim and keep the target's distance.
+    and D, or the Left and Right arrows, turn the aim and keep the target's distance.
   - **Footer:** the elevation to the pin: how far above (▲) or below (▼) the ball it is, in feet and inches (for
     example `▲ 3"` or `▼ 5' 1"`), or Level.
   - When the ball is off the map, an arrow on the edge points to it. Clicks on the map never place the ball, and the
@@ -281,10 +281,10 @@ The game picks a club in this order:
 
 1. **Putter** on the green or fringe.
 2. **Sand wedge** in a greenside bunker.
-3. Otherwise, the club whose average PGA Tour carry, less its lie penalty, is nearest the distance to the pin. Of two
+3. Otherwise, the club whose average tour carry, less its lie penalty, is nearest the distance to the pin. Of two
    equally near clubs it takes the longer one.
 
-The Driver is picked only on the tee. Carries come from TrackMan's PGA Tour averages, so most players will need more
+The Driver is picked only on the tee. Carries come from tour averages, so most players will need more
 club than it picks:
 
 | Club | Carry (yd) | Club | Carry (yd) |
@@ -298,14 +298,14 @@ club than it picks:
 | 6 Iron | 183 | Lob Wedge | 95 |
 
 Sources:
-- Driver to Pitching Wedge are TrackMan's PGA Tour averages, as listed in GolfLink's
-  [swing speed and distance chart][carry-golflink] (published March 2024; it gives no year for the data).
+- Driver to Pitching Wedge are a launch-monitor maker's tour averages, as listed in a published
+  [swing speed and distance chart][carry-chart] (March 2024; it gives no year for the data).
 - That table has no 7 Wood or wedges below the pitching wedge. The 7 Wood uses its hybrid carry (225 yd), and the gap,
   sand and lob wedge carries are estimates.
-- TrackMan's 2023 figures, reported by [Golf Monthly][carry-golfmonthly], run 4 to 7 yards longer.
+- The same maker's 2023 tour figures, [reported by a golf magazine][carry-magazine], run 4 to 7 yards longer.
 
-[carry-golflink]: https://www.golflink.com/instruction/swing-speed-chart
-[carry-golfmonthly]: https://www.golfmonthly.com/tour/how-far-pga-tour-players-hit-every-club-in-the-bag
+[carry-chart]: https://www.golflink.com/instruction/swing-speed-chart
+[carry-magazine]: https://www.golfmonthly.com/tour/how-far-pga-tour-players-hit-every-club-in-the-bag
 
 ### Recording shots
 
@@ -393,7 +393,15 @@ menu or the training HUD. While signed out the account icon signs in (it opens S
 while signed in it is the logout icon. The pause menu's **Exit training** (**Exit game** in a course
 round) asks first, then ends the session and opens the main menu; **Exit to desktop** quits.
 The launch monitor's connection status is in
-**Settings › Launch Monitor**.
+**Settings › Launch Monitor**. There, **Launch monitor** chooses **Square Home** (Bluetooth) or **Open Connect**,
+which takes shots from a connector app over TCP and starts listening as soon as it is chosen. With Open Connect:
+- **Connector port** is 4921 by default; set the same port in the connector.
+- **Allow connectors on other PCs** is off by default, so only a connector on this computer can attach. Turn it on
+  only on a trusted home network; Windows may ask to allow the game through the firewall.
+- The status line shows the address to point the connector at, whether one is attached, and how long ago it last
+  sent a message.
+
+See [Open Connect](../Plugins/OpenLaunchMonitor/Docs/Reference.md#open-connect) for the details.
 
 While signed out, the home page also shows the sign-in QR code under **Exit**, so you can sign
 in with a phone without opening Settings (see below). It disappears once you are signed in.

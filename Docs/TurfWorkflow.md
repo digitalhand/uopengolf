@@ -234,7 +234,7 @@ lower than their length.
 
 | Rough | Blades | Tufts | Real-world band |
 | --- | --- | --- | --- |
-| **Primary** (`RoughPrimary`, `RoughPrimaryTuft`) | 66–100 mm (2.6–3.9 in), median about 82 mm | 74–103 mm, placed at ×1.0–1.1 | PGA Tour primary rough, 3–4 in |
+| **Primary** (`RoughPrimary`, `RoughPrimaryTuft`) | 66–100 mm (2.6–3.9 in), median about 82 mm | 74–103 mm, placed at ×1.0–1.1 | Tour primary rough, 3–4 in |
 | **Deep** (`RoughDeep`, `RoughDeepTuft`) | 80–150 mm (3.2–5.9 in), median about 115 mm | 117–215 mm, placed at ×1.1–1.45 | deep or championship rough, 4–6 in |
 
 **Deep rough.** The deep rough is the Training sample's first rough, which the owner saved on 2026-11-30. It was
@@ -798,8 +798,8 @@ opening Unreal, and use the shared [testing guide](Testing.md) for validation.
 ## Find the existing work
 
 The art root is resolved by `Plugins/OpenGolfCourse/Scripts/art_root.py`: an explicit
-`--art-root`, then `UOPENGOLF_BLENDER_ROOT`, then `~/Code/3D/blender/uopengolf`. Exact paths on
-this machine are in the ignored `CLAUDE.local.md`, which both agents can read.
+`--art-root`, then `UOPENGOLF_BLENDER_ROOT`, then `~/Code/3D/blender/uopengolf`. Set
+`UOPENGOLF_BLENDER_ROOT` when the art lives elsewhere on your machine.
 
 | Location | Contents |
 | --- | --- |

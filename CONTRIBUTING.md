@@ -46,9 +46,11 @@ Follow [Get started](README.md#get-started) and [Development](Docs/Development.m
 
    On Linux: `bash Assets/Scripts/ue.sh build`, then `bash Assets/Scripts/ue.sh smoke`.
 
-Keep machine-specific files out of your changes: `.vscode/`, `*.code-workspace`,
+Keep machine-specific files out of your changes: generated `.vscode/` files, `*.code-workspace`,
 `Config/User*.ini`, and the `.uproject`'s `EngineAssociation` (see
-[Engine version warning](Docs/Development.md#engine-version-warning)).
+[Engine version warning](Docs/Development.md#engine-version-warning)). The shared `.vscode/tasks.json` and
+`.vscode/extensions.json` are tracked; changes to them are welcome (see
+[Visual Studio Code setup](Docs/Development.md#visual-studio-code-setup)).
 
 ## Branches and commits
 

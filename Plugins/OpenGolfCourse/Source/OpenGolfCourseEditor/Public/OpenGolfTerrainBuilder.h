@@ -113,10 +113,11 @@ public:
     static bool RebuildTreeCanopy(AOpenGolfTerrainArea* Area, UStaticMesh* TreeMesh, UStaticMesh* CanopyMesh, int32& Count, FString& Error);
 
     /**
-     * A look at turf blades on a course built in squares, until runtime placement lands: scatters each preset per 64 m
-     * square within RadiusM of PathM (terrain metres, such as a hole's tees, aim points and cup), on region-culled
-     * windows, grounds every blade on the built squares, and spawns one instanced actor per preset mesh in Folder with
-     * MaterialRemap applied. Earlier preview actors are removed first. Instances is the number placed.
+     * A one-hole review of turf blades on a course built in squares (PlaceCourseTurf bakes the whole course):
+     * scatters each preset per 64 m square within RadiusM of PathM (terrain metres, such as a hole's tees, aim points
+     * and cup), on region-culled windows, grounds every blade on the built squares, and spawns one instanced actor per
+     * preset mesh in Folder with MaterialRemap applied. Earlier preview actors are removed first. Instances is the
+     * number placed.
      */
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
     static bool PlaceTurfPreview(AOpenGolfTerrainArea* Area, const TArray<UOpenGolfVegetationPreset*>& Presets,

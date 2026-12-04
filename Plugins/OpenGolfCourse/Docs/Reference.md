@@ -236,7 +236,7 @@ definition at an asset, and several courses can share one. The standard values a
 | Sand, 30 yd or more from the cup (fairway bunker) | −15%, −25% | −10%, −25% | −8%, −25% |
 | Sand, within 30 yd (greenside bunker, an explosion shot) | −40%, −30% | −40%, −30% | −40%, −30% |
 
-There is no published PGA Tour table of lie penalties. These are estimates, checked against the field tests below:
+There is no published tour table of lie penalties. These are estimates, checked against the field tests below:
 
 - **Rough speed.** In a launch-monitor session from the rough, a 7 iron's ball speed fell from 121 to 115 mph (about 5%)
   on a down-grain lie ([GolfWRX][lie-golfwrx]). In thick rough, 9-iron and 6-iron carries fell by 7 to 18 yards, though
@@ -620,7 +620,8 @@ To give vegetation wind:
 4. Let the placed meshes run it: set `bWindMotion` and `WindMotionDisableDistanceM` on the
    vegetation preset, or call `enable_wind_motion(component, distance_m)` on components placed
    another way.
-5. Run the shimmer checks in `AGENTS.md`, at 0 mph (unchanged from before) and in wind.
+5. Run the shimmer checks in [Course turf](../../../Docs/CourseTurf.md#validate), at 0 mph (unchanged from before)
+   and in wind.
 
 The savanna kit keeps its list in `vegetation_wind_assignments.py` and applies it with
 `ApplyVegetationWind.py`.

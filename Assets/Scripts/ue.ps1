@@ -82,8 +82,10 @@ try {
             $previousPreference = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
             try {
+                # -prereqs stages the engine's Microsoft Visual C++ Runtime installers (Engine\Extras\Redist), which
+                # Setup installs and the launcher stub offers when the player's runtime is missing or too old.
                 & $runUat BuildCookRun "-project=$project" -platform=Win64 -clientconfig=Development -build -cook -stage `
-                    -pak -archive "-archivedirectory=$(Join-Path $projectRoot 'Packaged')" -nop4 -utf8output -unattended `
+                    -prereqs -pak -archive "-archivedirectory=$(Join-Path $projectRoot 'Packaged')" -nop4 -utf8output -unattended `
                     @releaseArgs *>&1 |
                     Out-File -LiteralPath "$logs\Package.log" -Encoding utf8
             }

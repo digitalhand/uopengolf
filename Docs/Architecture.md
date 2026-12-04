@@ -8,10 +8,11 @@ scenes. Training (Range mode) shots start from the tee; a course round (Hole mod
 strokes and putts. In range mode, the GameMode returns a stopped ball to the tee after the configured delay; the ball keeps
 its last shot result until the next launch. The HUD
 adds a Slate widget (`SRangeHud`) with shot tiles and a course header with a settings button; the player controller
-binds keys (C connect, T disconnect, H replay shot, Tab next club, R tee up, A/D held
-to turn the aim, Space to fast-forward a rolling ball) and runs the shot camera along the ball's aim line. The keys are Enhanced Input
+binds keys (C connect, T disconnect, H replay shot, Tab next club, R tee up, A/D or the Left/Right
+arrows held to turn the aim, Space to fast-forward a rolling ball) and runs the shot camera along the ball's aim line. The keys are Enhanced Input
 actions and one mapping context built in code (no input assets); a HUD panel that holds keyboard
-focus hands its keys to the controller (`ForwardUIKey`), so they act as they would from the viewport. There is no player pawn. A course round supports a par 4 and gimmies; Training places practice lies. `UOpenGolf`
+focus hands its keys to the controller (`ForwardUIKey`), so they act as they would from the viewport. There is no player pawn. A course round plays par 3, 4 and 5 holes, each with its own par, and supports gimmies;
+Training places practice lies. `L_SavannaRange`
 is the saved range map used for editor and game startup and the bundled course; each downloadable course has its own
 map in its content plugin (see [Downloadable courses](#downloadable-courses)). A world
 without a range controller gets one with daylight and a flag; the ground always comes from a
@@ -100,6 +101,9 @@ course's map with `?Course=<definition name>` and the setup's options.
   wind panel in a round. When the last golfer finishes a hole, the GameMode waits `HoleOutDelayS` for the banner.
   It then starts the next picked hole or broadcasts `OnRoundComplete` so the player controller shows the final
   `SCourseScorecard` (**Play again** or **Courses**).
+- **Leaving a round.** It opens the game's default map (`GameDefaultMap`) with `?Courses`, which reopens the browser,
+  or `?MainMenu`. `UTrainingWindSubsystem` keeps Training's wind across this travel, until the starting wind in
+  Settings › Game changes.
 
 **Multi-hole courses.** A definition's `Layout` lists its holes in playing order: par, one tee per published tee set
 (`FGolfCourseTee`: set name, position and scorecard yardage), the cup and the aim points between them. The round setup
@@ -147,10 +151,8 @@ default, which is the standard. Courses can share one tuned asset.
   the raw `FLaunchMonitorShot`.
 - `SelectClubForLie` runs when Auto club is on, in two places: on the tee, and in `AddressNextShot`, the timer that
   turns the ball to the cup. It never runs as a shot arrives, so a shot keeps the club in hand.
-  - It sets the club picked by `CourseClubs::Recommend`, which works from PGA Tour carries less the lie's ball-speed
-    cut. Leaving a round opens the game's default map
-(`GameDefaultMap`) with `?Courses`, which reopens the browser, or `?MainMenu`. `UTrainingWindSubsystem` keeps
-Training's wind across this travel, until the starting wind in Settings › Game changes.
+  - It sets the club picked by `CourseClubs::Recommend`, which works from tour-average carries less the lie's
+    ball-speed cut.
 
 ### Hole map
 
@@ -311,6 +313,10 @@ The `OpenLaunchMonitor` runtime plugin is the launch-monitor adapter:
 | Square session | `Private/Square/SquareSession.*` | Game-thread state machine: scan, handshake, heartbeat, arming, duplicate filtering, late club data, link loss |
 | Square protocol | `Private/Square/SquareProtocol.*` | Frame decoding and commands; depends only on Core (and Json for firmware text) |
 | Transport | `Private/Bluetooth/GattTransport.h`, `Private/Windows/`, `Private/Linux/` | Bluetooth LE GATT interface; C++/WinRT on Windows, BlueZ over runtime-loaded sd-bus on Linux (`Private/Bluetooth/BlueZModel.*` holds its platform-neutral mapping logic) |
+| Open Connect | `Private/OpenConnect/OpenConnectServer.*`, `Private/OpenConnect/OpenConnectProtocol.*` | The second provider: a TCP listener (default port 4921, this computer only unless LAN is allowed) for connector apps that send Open Connect v1 JSON; one connector at a time, rate and size limited. See the plugin's [Open Connect](../Plugins/OpenLaunchMonitor/Docs/Reference.md#open-connect) |
+
+The provider is chosen in **Settings › Launch Monitor**. **C** connects to a Square Home or, with Open Connect, starts
+listening; **T** disconnects or stops listening.
 
 Both transports run every Bluetooth call on one worker thread and bound waits to ten
 seconds per operation and thirty seconds for device opening/service discovery, checking

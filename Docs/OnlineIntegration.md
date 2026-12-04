@@ -114,11 +114,6 @@ request has returned HTTP 200 over verified TLS. That probe does not establish
 that a player has completed login or that cross-game reads/writes have been
 accepted against a real account.
 
-Only Unreal build-rule C# files changed. The requested
-`OpenFairway.sln --exclude addons && dotnet format OpenFairway.sln --verify-no-changes --exclude addons`
-command cannot run in this checkout: `OpenFairway.sln` is absent. UnrealBuildTool
-is used for these build rules; missing solution checks are not counted as passed.
-
 ## Manual-shot permission
 
 Manual/replay shots require the exact Auth0 API permission `ogolf:admin`.
