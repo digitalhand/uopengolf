@@ -41,10 +41,11 @@ folders, not in the project. The turf look itself is in the [course turf recipe]
    Re-bake it after any outline change. The target is p95 ≤ 1.5 cm along every outline and the first cut's line. The
    measured accuracy is in [Hunter Ranch turf](hunter_ranch_turf.md#field-accuracy).
 8. **Blades.**
-   - Training keeps its baked placement.
-   - Downloadable courses place blades at runtime for each 64 m ground square. This is not built yet.
-   - Until it is, `ApplyCourseTurf.py --preview-hole N` saves one hole's blades in the map for review. Take them out
-     with `--remove-preview` before the map is committed.
+   - Every map bakes its blades into the map. Training keeps its own placement; a course built in squares uses
+     `ApplyCourseTurf.py --blades`, one actor per 64 m ground square (decided 2026-12-03, instead of runtime
+     placement).
+   - `ApplyCourseTurf.py --preview-hole N` is an optional review tool that saves one hole's blades in the map. Take them
+     out with `--remove-preview` before the map is committed.
    - Each preset stays under 100,000 tiles.
 9. **Names.** Every asset, folder and actor follows [Content naming](../ContentNaming.md). Never use "draft" or
    "Coastal".
@@ -92,6 +93,9 @@ the rows marked Training equal `savanna_hole.py`.
      material instances and surface presets under `/<Course>/Turf`.
    - List the presets in the site recipe's `turf` block.
    - Prepare and build again, so the ground squares take them.
+   - **Blades.** After that last build, run `ApplyCourseTurf.py --course <Course> --blades`. Every full build makes a
+     new map without blades, so run it again after any rebuild, and after a Course Designer edit. A headless run must
+     wait a few editor ticks after `load_level`, or the bake finds no ground and fails.
 
    The [course turf recipe](../CourseTurf.md#a-course-built-in-squares) has the details.
 6. **Validate.**
@@ -101,7 +105,7 @@ the rows marked Training equal `savanna_hole.py`.
 7. **Release.** A downloadable course ships through the release workflows, which cook, check and publish its pack;
    see [Course packs](../Releases.md#course-packs).
 
-## Where each map stands · 2026-12-01
+## Where each map stands · 2026-12-03
 
 - **Training (`L_SavannaRange`)** is the reference.
 - **Hunter Ranch.**
@@ -113,5 +117,6 @@ the rows marked Training equal `savanna_hole.py`.
   - The Unreal course was rebuilt from that layout the same day, and every `UOpenGolf.Course` test passes on it.
   - The Training ground look was applied to the whole course the same day, and the owner accepted its colours.
   - Blades were placed on hole 1 as an editor preview for the owner's look, then removed at the owner's request.
-    Runtime placement is not built.
+  - On 2026-12-03 blades were baked over the whole course with `ApplyCourseTurf.py --blades`: 4.43 million blades in
+    175 square actors. `UOpenGolf.Course.Terrain.CourseTurf` tests the bake. Captures, shimmer and GPU time are next.
   - See the [Hunter Ranch turf rollout](hunter_ranch_turf.md#rollout).

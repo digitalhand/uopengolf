@@ -3,13 +3,17 @@
 #include "Engine/World.h"
 #include "HoleMap/HoleMapLabels.h"
 #include "OpenFairwayBall.h"
+#include "UI/Common/HudStatusGlyph.h"
+#include "UI/Common/HudToolTip.h"
 #include "UI/Hud/HoleMinimap.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
 #include "UOpenGolfRange.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace HoleMapPanelDetail
@@ -32,6 +36,7 @@ void SHoleMapPanel::Construct(const FArguments& Args)
     SetTag(TEXT("HoleMapPanel"));
     SetVisibility(TAttribute<EVisibility>::CreateSP(this, &SHoleMapPanel::GetPanelVisibility));
     Map = SNew(SHoleMinimap).Controller(Controller);
+    ResizeStyle = HudStyle::ToolbarButton().SetNormal(FSlateRoundedBoxBrush(HudStyle::MapPanelColor(), HudStyle::TileRadius));
     Refresh();
 
     // clang-format off
@@ -42,11 +47,15 @@ void SHoleMapPanel::Construct(const FArguments& Args)
         [
             SNew(SBorder).BorderImage(&PanelBrush).Padding(1)
             [
-                SNew(SBox).WidthOverride(SHoleMinimap::Width)
+                SNew(SBox).WidthOverride_Lambda([this] { return FOptionalSize(SHoleMinimap::Width * GetMapScale()); })
                 [
                     SNew(SVerticalBox)
                     + SVerticalBox::Slot().AutoHeight()[ MakeHeader() ]
-                    + SVerticalBox::Slot().AutoHeight()[ Map.ToSharedRef() ]
+                    + SVerticalBox::Slot().AutoHeight()
+                    [
+                        SNew(SBox).HeightOverride_Lambda([this] { return FOptionalSize(SHoleMinimap::Height * GetMapScale()); })
+                        [ Map.ToSharedRef() ]
+                    ]
                     + SVerticalBox::Slot().AutoHeight()[ MakeFooter() ]
                 ]
             ]
@@ -88,13 +97,57 @@ TSharedRef<SWidget> SHoleMapPanel::MakeHeader()
 
 TSharedRef<SWidget> SHoleMapPanel::MakeFooter()
 {
-    return MakeBar(TEXT("HoleMapFooter"), HoleMapPanelDetail::FooterHeight,
-        SNew(STextBlock).Font(HudStyle::Font("Regular", 9)).ColorAndOpacity(HudStyle::LabelColor()).Text(FText::FromString(TEXT("Elevation to pin"))),
-        SNew(STextBlock).Font(HudStyle::Font("Bold", 12)).ColorAndOpacity(HudStyle::TextColor()).Text_Lambda([this] { return Elevation; }));
+    // clang-format off
+    return SNew(SBox).Tag(TEXT("HoleMapFooter")).HeightOverride(HoleMapPanelDetail::FooterHeight)
+        [
+            SNew(SHorizontalBox).Visibility(EVisibility::SelfHitTestInvisible)
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2, 0, 0, 0)[ MakeResizeButton() ]
+            + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(4, 0)
+            [
+                SNew(STextBlock).Font(HudStyle::Font("Regular", 9)).ColorAndOpacity(HudStyle::LabelColor())
+                .Text(FText::FromString(TEXT("Elevation to pin"))).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+            ]
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 9, 0)
+            [
+                SNew(STextBlock).Font(HudStyle::Font("Bold", 12)).ColorAndOpacity(HudStyle::TextColor()).Text_Lambda([this] { return Elevation; })
+            ]
+        ];
+    // clang-format on
+}
+
+TSharedRef<SWidget> SHoleMapPanel::MakeResizeButton()
+{
+    const TAttribute<FText> ResizeAction = TAttribute<FText>::CreateSP(this, &SHoleMapPanel::GetResizeAction);
+    // clang-format off
+    return SNew(SButton).Tag(TEXT("HoleMapResize")).ButtonStyle(&ResizeStyle).ContentPadding(FMargin(6)).IsFocusable(false)
+        .ToolTip(HudToolTip::Make(ResizeAction))
+#if WITH_ACCESSIBILITY
+        .AccessibleText(ResizeAction)
+#endif
+        .OnClicked_Lambda([this]
+        {
+            bExpanded = !bExpanded;
+            Invalidate(EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::Prepass);
+            return FReply::Handled();
+        })
+        [
+            SNew(SHudStatusGlyph).Visibility(EVisibility::HitTestInvisible)
+            .Kind_Lambda([this] { return bExpanded ? SHudStatusGlyph::EKind::Shrink : SHudStatusGlyph::EKind::Expand; })
+        ];
+    // clang-format on
+}
+
+FText SHoleMapPanel::GetResizeAction() const
+{
+    return bExpanded ? NSLOCTEXT("HoleMap", "RestoreSize", "Restore minimap size")
+        : NSLOCTEXT("HoleMap", "Expand", "Enlarge minimap");
 }
 
 EVisibility SHoleMapPanel::GetPanelVisibility() const
 {
+    // The Test shots panel opens in this corner, so the map steps aside until it closes. Hidden, not Collapsed, as for the map.
+    if (Controller.IsValid() && Controller->IsReplayPanelOpen())
+        return EVisibility::Hidden;
     return Map.IsValid() ? Map->GetMapVisibility() : EVisibility::Hidden;
 }
 

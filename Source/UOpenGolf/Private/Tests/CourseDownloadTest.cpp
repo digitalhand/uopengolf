@@ -2,6 +2,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Components/StaticMeshComponent.h"
 #include "Course/CourseDownloads.h"
+#include "Course/CourseLoadingSubsystem.h"
 #include "Course/GolfCourseSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -228,11 +229,16 @@ namespace
                 OpenGolfPlay::FOpenGolfRoundSetup Setup;
                 Setup.TeeIndex = RedTees;
                 Controller->StartCourse(Course, Setup);
+                const UCourseLoadingSubsystem* Loading = Controller->GetGameInstance()->GetSubsystem<UCourseLoadingSubsystem>();
+                Test->TestTrue(TEXT("The loading screen covers the course load"), Loading && Loading->IsShowing());
                 bStarted = true;
                 return false;
             }
             auto* Mode = W.GetAuthGameMode<AUOpenGolfGameMode>();
             if (!Mode || Mode->GetCourse() != &Course)
+                return false;
+            // The screen closes on its own once the course has settled (at most CourseLoad::PostLoadCapS after the level loads).
+            if (const UCourseLoadingSubsystem* Loading = W.GetGameInstance()->GetSubsystem<UCourseLoadingSubsystem>(); Loading && Loading->IsShowing())
                 return false;
             Test->TestEqual(TEXT("Downloaded round has 18 holes"), Course.Layout.Num(), 18);
             Test->TestEqual(TEXT("Red tees loaded"), Mode->GetHoleLengthM(), Course.Layout[0].Tees[RedTees].PublishedYards * 0.9144f);

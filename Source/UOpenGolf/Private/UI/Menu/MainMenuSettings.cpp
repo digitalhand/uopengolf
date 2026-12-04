@@ -89,7 +89,7 @@ void SMainMenu::BuildVideoFeatures(TSharedRef<SVerticalBox> Rows)
         : TEXT("DLSS Quality renders fewer pixels. DLAA uses full resolution.");
     if (Video.Features.Upscaling != Video.ActiveUpscaling)
         UpscalingHelp = TEXT("The saved upscaler is unavailable. Using TSR.");
-    AddChoice(Rows, TEXT("Upscaling and anti-aliasing"), UpscalingHelp, Upscalers, Modes,
+    AddChoice(Rows, TEXT("Resolution Scaling"), UpscalingHelp, Upscalers, Modes,
         [this]{ return int32(Video.ActiveUpscaling); },
         [this](int32 Value){ Video.Features.Upscaling = Mode(Value); SaveNow(); }, Modes.Num() > 1);
     AddChoice(Rows, TEXT("TSR history"), TEXT("Enhanced retains finer detail in motion and increases GPU cost."),
@@ -209,7 +209,7 @@ void SMainMenu::BuildSettings(TSharedRef<SVerticalBox> Body)
             AddChoice(Rows,TEXT("Frame rate limit"),TEXT("Limit rendering work and power use."),{TEXT("60 FPS"),TEXT("120 FPS"),TEXT("144 FPS"),TEXT("Unlimited")},{60,120,144,0},[this]{return Video.FPS;},[this](int32 V){Video.FPS=V;SaveNow();});
             AddChoice(Rows,TEXT("VSync"),TEXT("Synchronize with the display."),{TEXT("Off"),TEXT("On")},{0,1},[this]{return Video.VSync;},[this](int32 V){Video.VSync=V;SaveNow();});
             if (bNvidiaUpscaling)
-                AddChoice(Rows, TEXT("Render scale"), TEXT("Set by Upscaling and anti-aliasing."),
+                AddChoice(Rows, TEXT("Render scale"), TEXT("Set by Resolution Scaling."),
                     {Video.ActiveUpscaling == EOpenGolfUpscaling::DLAA ? TEXT("100%") : TEXT("DLSS Quality")}, {0},
                     []{ return 0; }, [](int32){}, false);
             else if(bDesktopSized)

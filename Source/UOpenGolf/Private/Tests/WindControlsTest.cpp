@@ -148,7 +148,7 @@ public:
                 Controller->SetReplayPanelOpen(true);
                 const TSharedRef<SWindControl> Control = SNew(SWindControl).Controller(Controller);
                 FSlateAttributeMetaData::UpdateAllAttributes(*Control, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
-                Test->TestEqual(TEXT("The wind controls hide with the test-shot panel"), Control->GetVisibility(), EVisibility::Collapsed);
+                Test->TestEqual(TEXT("The wind controls stay up with the test-shot panel"), Control->GetVisibility(), EVisibility::SelfHitTestInvisible);
                 Controller->SetReplayPanelOpen(false);
             }
             return true;

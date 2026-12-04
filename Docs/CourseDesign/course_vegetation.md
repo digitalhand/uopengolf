@@ -389,8 +389,8 @@ Use Foliage Mode with foliage types saved in the course plugin.
 6. After painting, check in the Outliner that the `InstancedFoliageActor` holding the grass belongs to the
    vegetation level.
 
-Grass shading follows the project's stability rules (the shimmer checks in `AGENTS.md` and
-[Rendered and hardware checks](../Testing.md#rendered-and-hardware-checks)):
+Grass shading follows the project's stability rules (the shimmer checks in [Course turf](../CourseTurf.md#validate)
+and [Rendered and hardware checks](../Testing.md#rendered-and-hardware-checks)):
 - no grass shadows
 - a palette close to the turf below
 - wind motion only from the materials that already have it
@@ -398,17 +398,23 @@ Grass shading follows the project's stability rules (the shimmer checks in `AGEN
 For mown fairway and rough turf, paint the shared round clumps instead; see
 [Paint round turf clumps](../TurfWorkflow.md#paint-round-turf-clumps). The design for giving Hunter Ranch the Training
 turf is in [Hunter Ranch turf](hunter_ranch_turf.md). Their blades take the training range's turf
-field colour. A course whose ground uses the kit surfaces, such as Hunter Ranch, does not have that field yet, so
+field colour. Hunter Ranch has its own field, `T_HunterRanch_CourseSurfaceField`, made by
+[Course turf](../CourseTurf.md#a-course-built-in-squares); a course that uses only the kit surfaces has none, so there
 compare blades with the ground under them before painting large areas.
 
 ## 7. Change the surface look
 
-The ground squares use the course kit's surface presets (`/OpenGolfCourse/Terrain/Presets/DA_TerrainSurface_*`). They set
-each surface's material and the physical material that decides how the ball bounces and rolls.
+Each surface's preset sets its material and the physical material that decides how the ball bounces and rolls.
+- **A course with its own turf**, such as Hunter Ranch, uses the presets its site recipe's `turf` block names
+  (`/HunterRanch/Turf/Presets/DA_HunterRanch_Turf*`); `build_course.py` takes them from the block.
+- **Any other course** uses the course kit's presets (`/OpenGolfCourse/Terrain/Presets/DA_TerrainSurface_*`), and a
+  surface the recipe leaves out, such as Hunter Ranch's bunkers, keeps the kit's.
 
 `Plugins/OpenGolfCourse/Scripts/ApplyCourseGrass.py --surface-preset PRESET` swaps the material of every ground
 mesh of that surface and updates the region presets, so later Course Designer edits keep it. It backs up the map and
-terrain first. It has not been run on Hunter Ranch yet. A full rebuild sets the kit's presets again.
+terrain first. It has not been run on Hunter Ranch yet. A full rebuild sets the presets from the recipe again, or the
+kit's where the recipe names none, so to keep a swap, change the recipe's `turf` block instead (see
+[Editing the generated ground](course_designer.md#editing-the-generated-ground)).
 
 ## 8. Check it
 
@@ -474,14 +480,16 @@ Recorded 2026-11-24.
   Each preset or area is also capped at 100,000 instances. Hunter Ranch's fairways cover about 14 ha, so a course-wide
   1 m turf layer would exceed it.
 
-  The Training turf blades take another path. They are placed per 64 m square around one hole, as an editor preview
-  for now (2026-12-01); runtime placement comes later. See
+  The Training turf blades take another path. `ApplyCourseTurf.py --blades` bakes them over the whole course, scattered
+  per 64 m square, one actor per square (2026-12-03). See
   [Course turf, A course built in squares](../CourseTurf.md#a-course-built-in-squares).
+  - A Course Designer edit rebuilds a square's ground but not its blades: run `--blades` again afterwards.
+  - A full rebuild makes a new map without them.
 - The Course Designer moves existing vertices only. Adding or removing vertices or features goes through
   `corrections.json` and a full rebuild.
 - Author outlines are not smoothed or cleaned. Water, rough and the course boundary cannot be corrected.
-- The in-game 3D grass switch (`uopengolf.Grass3D`) hides only builder-placed ground cover. Grass painted by hand
-  stays visible.
+- The in-game 3D grass switch (`uopengolf.Grass3D`) hides only builder-placed ground cover, which includes the baked
+  course turf. Grass painted by hand stays visible.
 - No automated test covers hand-built tree actors yet. The hole 1 tree's ball contact has not been tried in Play,
   and its wind motion has not been compared with the savanna's baked trees.
 - The hole 1 sample tree sits in `L_HunterRanch`, not the vegetation level. Once that level exists, select the tree,

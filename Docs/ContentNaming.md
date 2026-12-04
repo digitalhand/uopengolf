@@ -139,12 +139,14 @@ These rules are for a placed actor's label, the name shown in the Outliner.
   - `Colliders_SavannaTree_Near_00`
   - `Canopy_Jacaranda`
   - `CourseGrass_TurfFairwayGrass1m`
+  - `CourseTurf_Tile_0_-10`, a course built in squares' baked blades for one square
 - **No spaces and no retired words** in any label.
 - **Outliner folders group actors by kind:**
   - `Terrain/Rough`, `Terrain/Fairway`, `Terrain/Green`, `Terrain/Sand`
   - `Terrain/Landscape`
   - `Terrain/Trees`
   - `Terrain/Vegetation`
+  - `Terrain/CourseTurf`
   - `Water`
   - `Range/Lighting`
   - `Range/Targets`
@@ -194,7 +196,7 @@ Things the 2026-11-25 run ran into:
   redirectors.
 - **The asset registry may still be scanning** when a startup script runs. Call `wait_for_completion()` before
   planning, or stale entries look like assets that still need renaming.
-- **Some deletes don't reach the disk.** The scripted editor on Linux can segfault on exit (see `CLAUDE.local.md`).
+- **Some deletes don't reach the disk.** The scripted editor on Linux can segfault on exit.
   Assets deleted in that session can stay on disk although the log says they were deleted. Check the files
   afterwards; after a registry check that nothing uses them, remove them with the editor closed.
 - **Class defaults keep assets loaded.** `SM_Flagstick` is loaded by the flagstick component's class defaults, so its

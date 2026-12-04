@@ -16,6 +16,7 @@ void SHudSlider::Construct(const FArguments& Args)
     MinValue = Args._MinValue;
     MaxValue = Args._MaxValue;
     Step = Args._Step;
+    Origin = Args._Origin;
     Value = Args._Value;
     OnValueChanged = Args._OnValueChanged;
 }
@@ -36,8 +37,10 @@ int32 SHudSlider::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, con
     const bool bEnabled = ShouldBeEnabled(bParentEnabled);
     const FVector2f Size = Geometry.GetLocalSize();
     const float Range = MaxValue - MinValue;
-    const float Alpha = Range != 0.0f ? FMath::Clamp((Value.Get(MinValue) - MinValue) / Range, 0.0f, 1.0f) : 0.0f;
-    const float ThumbX = FMath::Max(Size.X - ThumbSize, 0.0f) * Alpha;
+    auto AlphaOf = [&](float At) { return Range != 0.0f ? FMath::Clamp((At - MinValue) / Range, 0.0f, 1.0f) : 0.0f; };
+    const float Travel = FMath::Max(Size.X - ThumbSize, 0.0f);
+    const float ThumbX = Travel * AlphaOf(Value.Get(MinValue));
+    const float OriginX = Travel * AlphaOf(Origin.Get(MinValue));
     const float Opacity = WidgetStyle.GetColorAndOpacityTint().A * (bEnabled ? 1.0f : DisabledOpacity);
     auto Box = [&](const FSlateBrush& Brush, int32 Layer, float X, float Y, float W, float H, FLinearColor Color)
     {
@@ -45,11 +48,12 @@ int32 SHudSlider::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, con
         FSlateDrawElement::MakeBox(OutDrawElements, Layer, Geometry.ToPaintGeometry(FVector2f(W, H), FSlateLayoutTransform(FVector2f(X, Y))), &Brush,
             ESlateDrawEffect::None, Color);
     };
-    // The track runs between the thumb's two end positions, filled up to the thumb.
+    // The track runs between the thumb's two end positions, filled from the origin to the thumb.
     const float TrackY = (Size.Y - TrackHeight) * 0.5f;
     const float TrackStart = ThumbSize * 0.5f;
-    Box(Track, LayerId, TrackStart, TrackY, FMath::Max(Size.X - ThumbSize, 0.0f), TrackHeight, FLinearColor(1.0f, 1.0f, 1.0f, 0.22f));
-    Box(Track, LayerId + 1, TrackStart, TrackY, ThumbX, TrackHeight, bEnabled ? HudStyle::AccentColor() : HudStyle::LabelColor());
+    Box(Track, LayerId, TrackStart, TrackY, Travel, TrackHeight, FLinearColor(1.0f, 1.0f, 1.0f, 0.22f));
+    Box(Track, LayerId + 1, TrackStart + FMath::Min(OriginX, ThumbX), TrackY, FMath::Abs(ThumbX - OriginX), TrackHeight,
+        bEnabled ? HudStyle::AccentColor() : HudStyle::LabelColor());
     const float ThumbY = (Size.Y - ThumbSize) * 0.5f;
     if (bEnabled && ((IsHovered() || HasKeyboardFocus()) || HasMouseCapture()))
     {

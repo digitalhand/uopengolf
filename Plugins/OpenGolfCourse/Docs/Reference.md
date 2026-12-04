@@ -236,7 +236,7 @@ definition at an asset, and several courses can share one. The standard values a
 | Sand, 30 yd or more from the cup (fairway bunker) | −15%, −25% | −10%, −25% | −8%, −25% |
 | Sand, within 30 yd (greenside bunker, an explosion shot) | −40%, −30% | −40%, −30% | −40%, −30% |
 
-There is no published PGA Tour table of lie penalties. These are estimates, checked against the field tests below:
+There is no published tour table of lie penalties. These are estimates, checked against the field tests below:
 
 - **Rough speed.** In a launch-monitor session from the rough, a 7 iron's ball speed fell from 121 to 115 mph (about 5%)
   on a down-grain lie ([GolfWRX][lie-golfwrx]). In thick rough, 9-iron and 6-iron carries fell by 7 to 18 yards, though
@@ -468,15 +468,34 @@ regions whose bounds come within `MarginM` of the area, and the elevation grid c
 - Call it on the game thread.
 
 **Blade preview (editor).** `UOpenGolfTerrainBuilder::PlaceTurfPreview(Area, Presets, MaterialRemap, PathM, RadiusM,
-Folder, ...)` checks one hole's blades before runtime placement exists.
+Folder, ...)` places one hole's blades so you can judge them.
 - It scatters each preset per 64 m square within `RadiusM` of a path, on a window.
 - It grounds them by tracing the area's meshes, so run it a few frames after the map opens.
-- It saves them as instanced-mesh actors tagged `OpenGolf.TurfPreview`, with materials swapped through
-  `MaterialRemap`.
+- It saves them as instanced-mesh actors tagged `OpenGolf.TurfPreview`.
+- `MaterialRemap` swaps each slot's material: the preset's `BladeMaterial`, or else the mesh's own.
 - `RemoveTurfPreview(Area)` deletes them.
 - `Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py --preview-hole N` and `--remove-preview` drive both. See
   [Course turf](../../../Docs/CourseTurf.md#a-course-built-in-squares).
 - The actors are saved in the map: hole 1 of Hunter Ranch adds about 110 MB.
+
+**Course turf (editor).** `UOpenGolfTerrainBuilder::PlaceCourseTurf(Area, Presets, MaterialRemap, Folder, Instances,
+Actors, Error)` bakes blades over a whole course built in squares, as Training's are baked.
+- **Placement.** It scatters each preset in the same way as the preview, on every 64 m square of the definition's
+  bounds.
+  - It skips a square with no play within `GrassReachM` of its farthest corner, unless a rough preset has no
+    distance band.
+  - It grounds the blades by tracing the area's meshes, so run it a few frames after the map opens.
+- **Actors.** Each square with blades becomes one actor, `CourseTurf_Tile_<x>_<y>`, with a static root at the area's
+  transform. It holds one grass component per preset mesh, so whole squares cull.
+- **Tags and ownership.**
+  - The actors are tagged `GeneratedTag`, `VegetationTag` and `UOpenGolfTerrainBuilder::CourseTurfTag`
+    (`OpenGolf.CourseTurf`).
+  - The area owns them and lists them in `GeneratedActors`, so the range's 3D grass switch hides them.
+  - They carry no `Tile_<x>_<y>` tag, so a square's ground rebuild leaves them alone.
+- **Replacing.** Earlier course turf is removed only after every square succeeds. A failed run keeps it.
+- **Removing.** `RemoveCourseTurf(Area)` deletes the turf.
+- **Script.** `ApplyCourseTurf.py --blades` and `--remove-blades` drive both.
+- **Test.** `UOpenGolf.Course.Terrain.CourseTurf` covers it.
 
 **Boundary strips** run along the rough side of every fairway, fringe, green, tee and sand
 outline. Each strip (`EdgeStripSizeM`, X along the edge, Y into the rough) is turned to follow
@@ -601,7 +620,8 @@ To give vegetation wind:
 4. Let the placed meshes run it: set `bWindMotion` and `WindMotionDisableDistanceM` on the
    vegetation preset, or call `enable_wind_motion(component, distance_m)` on components placed
    another way.
-5. Run the shimmer checks in `AGENTS.md`, at 0 mph (unchanged from before) and in wind.
+5. Run the shimmer checks in [Course turf](../../../Docs/CourseTurf.md#validate), at 0 mph (unchanged from before)
+   and in wind.
 
 The savanna kit keeps its list in `vegetation_wind_assignments.py` and applies it with
 `ApplyVegetationWind.py`.

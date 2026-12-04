@@ -24,6 +24,13 @@ class PackageStartLogTests(unittest.TestCase):
         self.write(INIT + LOADED)
         validate_start_log(self.path)
 
+    def test_requires_dlss_when_requested(self):
+        self.write(INIT + "LogPluginManager: Mounting Project plugin StreamlineNGXCommon\n" + LOADED)
+        with self.assertRaisesRegex(ValueError, "DLSS plugin"):
+            validate_start_log(self.path, require_dlss=True)
+        self.write(INIT + "LogPluginManager: Mounting Project plugin DLSS\n" + LOADED)
+        validate_start_log(self.path, require_dlss=True)
+
     def test_rejects_missing_map_marker(self):
         self.write(INIT)
         with self.assertRaisesRegex(ValueError, "LoadMap"):

@@ -37,12 +37,13 @@
 namespace RangeHudControlsTestDetail
 {
     /** The range HUD's clickable controls, by their Slate tags. */
-    const TCHAR* const HudControls[] = {TEXT("TrainingBack"), TEXT("TrainingGames"), TEXT("ClubPicker"), TEXT("PlaceBall"), TEXT("RecordToggle"), TEXT("HudSettings")};
+    const TCHAR* const HudControls[] = {TEXT("HudBack"), TEXT("TrainingGames"), TEXT("ClubPicker"), TEXT("PlaceBall"), TEXT("RecordToggle"), TEXT("HudSettings")};
     /** The range toolbar's icons, each named by a hover tooltip in the HUD style. */
-    const TCHAR* const HudToolTipControls[] = {TEXT("TrainingBack"), TEXT("ClubPicker"), TEXT("PlaceBall"), TEXT("RecordToggle")};
+    const TCHAR* const HudToolTipControls[] = {TEXT("HudBack"), TEXT("ClubPicker"), TEXT("PlaceBall"), TEXT("RecordToggle")};
     /** The toolbar tooltips that name a control, by tag. */
     const TPair<const TCHAR*, const TCHAR*> HudToolTipTexts[] = {
-        {TEXT("PlaceBall"), TEXT("Place ball (B)")}, {TEXT("ClubPicker"), TEXT("Change Club")}, {TEXT("RecordToggle"), TEXT("Record Shots")}};
+        {TEXT("HudBack"), TEXT("Back (Esc)")}, {TEXT("PlaceBall"), TEXT("Place ball (B)")}, {TEXT("ClubPicker"), TEXT("Change Club")},
+        {TEXT("RecordToggle"), TEXT("Record Shots")}};
 
     /** The first tooltip Slate would show under Root: the club picker's sits on its inner combo button. */
     TSharedPtr<IToolTip> ShownToolTip(const TSharedRef<SWidget>& Root)
@@ -352,7 +353,7 @@ private:
             Stage = 73;
             return Capture(TEXT("distance-ladder-10ft"));
         case 74:
-            return ClickThen(TEXT("TrainingBack"), 43);
+            return ClickThen(TEXT("HudBack"), 43);
         case 43:
             Test->TestTrue(TEXT("X opens the drill dialog"), Player->IsDrillDialogOpen());
             {
@@ -530,7 +531,14 @@ private:
                 Test->TestEqual(TEXT("The course heading keeps the column width"), CourseHeading.X, HeadingSize.X, 0.5);
             }
             Test->TestFalse(TEXT("Course rounds hide Games"), IsShown(Window.ToSharedRef(), TEXT("TrainingGames")));
-            Test->TestFalse(TEXT("Course rounds hide the Training X"), IsShown(Window.ToSharedRef(), TEXT("TrainingBack")));
+            // The X stays on the course, where it pauses the round as Esc does (Resume round / Exit game).
+            Test->TestTrue(TEXT("Course rounds show the X"), IsShown(Window.ToSharedRef(), TEXT("HudBack")));
+            {
+                const TSharedPtr<SWidget> Back = RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HudBack"));
+                const TSharedPtr<IToolTip> Tip = Back ? ShownToolTip(Back.ToSharedRef()) : nullptr;
+                Test->TestEqual(TEXT("The course X names the pause"),
+                    Tip.IsValid() ? StaticCastSharedRef<SToolTip>(Tip->AsWidget())->GetTextTooltip().ToString() : FString(), FString(TEXT("Pause (Esc)")));
+            }
             // A normal hole: the tiles and the glow are back; recording stays a range control, and F9 is ignored.
             Test->TestTrue(TEXT("The hole tiles show on a normal hole"), IsShown(Window.ToSharedRef(), TEXT("HoleTiles")));
             Test->TestTrue(TEXT("The glow shows at address on the hole"), IsShown(Window.ToSharedRef(), TEXT("BallReadyGlow")));

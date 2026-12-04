@@ -80,8 +80,8 @@ Unreal's command-line equivalents to Godot console/headless workflows are
 `UnrealEditor` on Linux with unattended options, the Automation Framework, and
 `RunUAT.bat` / `RunUAT.sh` with `BuildCookRun` for packaging.
 
-The `UOpenGolf.Smoke.UOpenGolf` startup test (named after the committed map) loads
-the map, starts Play In Editor, and verifies the game mode, HUD, range, and a ball
+The `UOpenGolf.Smoke.UOpenGolf` startup test (named after the project) checks that the configured startup map is
+`L_SavannaRange`, loads it, starts Play In Editor, and verifies the game mode, HUD, range, and a ball
 resting on the tee. It does not verify pixels; check the range visually with
 rendering enabled as well.
 
@@ -100,8 +100,10 @@ Build logs are under `Saved/Logs/`. Generated outputs are ignored by Git.
 The engine-free script checks run from the repository root with
 `python -m unittest discover -s Assets/Scripts -p "test_*.py"` (`python3` on Linux); see [Testing](Testing.md).
 
-The public range map, `/Game/UOpenGolf/Maps/L_SavannaRange`, is the project's only map and is
-committed with its terrain, vegetation and range actors.
+The public range map, `/Game/UOpenGolf/Maps/L_SavannaRange`, is the base game's map and is
+committed with its terrain, vegetation and range actors. Downloadable courses keep their maps in their own content
+plugins, such as `L_HunterRanch` in `Plugins/HunterRanch`, and ship as course packs (see
+[Course packs](Releases.md#course-packs)).
 
 ### Adding a course
 
@@ -155,7 +157,11 @@ for a Development package (log: `Saved/Logs/Package.log`), then starts the packa
 headless for 60 s with its log in a new `Saved/Automation/<stamp>-package-*/Game.log`.
 `Assets/Scripts/check_package_start.py` fails the run unless that log shows the startup map
 loaded and contains no `Fatal error`, `Assertion failed`, `Unhandled Exception` or
-`appError called`. The script takes the same `--engine-root` / `-EngineRoot` as the
+`appError called`. On Windows, `ue.ps1` also passes `--require-dlss` when
+`UOPENGOLF_DLSS_UNREAL_PLUGIN` is set or `Plugins/NVIDIA/DLSS/DLSS.uplugin` exists (for example after
+`install_windows_dlss.py`). The run then fails unless the log shows the DLSS plugin mounting
+(`Mounting Project plugin DLSS`). To package without DLSS, unset the variable and remove `Plugins/NVIDIA/DLSS`.
+`ue.sh` has no DLSS check. The script takes the same `--engine-root` / `-EngineRoot` as the
 other actions. `Packaged/` is ignored by Git. To share or move the game, copy the whole
 platform folder, not just the executable. To build versioned release archives on GitHub
 instead, see [CI and releases](Releases.md).
@@ -177,7 +183,7 @@ choose the `Packaged` folder.
 | --- | --- | --- |
 | Map to cook | `Config/DefaultGame.ini`, `[/Script/UnrealEd.ProjectPackagingSettings]` `+MapsToCook` | Cooks `/Game/UOpenGolf/Maps/L_SavannaRange` |
 | Startup map and game mode | `Config/DefaultEngine.ini`, `[/Script/EngineSettings.GameMapsSettings]` | `GameDefaultMap` and `GlobalDefaultGameMode` used by the packaged game |
-| Project name and version | `Config/DefaultGame.ini`, `[/Script/EngineSettings.GeneralProjectSettings]` | Package metadata and the HUD version label (`ProjectVersion=0.0.6`, shown as **v0.0.6**); CI release builds stamp it from the tag ([Versioning](Releases.md#versioning)) |
+| Project name and version | `Config/DefaultGame.ini`, `[/Script/EngineSettings.GeneralProjectSettings]` | Package metadata and the HUD version label (`ProjectVersion`, shown with a leading **v**); CI release builds stamp it from the tag ([Versioning](Releases.md#versioning)) |
 | Game target | `Source/UOpenGolf.Target.cs` | The `UOpenGolf` game target that `-build` compiles |
 | Build configuration | `-clientconfig=` | `Development` is verified; `Shipping` has not been tried |
 | Cook order logs | `Build/<platform>/FileOpenOrder/` | Written by packaging; ignored by Git |
@@ -263,17 +269,14 @@ definitions and generated headers are needed by IntelliSense. Regenerate after
 cleaning build output or changing source files/toolchains. If VS Code does not
 refresh, run **C/C++: Reset IntelliSense Database**, then reopen a project C++ file.
 
-`.vscode/` and `*.code-workspace` remain ignored because these files contain local
-compiler/engine paths. They are not distributed with a fresh clone; generate them
-with the commands above. Do not force-add them to the repository.
-
-If an existing VS Code task reports that `Scripts/ue.ps1` does not exist, update
-its script argument in `.vscode/tasks.json` to `${workspaceFolder}/Assets/Scripts/ue.ps1`.
-Check the build, smoke, project-generation and compilation-database tasks; older
-local configurations may still use the path from before the scripts moved.
+Two `.vscode` files are tracked and shared: `.vscode/tasks.json` (build, smoke, physics tests, project generation and
+the compilation database, each for Windows and Linux) and `.vscode/extensions.json`. Changes to them belong in pull
+requests like any other file. Every other `.vscode/` file and `*.code-workspace` stays ignored, because they contain
+local compiler and engine paths. They are not distributed with a fresh clone; generate them with the commands above.
+Do not force-add them to the repository.
 
 The engine directory must be writable for project generation. Historical platform
-evidence is recorded in [phase status](PhasesStatus.md#historical-vs-code-setup-evidence).
+evidence is recorded in [phase status](PhasesStatus.md).
 On Linux, the generated workspace has `cppdbg` launch entries that use gdb;
 the **DebugGame** editor keeps project modules unoptimized for stepping. To display
 `FString`, `TArray` and `FName` readably, add a gdb setup command that runs

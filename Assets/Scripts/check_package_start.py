@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Fail closed unless a game start log shows the startup map loaded without a crash."""
+import argparse
 from pathlib import Path
 import re
 import sys
@@ -10,8 +11,8 @@ CRASH_MARKERS = ("Fatal error", "Assertion failed", "Unhandled Exception", "appE
 MISSING_CONTENT_MARKERS = ("Wind indicator widget",)
 
 
-def validate_start_log(path, map_path=STARTUP_MAP):
-    """Raise ValueError unless the log at path loaded map_path and shows no crash."""
+def validate_start_log(path, map_path=STARTUP_MAP, *, require_dlss=False):
+    """Raise ValueError unless the log shows a clean start with the required features."""
     log = Path(path)
     if not log.is_file():
         raise ValueError(f"Start log not found: {log}")
@@ -27,15 +28,18 @@ def validate_start_log(path, map_path=STARTUP_MAP):
             raise ValueError(f"Start log shows uncooked content ('{marker}'): {log}")
     if not re.search(r"Took [0-9.]+ seconds to LoadMap\(" + re.escape(map_path) + r"\)", text):
         raise ValueError(f"Start log never reached LoadMap({map_path}): {log}")
+    if require_dlss and not re.search(r"LogPluginManager: Mounting Project plugin DLSS\s*$", text, re.MULTILINE):
+        raise ValueError(f"Start log never mounted the NVIDIA DLSS plugin: {log}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Usage: check_package_start.py GAME_LOG", file=sys.stderr)
-        sys.exit(2)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("game_log", type=Path)
+    parser.add_argument("--require-dlss", action="store_true")
+    args = parser.parse_args()
     try:
-        validate_start_log(sys.argv[1])
+        validate_start_log(args.game_log, require_dlss=args.require_dlss)
     except ValueError as error:
         print(error, file=sys.stderr)
         sys.exit(1)
-    print(f"Package start check passed: {sys.argv[1]}")
+    print(f"Package start check passed: {args.game_log}")

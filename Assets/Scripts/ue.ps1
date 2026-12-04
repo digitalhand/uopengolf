@@ -82,8 +82,10 @@ try {
             $previousPreference = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
             try {
+                # -prereqs stages the engine's Microsoft Visual C++ Runtime installers (Engine\Extras\Redist), which
+                # Setup installs and the launcher stub offers when the player's runtime is missing or too old.
                 & $runUat BuildCookRun "-project=$project" -platform=Win64 -clientconfig=Development -build -cook -stage `
-                    -pak -archive "-archivedirectory=$(Join-Path $projectRoot 'Packaged')" -nop4 -utf8output -unattended `
+                    -prereqs -pak -archive "-archivedirectory=$(Join-Path $projectRoot 'Packaged')" -nop4 -utf8output -unattended `
                     @releaseArgs *>&1 |
                     Out-File -LiteralPath "$logs\Package.log" -Encoding utf8
             }
@@ -113,7 +115,11 @@ try {
                 if ($LASTEXITCODE -ne 0 -and -not $process.HasExited) { $process.Kill() }
                 $process.WaitForExit()
             }
-            & $python (Join-Path $PSScriptRoot 'check_package_start.py') (Join-Path $report 'Game.log')
+            $startCheckArgs = @((Join-Path $PSScriptRoot 'check_package_start.py'), (Join-Path $report 'Game.log'))
+            if ($env:UOPENGOLF_DLSS_UNREAL_PLUGIN -or (Test-Path -LiteralPath (Join-Path $projectRoot 'Plugins\NVIDIA\DLSS\DLSS.uplugin'))) {
+                $startCheckArgs += '--require-dlss'
+            }
+            & $python @startCheckArgs
             if ($LASTEXITCODE -ne 0) { throw "Package start check failed. See $report" }
         }
         'Editor' { & $editor $project }

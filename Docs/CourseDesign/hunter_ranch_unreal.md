@@ -8,7 +8,8 @@
 **Inputs:** calibrated FBX, coordinate record, marker table and a working repository checkout.
 **Outputs:** a visual first-hole map, verified collision/surfaces, and an explicit gameplay
 integration record. The GUI can import the environment; a complete playable course also requires
-game-specific wiring. This document does not provide or claim an implemented Hunter Ranch importer.
+game-specific wiring. This manual route has no importer of its own; the Course Designer is the importer that built
+the shipped course.
 
 ## Table of contents
 

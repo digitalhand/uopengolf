@@ -245,6 +245,12 @@ before moving on.
 5. **Prepare again after corrections**, so tee pads follow the corrected tees, then review until `checks.json` is clean.
 6. **Back up and build.** Back up an existing course folder to `Saved/CourseDesign/Backups/`, empty it, and
    build. Close other editors first: two editors on one project break each other's shader compiles.
+   - **Turf.** Bake the course field, run `ApplyCourseTurf.py --course <Course>`, list its presets in the recipe's
+     `turf` block, and prepare and build again ([map building standard](map_building_standard.md#building-a-course-map),
+     steps 4 and 5).
+   - **Blades.** After the last build, run `ApplyCourseTurf.py --course <Course> --blades`. Every full build makes a
+     new map without blades. A headless run must wait a few editor ticks after `load_level`
+     ([Course turf](../CourseTurf.md#a-course-built-in-squares), step 5).
 7. **Test.** Run `UOpenGolf.Course.HunterRanch` (or a copy of those tests for the new course). They check that every
    tee is on its tee pad, dry and in bounds, that every cup is on its green, and that a full round and a lake
    penalty work.
@@ -279,9 +285,10 @@ than published, because no separate White tee box is visible on the aerial.
 
 - Tee and cup positions are estimates from map data, elevation and aerial review, not surveys.
 - Green contours come from 1 m lidar. No green is shaped by hand yet.
-- The course's ground uses the Training turf look (see [Hunter Ranch turf](hunter_ranch_turf.md)). It has no grass
-  blades yet: runtime placement is not built, and the hole 1 editor preview was removed after review. Its tree is Island Tree 02, a
-  stand-in for the native blue oak, with one sample near hole 1. To add trees and grass by hand, see
+- The course's ground uses the Training turf look (see [Hunter Ranch turf](hunter_ranch_turf.md)). Its blades are
+  baked into the map with `ApplyCourseTurf.py --blades` (2026-12-03: 4.43 million blades in 175 square actors). Their
+  captures, shimmer, GPU time and pack size are not measured yet. Its tree is Island Tree 02, a stand-in for the
+  native blue oak, with one sample near hole 1. To add trees and grass by hand, see
   [Course vegetation](course_vegetation.md).
 - Only Linux packs have been built and tested by hand. As of 2026-12-01 the release workflows cook, check and
   publish Linux and Windows packs to S3 behind CloudFront. No workflow run has done this yet, so the first Windows pack

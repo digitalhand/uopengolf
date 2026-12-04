@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "SOpenGolfIconButton.h"
 #include "Rendering/DrawElements.h"
+#include "Styling/StarshipCoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SLeafWidget.h"
@@ -47,18 +48,9 @@ namespace OpenGolfIconButtonDetail
             switch (Icon.Get(EOpenGolfAccountIcon::SignIn))
             {
             case EOpenGolfAccountIcon::Settings:
-            {
-                // A gear: alternating outer and inner radius, with an axle.
-                TArray<FVector2f> Points;
-                for (int32 I = 0; I <= 32; ++I)
-                {
-                    const float A = I * 2 * PI / 32, Radius = (I % 4 < 2) ? 10 : 8;
-                    Points.Add(FVector2f(12, 12) + FVector2f(FMath::Cos(A), FMath::Sin(A)) * Radius);
-                }
-                Line(Points);
-                Circle(FVector2f(12, 12), 3.5f);
+                FSlateDrawElement::MakeBox(Elements, Layer, G.ToPaintGeometry(), FStarshipCoreStyle::GetCoreStyle().GetBrush("Icons.Settings"),
+                    ESlateDrawEffect::None, Tint);
                 break;
-            }
             case EOpenGolfAccountIcon::SignOut:
                 Line({{13, 4}, {4, 4}, {4, 20}, {13, 20}});
                 Line({{10, 12}, {22, 12}});
