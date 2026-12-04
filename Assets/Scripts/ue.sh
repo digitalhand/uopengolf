@@ -83,10 +83,10 @@ case "$action" in
             echo "Recording release version $release_version in $releases"
         fi
         echo "Packaging Linux Development; log: $project_root/Saved/Logs/Package.log"
-        bash "$engine_root/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun "-project=$project" -platform=Linux \
+        # Use the local compiler directly. The accelerator failed to read a shared editor header on Linux.
+        bash "$engine_root/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -ubtargs=-NoUBA "-project=$project" -platform=Linux \
             -clientconfig=Development -build -cook -stage -pak -archive "-archivedirectory=$project_root/Packaged" \
-            -nop4 -utf8output -unattended ${release_args[@]+"${release_args[@]}"} >"$project_root/Saved/Logs/Package.log" 2>&1 \
-            || { echo "Packaging failed. See $project_root/Saved/Logs/Package.log" >&2; exit 1; }
+            -nop4 -utf8output -unattended ${release_args[@]+"${release_args[@]}"} 2>&1 | tee "$project_root/Saved/Logs/Package.log"
         [[ -x "$packaged/UOpenGolf.sh" ]] || { echo "Packaged game not found: $packaged/UOpenGolf.sh" >&2; exit 1; }
         mkdir -p "$project_root/Saved/Automation"
         report="$(mktemp -d "$project_root/Saved/Automation/$(date +%Y%m%d-%H%M%S)-package-XXXXXX")"
