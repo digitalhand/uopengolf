@@ -13,6 +13,7 @@ class SOpenGolfAccountPanel;
 struct FOpenGolfDisplayNameEdit;
 class UOpenGolfOnlineSubsystem;
 class UGameUpdateSubsystem;
+class UCourseDownloads;
 class SVerticalBox;
 class SBox;
 class SButton;
@@ -109,6 +110,8 @@ private:
     TSharedRef<SWidget> AddRow(TSharedRef<SVerticalBox> Rows, const FString& Label, const FString& Help, TSharedRef<SWidget> Control, bool Enabled = true,
         float ControlWidth = MenuStyle::ControlWidth);
     /** A folder row: the folder in use, Browse (the system's chooser, where supported) and Default. Never typed. */
+    UCourseDownloads* CourseDownloads() const;
+    void AddCourseFolderRow(TSharedRef<SVerticalBox> Rows);
     void AddFolderRow(TSharedRef<SVerticalBox> Rows, const TCHAR* Label, FString GolfSettings::FPreferences::*Member, bool bDiagnostic);
     /** Whether a row is shown under the current search. */
     bool Matches(const FString& Label, const FString& Help) const;

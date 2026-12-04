@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: MIT
+name: Publish course
+run-name: Publish ${{ inputs.course }} for ${{ inputs.game_tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      course:
+        description: Registered course ID
+        required: true
+        default: HunterRanch
+        type: string
+      game_tag:
+        description: Published game release tag with course build records
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  COURSE: ${{ inputs.course }}
+  GAME_TAG: ${{ inputs.game_tag }}
+
+jobs:
+  revision:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      revision: ${{ steps.label.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Assets/Scripts
+            Assets/Data/CourseDesign
+            Config
+      - id: label
+        run: |
+          python3 -B Assets/Scripts/project_version.py for-ref tag "$GAME_TAG" "$GITHUB_SHA"
+          python3 -B Assets/Scripts/project_version.py stamp "${GAME_TAG#v}"
+          python3 -B Assets/Scripts/publish_course.py label --course "$COURSE" --platform Linux --new-revision >> "$GITHUB_OUTPUT"
+
+  cook:
+    needs: revision
+    strategy:
+      matrix:
+        platform: [Linux, Windows]
+    runs-on: [self-hosted, "${{ matrix.platform }}", X64, ue-5.8]
+    concurrency:
+      group: package-${{ matrix.platform }}
+      cancel-in-progress: false
+    timeout-minutes: 180
+    env:
+      REVISION: ${{ needs.revision.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          lfs: true
+          persist-credentials: false
+      - name: Cook and test Linux course with the released game
+        if: runner.os == 'Linux'
+        run: python3 -B Assets/Scripts/course_release.py cook --tag "$GAME_TAG" --platform Linux --course "$COURSE" --revision "$REVISION" --engine "$UE_ROOT"
+      - name: Cook and test Windows course with the released game
+        if: runner.os == 'Windows'
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -File "{0}"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $engine = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games/UE_5.8' }
+          & "$engine/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" -B Assets/Scripts/course_release.py cook --tag $env:GAME_TAG --platform Windows --course $env:COURSE --revision $env:REVISION --engine $engine
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.platform }}
+          path: Saved/CourseHosting/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: [revision, cook]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: course-publish
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: course-publish
+      cancel-in-progress: false
+    env:
+      REVISION: ${{ needs.revision.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Assets/Scripts
+            Config
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: hosts
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          role-to-assume: ${{ vars.COURSE_PUBLISH_ROLE_ARN }}
+          role-session-name: uopengolf-publish-course
+          aws-region: us-east-1
+      - run: python3 -B Assets/Scripts/publish_course.py upload-pair --hosts hosts --course "$COURSE" --version "$REVISION"

@@ -7,6 +7,14 @@ Supports Launch Monitor, and OpenAPI Connectivity
 
 ![The public savanna range](Assets/Images/public_range.png)
 
+## Contents
+
+- [Get started](#get-started)
+- [Publishing and updating courses](#publishing-and-updating-courses)
+- [Guides](#guides)
+- [Contributing](#contributing)
+- [Licence](#licence)
+
 ## Get started
 
 Install from [Releases](https://github.com/digitalhand/uopengolf/releases). Every install updates itself from the game.
@@ -21,6 +29,10 @@ Run these commands from the repository root.
 
 
 For toolchain and graphics requirements, see [Development](Docs/Development.md).
+
+## Publishing and updating courses
+
+Maintainers can publish a course for Windows and Linux against a compatible game release. Players open **Courses** to download or update it. To move installed courses to another drive, use **Settings → Data & system → Course data directory** and restart the game. See the [Course Designer publishing guide](Docs/CourseDesign/course_designer.md#7-package-and-publish) for registration, publishing and recovery.
 
 ## Guides
 

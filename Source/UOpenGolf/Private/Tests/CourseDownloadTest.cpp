@@ -70,7 +70,12 @@ namespace
     {
     public:
         FCheckCourseDownload(FAutomationTestBase* Owner, FString InAction, FString InVersion)
-            : Test(Owner), Action(MoveTemp(InAction)), ExpectedVersion(MoveTemp(InVersion)) {}
+            : Test(Owner), Action(MoveTemp(InAction)), ExpectedVersion(MoveTemp(InVersion))
+        {
+            FParse::Value(FCommandLine::Get(), TEXT("CourseTestId="), Id);
+            FParse::Value(FCommandLine::Get(), TEXT("CourseTestDefinition="), Definition);
+            FParse::Value(FCommandLine::Get(), TEXT("CourseTestHoles="), ExpectedHoles);
+        }
 
         virtual bool Update() override
         {
@@ -94,16 +99,19 @@ namespace
         }
 
     private:
-        static constexpr const TCHAR* Id = TEXT("HunterRanch");
-        static constexpr int32 RedTees = 4;
+        FString Id = TEXT("HunterRanch");
+        FString Definition = TEXT("/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch");
+        int32 ExpectedHoles = 0;
 
         bool Check(UWorld& W, UCourseDownloads& Library, UGolfCourseSubsystem& Courses)
         {
-            const auto* Course = UGolfCourseSubsystem::FindCourse(TEXT("?Course=DA_HunterRanch"));
+            const auto* Course = UGolfCourseSubsystem::FindCourse(TEXT("?Course=") + FSoftObjectPath(Definition).GetAssetName());
+            if (Course && !Test->TestEqual(TEXT("Registered course definition"), Course->GetPathName(), Definition))
+                return true;
             if (Action == TEXT("absent"))
             {
                 Test->TestFalse(TEXT("Pack is absent"), Library.IsInstalled(Id));
-                Test->TestNull(TEXT("Hunter Ranch is absent from the base game"), Course);
+                Test->TestNull(TEXT("Selected course is absent from the base game"), Course);
                 return true;
             }
             if (Action == TEXT("install"))
@@ -139,7 +147,7 @@ namespace
                 {
                     if (Library.Busy())
                         return false;
-                    Test->TestTrue(TEXT("Hunter Ranch preview is loaded on startup before reinstall"), Course->Preview.IsValid());
+                    Test->TestTrue(TEXT("Course preview is loaded on startup before reinstall"), Course->Preview.IsValid());
                     Library.Uninstall(Id);
                     Test->TestTrue(TEXT("Removed pack offers a local reinstall offline"), Library.PendingRemovals().Contains(Id));
                     Test->TestFalse(TEXT("Removed pack leaves the playable list"), Courses.GetCourses().Contains(Course));
@@ -166,7 +174,7 @@ namespace
                 return false;
             if (Step == 1)
             {
-                if (!Test->TestNotNull(TEXT("Public catalog lists Hunter Ranch"), Library.FindEntry(Id)))
+                if (!Test->TestNotNull(TEXT("Public catalog lists the selected course"), Library.FindEntry(Id)))
                     return true;
                 Library.Install(Id);
                 ++Step;
@@ -224,9 +232,11 @@ namespace
                 auto* Controller = Cast<AUOpenGolfPlayerController>(W.GetFirstPlayerController());
                 if (!Controller)
                     return false;
-                Test->TestTrue(TEXT("Hunter Ranch preview is loaded before starting the round"), Course.Preview.IsValid());
+                Test->TestTrue(TEXT("Course preview is loaded before starting the round"), Course.Preview.IsValid());
                 OpenGolfPlay::FOpenGolfRoundSetup Setup;
-                Setup.TeeIndex = RedTees;
+                if (!Test->TestTrue(TEXT("First hole has tees"), !Course.Layout.IsEmpty() && !Course.Layout[0].Tees.IsEmpty()))
+                    return true;
+                Setup.TeeIndex = Course.Layout[0].Tees.Num() - 1;
                 Controller->StartCourse(Course, Setup);
                 bStarted = true;
                 return false;
@@ -234,8 +244,9 @@ namespace
             auto* Mode = W.GetAuthGameMode<AUOpenGolfGameMode>();
             if (!Mode || Mode->GetCourse() != &Course)
                 return false;
-            Test->TestEqual(TEXT("Downloaded round has 18 holes"), Course.Layout.Num(), 18);
-            Test->TestEqual(TEXT("Red tees loaded"), Mode->GetHoleLengthM(), Course.Layout[0].Tees[RedTees].PublishedYards * 0.9144f);
+            if (ExpectedHoles > 0)
+                Test->TestEqual(TEXT("Downloaded hole count matches the recipe"), Course.Layout.Num(), ExpectedHoles);
+            Test->TestEqual(TEXT("Selected tee loaded"), Mode->GetHoleLengthM(), Course.Layout[0].Tees.Last().PublishedYards * 0.9144f);
             Test->TestTrue(TEXT("Ball starts on the tee"), Mode->IsBallOnTee());
             const AOpenGolfTerrainArea* Terrain = Mode->GetRange() ? Mode->GetRange()->Terrain.Get() : nullptr;
             if (Test->TestNotNull(TEXT("Downloaded course has its terrain"), Terrain))

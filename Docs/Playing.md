@@ -235,6 +235,8 @@ version is published and **Uninstall**; an update and an uninstall finish the ne
 cannot be opened at that start, the version you had keeps playing, and the Courses page says so until a fixed version
 is published.
 
+To free space on a drive, open **Settings → Data & system → Course data directory → Browse** and select a folder on the new drive. The game shows the full destination under `InstalledCourses`. **Cancel move** cancels a pending change. Restart with both drives connected to move the entire library, including downloaded updates. **Default** moves it back to the game's standard saved-data folder. If the move fails, check the message beside the setting, reconnect the drive or free space, then retry.
+
 Hunter Ranch (Paso Robles, California) is the first downloadable course: 18 holes, par 72, from the club's published
 scorecard. Its tees and cups are placed from map data (see [Course Designer](CourseDesign/course_designer.md#limits)).
 

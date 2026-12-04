@@ -145,16 +145,12 @@ the lake and checks the penalty stroke and the replay.
 
 ## 7. Package and publish
 
-Commit the map, the course plugin and the layout snapshot `build_course.py` wrote to
-`Assets/Data/CourseDesign/<Course>/`. The release workflows do the rest from the tagged commit; see
-[Course packs](../Releases.md#course-packs). For each platform they:
+1. Commit the course content plugin, map and layout snapshot in `Assets/Data/CourseDesign/<Course>/`. Register the course by setting `publish_definition` in its site recipe to its full Unreal object path, for example `/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch`. Check the recipe's display name and hole count.
+2. Merge the course changes into `main`. Open **Actions → Publish course → Run workflow**. Choose `main`, enter the course ID (for example `HunterRanch`) and the published game tag to support. Choose a release with course-build records for both platforms.
+3. The workflow builds one numbered revision for Windows and Linux. It checks install and play using the released game. Both platforms must pass before the catalog lists the revision. The layout and its licence travel with the packs.
+4. Check the workflow result, then open **Courses** in a compatible game. A new course offers **Download** and an installed course offers **Update**. Restart after an update to play the new version offline.
 
-1. cook the course as a separate pack against the shipped game's own cook;
-2. check it locally;
-3. publish it with its SHA-256 hashes and the layout (under ODbL) to the course host (S3 behind CloudFront);
-4. install it from there with the packaged game.
-
-Labels are whole numbers chosen by the workflow, and a published label is never overwritten.
+If a build record is missing, choose a release that includes records for both platforms. For a failed course check, inspect the platform job and correct the course content. Retry an interrupted publication. To correct a revision that players already received, publish a higher revision with the corrected content. See [Course packs](../Releases.md#course-packs) for release setup.
 
 To check a pack by hand before tagging:
 
@@ -251,8 +247,8 @@ before moving on.
 8. **Look at it.** Capture still views and a slow pan of a few holes (`UOpenGolf.Visual.HunterRanch` does this for
    holes 1, 9 and 12 and saves the frames in `Saved/Automation/HunterReview/`), then walk the holes in Play. Check
    tee pads, green edges, bunkers, water and the horizon.
-9. **Commit and release.** Commit the map with its layout snapshot in `Assets/Data/CourseDesign/<Course>/`. A
-   version tag's package workflows cook, check and publish the pack (step 7).
+9. **Commit and release.** Commit the map with its layout snapshot in `Assets/Data/CourseDesign/<Course>/`. Run
+   **Publish course** against a compatible released game (step 7).
 10. **Record it.** Add a dated entry with results and open items to [Phase status](../PhasesStatus.md), and the data
     licences to the notices.
 
@@ -283,7 +279,3 @@ than published, because no separate White tee box is visible on the aerial.
   blades yet: runtime placement is not built, and the hole 1 editor preview was removed after review. Its tree is Island Tree 02, a
   stand-in for the native blue oak, with one sample near hole 1. To add trees and grass by hand, see
   [Course vegetation](course_vegetation.md).
-- Only Linux packs have been built and tested by hand. As of 2026-12-01 the release workflows cook, check and
-  publish Linux and Windows packs to S3 behind CloudFront. No workflow run has done this yet, so the first Windows pack
-  and the live host are unverified.
-- The workflows publish Hunter Ranch only. Another downloadable course needs its own course steps in both workflows.

@@ -334,7 +334,7 @@ install the first release with Linux updates by hand once, and later releases up
 
 ### Course packs
 
-Downloadable courses ship as platform-specific content packs. Compatible game releases share the same pack.
+Downloadable courses ship as platform-specific content packs. Compatible game releases share the same pack. Each platform's release includes a checksummed course-build archive alongside the game. Keep these files available for the lifetime of the release. To publish a course from main using these records, follow the [Course Designer publishing guide](CourseDesign/course_designer.md#7-package-and-publish).
 
 **Package job**
 
@@ -391,8 +391,7 @@ courses/<id>/<label>/layout/                                 the OpenStreetMap-d
 
 - Each new course revision takes the next available number for that course. Compatible releases reuse the published
   pack and run the live install and offline play checks against the new game build.
-- When the course content changes, set **new_course_revision** on the platform release workflows to publish a new
-  immutable pack. Existing catalog entries for earlier game releases remain available to their clients.
+- For a course change, run **Publish course** from main and select the existing game release.
 
 **Course compatibility.** Each new catalog entry records its cook's `game_version` and the
 `[CourseDownloads] CompatibilityVersion` as `course_compatibility`. Keep the compatibility version stable for game
@@ -411,7 +410,7 @@ the client prefers tagged entries, then the highest numeric revision.
    and `course_publisher_role_arns` give the address and the role.
 2. Set `BaseUrl` in `Config/DefaultGame.ini`; `UOpenGolf.Course.CatalogAddress` checks it.
 3. Settings → Environments → **New environment** `course-publish`. Under **Deployment branches and tags**, choose
-   **Selected branches and tags** and add the tag rule `v*`.
+   **Selected branches and tags** and add the tag rule `v*` and the branch rule `main` for the manual course publisher.
 4. Settings → Secrets and variables → Actions → **Variables**: add `COURSE_PUBLISH_ROLE_ARN` with the role ARN.
 
 To check a pack by hand, cook it into a local folder and run the same checks the workflow runs:

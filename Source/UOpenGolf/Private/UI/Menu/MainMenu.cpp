@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "UI/Menu/MainMenu.h"
+#include "Course/CourseDownloads.h"
 #include "UOpenGolfGameMode.h"
 #include "OpenGolfOnlineSubsystem.h"
 #include "SOpenGolfAccountPanel.h"
@@ -427,7 +428,7 @@ void SMainMenu::BuildDialog(TSharedRef<SVerticalBox> Body)
     }
     else if(Dialog==ResetDialog)
     {
-        Body->AddSlot().AutoHeight().Padding(0,0,0,16)[Text(TEXT("Everything returns to its default except the launch monitor connection."),MenuStyle::BodySize,true)];
+        Body->AddSlot().AutoHeight().Padding(0,0,0,16)[Text(TEXT("Everything returns to its default except the launch monitor connection. Downloaded courses return to the standard folder on restart."),MenuStyle::BodySize,true)];
         AddMenuButton(Body,TEXT("Reset"),[this]{Dialog.Empty();ResetAll();},true);
         AddMenuButton(Body,TEXT("Cancel"),[this]{Dialog.Empty();Rebuild();});
     }
@@ -530,6 +531,11 @@ void SMainMenu::SaveNow()
 }
 void SMainMenu::ResetAll()
 {
+    if (UCourseDownloads* Library = CourseDownloads(); Library && (!Library->IsDefaultDirectory() || !Library->PendingDirectory().IsEmpty()))
+    {
+        SaveError = Library->QueueDirectory(FString());
+        if (!SaveError.IsEmpty()) { Rebuild(); return; }
+    }
     // The launch-monitor connection is changed live, never by Reset All.
     GolfSettings::FPreferences Defaults;
     Defaults.Provider=Prefs.Provider;Defaults.OpenConnectPort=Prefs.OpenConnectPort;Defaults.OpenConnectLan=Prefs.OpenConnectLan;

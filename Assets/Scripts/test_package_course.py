@@ -213,6 +213,18 @@ class BaseContentTests(unittest.TestCase):
 class ArgumentTests(unittest.TestCase):
     BASE = ["--engine", "/engine", "--platform", "Linux", "--version", "3", "--host", "/host"]
 
+    def test_a_second_course_can_register_its_own_definition(self):
+        with tempfile.TemporaryDirectory() as temp:
+            recipes = Path(temp)
+            recipe = {"publish_definition": "/NineHoles/Course/DA_Nine.DA_Nine", "name": "Nine Holes", "hole_count": 9}
+            path = recipes / "NineHoles.json"
+            path.write_text(json.dumps(recipe))
+            self.assertEqual(package_course.registered_course("NineHoles", recipes), recipe)
+            recipe["publish_definition"] = "/Other/Course/DA_Other.DA_Other"
+            path.write_text(json.dumps(recipe))
+            with self.assertRaisesRegex(ValueError, "publish_definition"):
+                package_course.registered_course("NineHoles", recipes)
+
     def test_the_layout_defaults_to_the_committed_course_folder(self):
         args = parse_args(self.BASE)
         self.assertEqual(args.source, None)

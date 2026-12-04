@@ -39,6 +39,21 @@ BASE_CONTENT_HINT = ('If the log says "is being referenced by DLC", the course u
                      "released again), or keep that content inside the course plugin.")
 
 
+def registered_course(course, recipes=SITE_ROOT):
+    if not NAME.fullmatch(course):
+        raise ValueError(f"Invalid course ID: {course}")
+    path = recipes / f"{course}.json"
+    if not path.is_file():
+        raise ValueError(f"No course recipe for {course}")
+    recipe = json.loads(path.read_text(encoding="utf-8"))
+    definition = recipe.get("publish_definition", "")
+    if not re.fullmatch(rf"/{re.escape(course)}/(?:[A-Za-z0-9_]+/)*([A-Za-z0-9_]+)\.\1", definition):
+        raise ValueError(f"Set publish_definition in {path} to the course definition's object path")
+    if not recipe.get("name") or not isinstance(recipe.get("hole_count"), int) or recipe["hole_count"] <= 0:
+        raise ValueError(f"Set name and hole_count in {path}")
+    return recipe
+
+
 def layout_files(site):
     """The derived layout published with each pack, as the Open Database License requires.
 
@@ -140,8 +155,8 @@ def parse_args(argv=None):
     parser.add_argument("--engine", required=True, type=Path)
     parser.add_argument("--platform", choices=["Linux", "Win64"], required=True)
     parser.add_argument("--course", default="HunterRanch")
-    parser.add_argument("--definition", default="/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch")
-    parser.add_argument("--name", default="Hunter Ranch")
+    parser.add_argument("--definition", help="Override the course recipe definition for a local cook")
+    parser.add_argument("--name", help="Override the course recipe display name for a local cook")
     parser.add_argument("--version", required=True)
     parser.add_argument("--host", required=True, type=Path)
     parser.add_argument("--source", type=Path, help="Committed layout folder (default Assets/Data/CourseDesign/<course>)")
@@ -160,6 +175,10 @@ def site_folder(args):
 
 def main(argv=None):
     args = parse_args(argv)
+    if not args.definition or not args.name:
+        recipe = registered_course(args.course)
+        args.definition = args.definition or recipe["publish_definition"]
+        args.name = args.name or recipe["name"]
     layout = layout_files(site_folder(args))
     settings = DEFAULT_INI.read_text(encoding="utf-8")
     version = read_project_version(settings)

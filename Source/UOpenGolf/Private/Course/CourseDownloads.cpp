@@ -143,7 +143,8 @@ bool UCourseDownloads::WasRejected(const FCoursePack& Pack) const
 void UCourseDownloads::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
-    Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("InstalledCourses"));
+    Storage.Start(FPaths::ProjectSavedDir());
+    Root = Storage.Active;
     GConfig->GetString(TEXT("CourseDownloads"), TEXT("BaseUrl"), BaseUrl, GGameIni);
     BaseUrl.RemoveFromEnd(TEXT("/"));
     GConfig->GetString(TEXT("CourseDownloads"), TEXT("CompatibilityVersion"), Compatibility, GGameIni);
@@ -152,6 +153,7 @@ void UCourseDownloads::Initialize(FSubsystemCollectionBase& Collection)
     LegacyVersions.ParseIntoArray(LegacyGameVersions, TEXT(","));
     for (FString& Version : LegacyGameVersions) Version.TrimStartAndEndInline();
     GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), GameVersion, GGameIni);
+    if (!Storage.Available()) { Status = Storage.Message; return; }
     TArray<FString> Ids;
     auto& Files = IFileManager::Get();
     Files.FindFiles(Ids, *(Root / TEXT("*")), false, true);
@@ -313,6 +315,7 @@ void UCourseDownloads::Deinitialize()
     if (Request) { Request->OnProcessRequestComplete().Unbind(); Request->CancelRequest(); }
     Pending = {};
     Request.Reset();
+    Storage.Close();
     Super::Deinitialize();
 }
 
@@ -369,9 +372,20 @@ void UCourseDownloads::Refresh()
     if (!Request->ProcessRequest()) Finish(TEXT("Could not start the catalog request."));
 }
 
+FString UCourseDownloads::QueueDirectory(const FString& Parent)
+{
+    return Busy() ? TEXT("Wait for the course download to finish.") : Storage.Queue(Parent);
+}
+
+FString UCourseDownloads::CancelDirectoryMove()
+{
+    return Busy() ? TEXT("Wait for the course download to finish.") : Storage.Cancel();
+}
+
 void UCourseDownloads::Install(const FString& Id)
 {
     if (Busy()) return;
+    if (!Storage.Available()) { Finish(TEXT("Reconnect the course drive and restart the game.")); return; }
     if (Removed.Contains(Id))
     {
         UGolfCourseSubsystem* Courses = GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>();
@@ -491,6 +505,7 @@ void UCourseDownloads::Commit()
 void UCourseDownloads::Uninstall(const FString& Id)
 {
     if (Busy()) return;
+    if (!Storage.Available()) { Finish(TEXT("Reconnect the course drive and restart the game.")); return; }
     if (const FCoursePack* Pack = Incompatible.Find(Id))
     {
         const FString Name = Pack->Name;

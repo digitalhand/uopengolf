@@ -9,7 +9,7 @@ import unittest
 from Assets.Scripts.course_catalog import Response
 from Assets.Scripts.package_course import publish
 from Assets.Scripts.publish_course import (CATALOG_CACHE, PACK_CACHE, PreconditionFailed, S3Store, label_for,
-                                           prefix_of, upload)
+                                           prefix_of, upload, upload_pair)
 
 BASE = "https://d1.cloudfront.net/courses"
 DEFINITION = "/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch"
@@ -146,6 +146,36 @@ class UploadTests(unittest.TestCase):
 
     def live_catalog(self):
         return json.loads(self.store.read("catalog.json")[0])
+
+    def test_pair_requires_both_packs_and_retries_without_another_catalog_write(self):
+        self.pack(host=self.host / "Linux")
+        args = self.host, "HunterRanch", "1", self.store, BASE
+        with self.assertRaises(FileNotFoundError):
+            upload_pair(*args)
+        self.assertEqual(self.store.writes, [])
+        self.pack(platform="Windows", host=self.host / "Windows")
+        checked = []
+        verify = lambda url, entry, *_: checked.append(entry["platform"])
+        upload_pair(*args, verify=verify)
+        self.assertEqual(self.store.writes.count("catalog.json"), 1)
+        self.assertEqual(self.store.writes[-1], "catalog.json")
+        writes = list(self.store.writes)
+        upload_pair(*args, verify=verify)
+        self.assertEqual(self.store.writes, writes)
+        self.assertEqual(checked, ["Linux", "Windows"] * 2)
+
+    def test_pair_blocks_mismatched_layout_or_older_revision(self):
+        self.pack(host=self.host / "Linux")
+        self.pack(platform="Windows", host=self.host / "Windows")
+        self.pack(version="2")
+        self.upload(version="2")
+        args = self.host, "HunterRanch", "1", self.store, BASE
+        with self.assertRaisesRegex(ValueError, "newer revision"):
+            upload_pair(*args)
+        (self.host / "Windows/HunterRanch/1/layout/LICENSE.md").write_text("another layout")
+        with self.assertRaisesRegex(ValueError, "different course layouts"):
+            upload_pair(*args)
+        self.assertEqual(self.store.writes.count("catalog.json"), 1)
 
     def test_publishes_pack_layout_then_catalog(self):
         self.pack()

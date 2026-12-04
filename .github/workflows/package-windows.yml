@@ -9,11 +9,6 @@ run-name: Package Windows @ ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
-    inputs:
-      new_course_revision:
-        description: Publish a new course revision when a compatible pack already exists
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -104,11 +99,17 @@ jobs:
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File Assets\Scripts\ue.ps1 Package -ReleaseVersion "Courses-$env:VERSION"
           exit $LASTEXITCODE
+      - name: Save course build records
+        if: needs.prepare.outputs.is_release == 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $engine = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games/UE_5.8' }
+          & "$engine/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" -B Assets/Scripts/course_release.py record --tag $env:GITHUB_REF_NAME --platform Windows --engine $engine
+          exit $LASTEXITCODE
       - name: Course pack label
         id: course-label
         env:
           IS_RELEASE: ${{ needs.prepare.outputs.is_release }}
-          NEW_COURSE_REVISION: ${{ inputs.new_course_revision }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:IS_RELEASE -ne 'true') {
@@ -119,7 +120,6 @@ jobs:
           $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
           $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
           $labelArgs = @('-B', 'Assets\Scripts\publish_course.py', 'label', '--platform', 'Windows')
-          if ($env:NEW_COURSE_REVISION -eq 'true') { $labelArgs += '--new-revision' }
           # Reads the live catalog anonymously: skip=true when the catalog already lists a compatible Windows pack.
           $ErrorActionPreference = 'Continue'
           $output = & $python @labelArgs
@@ -255,7 +255,7 @@ jobs:
     if: needs.prepare.outputs.is_release == 'true' && needs.package-windows.outputs.course_skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The course publisher role trusts only this environment; its deployment rules allow release tags only.
+    # The course publisher role trusts only this environment; its deployment rules allow release tags and main.
     environment: course-publish
     permissions:
       contents: read

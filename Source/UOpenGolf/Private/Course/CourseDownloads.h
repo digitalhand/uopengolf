@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "Course/CourseLibraryStorage.h"
 #include "CourseDownloads.generated.h"
 
 struct FCoursePackFile
@@ -38,6 +39,12 @@ class UCourseDownloads : public UGameInstanceSubsystem
 public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
+    const FString& ActiveDirectory() const { return Storage.Active; }
+    const FString& PendingDirectory() const { return Storage.Pending; }
+    const FString& StorageMessage() const { return Storage.Message; }
+    bool IsDefaultDirectory() const { return Storage.IsDefault(); }
+    FString QueueDirectory(const FString& Parent);
+    FString CancelDirectoryMove();
     void Refresh();
     void Install(const FString& Id);
     void Uninstall(const FString& Id);
@@ -79,6 +86,7 @@ private:
     void Unmount(const FCoursePack& Pack);
     void RemoveOtherVersions(const FString& Id, const FString& Keep) const;
     FString Directory(const FCoursePack& Pack) const;
+    FCourseLibraryStorage Storage;
     FString Root, BaseUrl, GameVersion, Status, Staging;
     FString Compatibility;
     TArray<FString> LegacyGameVersions;

@@ -4,8 +4,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
-from Assets.Scripts.check_course_install import (MISSING_DEFINITION, OFFLINE_BASE, check_kept, check_live, game_args,
+from Assets.Scripts.check_course_install import (OFFLINE_BASE, check_kept, check_live, check_upgrade, game_args,
                                                  installed_version, live_version, write_bad_update)
 from Assets.Scripts.course_catalog import Response
 
@@ -76,7 +77,7 @@ class BadUpdateTests(unittest.TestCase):
         version, courses = self.bad_entries("baddefinition")
         [entry] = courses
         self.assertEqual(version, "1.3-baddefinition")
-        self.assertEqual(entry["definition"], MISSING_DEFINITION)
+        self.assertEqual(entry["definition"], "/HunterRanch/Missing/DA_Missing.DA_Missing")
         self.assertTrue(entry["definition"].startswith("/HunterRanch/"))
         source = self.catalog / "HunterRanch" / "1.3" / "Linux"
         for record in entry["files"]:
@@ -111,6 +112,16 @@ class BadUpdateTests(unittest.TestCase):
         courses = json.loads((self.host / "catalog.json").read_text(encoding="utf-8"))["courses"]
         self.assertEqual(version, "5-badmount")
         self.assertEqual([entry["game_version"] for entry in courses], [GAME])
+
+    def test_second_course_is_checked_independently(self):
+        published(self.catalog)
+        path = self.catalog / "catalog.json"
+        catalog = json.loads(path.read_text())
+        catalog["courses"].append(dict(catalog["courses"][0], id="NineHoles", version="4"))
+        path.write_text(json.dumps(catalog))
+        self.assertEqual(installed_version(self.catalog, GAME, course="NineHoles"), "4")
+        version = write_bad_update(self.catalog, GAME, self.host, "badmount", course="NineHoles")
+        self.assertTrue((self.host / "NineHoles" / version / "Linux/Course.pak").is_file())
 
     def test_missing_course_is_reported(self):
         self.catalog.mkdir()
@@ -178,6 +189,22 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(calls, [("absent", None, None, None), ("install", None, None, None),
                                  ("play", OFFLINE_BASE, "3", None), ("play", OFFLINE_BASE, "3", GAME + "-upgrade-test"),
                                  ("remove", OFFLINE_BASE, None, None), ("absent", OFFLINE_BASE, None, None)])
+
+    def test_upgrade_uses_one_profile_and_checks_both_revisions_offline(self):
+        launch = Mock()
+        old = {"version": "6", "definition": DEFINITION}
+        with tempfile.TemporaryDirectory() as temp:
+            host = Path(temp)
+            with patch("Assets.Scripts.check_course_install.serve") as server:
+                server.return_value.__enter__.return_value = "http://127.0.0.1:1234"
+                check_upgrade(Path("/release/game"), self.BASE, old, host, "7", host / "reports", launch)
+        calls = launch.call_args_list
+        self.assertEqual(len({call.args[:2] for call in calls}), 1)
+        self.assertEqual([(call.args[2:4], call.args[5:]) for call in calls],
+                         [((self.BASE, "install"), ()), ((OFFLINE_BASE, "play"), ("6",)),
+                          (("http://127.0.0.1:1234", "update"), ()), ((OFFLINE_BASE, "play"), ("7",))])
+        self.assertEqual(calls[0].kwargs, {"definition": DEFINITION, "holes": None})
+        self.assertEqual(calls[-1].kwargs, {})
 
     def test_game_arguments_keep_the_packaged_address_when_none_is_given(self):
         args = game_args(Path("/game"), Path("/profile"), None, "install", Path("/report"))

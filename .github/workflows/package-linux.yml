@@ -9,11 +9,6 @@ run-name: Package Linux @ ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
-    inputs:
-      new_course_revision:
-        description: Publish a new course revision when a compatible pack already exists
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -98,11 +93,13 @@ jobs:
       - name: Package and start check
         # UE_ROOT comes from the runner's .env file. The release version is what the course pack is cooked against.
         run: bash Assets/Scripts/ue.sh package --release-version "Courses-$VERSION"
+      - name: Save course build records
+        if: needs.prepare.outputs.is_release == 'true'
+        run: python3 -B Assets/Scripts/course_release.py record --tag "$GITHUB_REF_NAME" --platform Linux --engine "$UE_ROOT"
       - name: Course pack label
         id: course-label
         env:
           IS_RELEASE: ${{ needs.prepare.outputs.is_release }}
-          NEW_COURSE_REVISION: ${{ inputs.new_course_revision }}
         run: |
           if [[ "$IS_RELEASE" != true ]]; then
             # Branch builds cook and check the pack but never publish it.
@@ -110,7 +107,6 @@ jobs:
             exit 0
           fi
           args=(label --platform Linux)
-          if [[ "$NEW_COURSE_REVISION" == true ]]; then args+=(--new-revision); fi
           # Reads the live catalog anonymously: skip=true when the catalog already lists a compatible Linux pack.
           python3 -B Assets/Scripts/publish_course.py "${args[@]}" | tee -a "$GITHUB_OUTPUT"
       - name: Cook and check course pack
@@ -211,7 +207,7 @@ jobs:
     if: needs.prepare.outputs.is_release == 'true' && needs.package-linux.outputs.course_skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The course publisher role trusts only this environment; its deployment rules allow release tags only.
+    # The course publisher role trusts only this environment; its deployment rules allow release tags and main.
     environment: course-publish
     permissions:
       contents: read
