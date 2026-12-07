@@ -331,10 +331,12 @@ void SMainMenu::AddFolderRow(TSharedRef<SVerticalBox> Rows,const TCHAR* Label,FS
         +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(HudStyle::Font("Regular",MenuStyle::SmallSize)).ColorAndOpacity(Style.TextColor).AutoWrapText(true)
             .Text_Lambda([Resolved]{return FText::FromString(Resolved());})]
         +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0,MenuStyle::ButtonGap,0,0)[Buttons];
+    if (bDiagnostic) Control->SetTag(TEXT("DiagnosticDirectoryRow"));
     AddRow(Rows,Label,Help,Control,true,MenuStyle::PathControlWidth);
 }
 UCourseDownloads* SMainMenu::CourseDownloads() const
 {
+    if (CourseLibraryOverride.IsValid()) return CourseLibraryOverride.Get();
     const UGameInstance* Instance = Controller.IsValid() ? Controller->GetGameInstance() : nullptr;
     return Instance ? Instance->GetSubsystem<UCourseDownloads>() : nullptr;
 }
@@ -368,9 +370,11 @@ void SMainMenu::AddCourseFolderRow(TSharedRef<SVerticalBox> Rows)
     {
         if (Library.IsValid()) Report(Library->QueueDirectory(FString()));
     }, false, MenuStyle::NavSize);
+    // A missing library can always go back to the standard folder, even when that is where it was.
     Default->SetEnabled(TAttribute<bool>::CreateLambda([Library]
     {
-        return Library.IsValid() && (!Library->IsDefaultDirectory() || !Library->PendingDirectory().IsEmpty());
+        return Library.IsValid() &&
+            (!Library->IsDefaultDirectory() || !Library->PendingDirectory().IsEmpty() || !Library->IsLibraryAvailable());
     }));
     Buttons->AddSlot().AutoWidth().Padding(MenuStyle::ButtonGap,0)[Default];
     const auto Cancel = Button(TEXT("Cancel move"), [Library, Report]
@@ -382,18 +386,20 @@ void SMainMenu::AddCourseFolderRow(TSharedRef<SVerticalBox> Rows)
         return Library.IsValid() && !Library->PendingDirectory().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
     }));
     Buttons->AddSlot().AutoWidth()[Cancel];
-    Buttons->SetEnabled(TAttribute<bool>::CreateLambda([Library]{ return Library.IsValid() && !Library->Busy(); }));
+    Buttons->SetEnabled(TAttribute<bool>::CreateLambda([Library]{ return Library.IsValid() && Library->CanChangeDirectory(); }));
     const auto Control = SNew(SVerticalBox)
         +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(HudStyle::Font("Regular",MenuStyle::SmallSize))
             .ColorAndOpacity(Style.TextColor).AutoWrapText(true).Text_Lambda([Library]
             {
                 if (!Library.IsValid()) return FText::GetEmpty();
                 FString Display = Library->ActiveDirectory();
-                if (!Library->PendingDirectory().IsEmpty()) Display += TEXT("\nAfter restart: ") + Library->PendingDirectory();
+                if (Library->IsMovingLibrary()) Display += TEXT("\n") + Library->Message();
+                else if (!Library->PendingDirectory().IsEmpty()) Display += TEXT("\nAfter restart: ") + Library->PendingDirectory();
                 if (!Library->StorageMessage().IsEmpty()) Display += TEXT("\n") + Library->StorageMessage();
                 return FText::FromString(Display);
             })]
         +SVerticalBox::Slot().AutoHeight().Padding(0,MenuStyle::ButtonGap,0,0)[Buttons];
+    Control->SetTag(TEXT("CourseDirectoryRow"));
     AddRow(Rows, Label, Help, Control, true, MenuStyle::PathControlWidth);
 }
 

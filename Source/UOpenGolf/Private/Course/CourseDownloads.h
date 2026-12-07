@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/Future.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Course/CourseLibraryStorage.h"
@@ -31,6 +32,9 @@ struct FCoursePack
  * downloaded version that has not opened yet. A start opens the pending version first and, only once it opens, makes
  * it the installed one and deletes the others. A version that does not open is deleted and named in "rejected", and
  * the installed version keeps playing.
+ *
+ * The library's folder can move (FCourseLibraryStorage). A move queued in Settings runs at the next start on a worker
+ * thread, with its progress in Message(); the installed courses open when it finishes.
  */
 UCLASS()
 class UCourseDownloads : public UGameInstanceSubsystem
@@ -43,12 +47,22 @@ public:
     const FString& PendingDirectory() const { return Storage.Pending; }
     const FString& StorageMessage() const { return Storage.Message; }
     bool IsDefaultDirectory() const { return Storage.IsDefault(); }
+    bool IsLibraryAvailable() const { return Storage.Available(); }
+    /** No download or library move is running, so the library's folder can be changed. */
+    bool CanChangeDirectory() const { return Pending.Id.IsEmpty() && !IsMovingLibrary(); }
+    /** The library is being moved or its previous folder cleared, on a worker thread. */
+    bool IsMovingLibrary() const { return LibraryProgress.IsValid(); }
     FString QueueDirectory(const FString& Parent);
     FString CancelDirectoryMove();
     void Refresh();
     void Install(const FString& Id);
     void Uninstall(const FString& Id);
     bool IsInstalled(const FString& Id) const { return Installed.Contains(Id) || Incompatible.Contains(Id); }
+    /**
+     * The build has this course without a download, as it has every course plugin in the editor. The catalog does
+     * not offer it: a download would mount a pack over the course's own content.
+     */
+    bool IsBuiltIn(const FCoursePack& Pack) const;
     bool IsCurrent(const FCoursePack& Pack) const;
     bool NeedsUpdate(const FString& Id) const { return Incompatible.Contains(Id); }
     const TMap<FString, FCoursePack>& IncompatiblePacks() const { return Incompatible; }
@@ -57,18 +71,30 @@ public:
     /** These local packs can be reinstalled until the next start deletes their files. */
     const TMap<FString, FCoursePack>& PendingRemovals() const { return Removed; }
     bool IsPendingRemoval(const FString& Id) const { return Removed.Contains(Id); }
-    bool Busy() const { return Request.IsValid() || !Pending.Id.IsEmpty(); }
+    bool Busy() const { return Request.IsValid() || !Pending.Id.IsEmpty() || IsMovingLibrary(); }
     /** The course being downloaded, or empty. */
     const FString& DownloadingId() const { return Pending.Id; }
     const TArray<FCoursePack>& Entries() const { return Catalog; }
     const FCoursePack* FindEntry(const FString& Id) const { return Catalog.FindByPredicate([&](const FCoursePack& P) { return P.Id == Id; }); }
     /** The installed pack whose course definition is ObjectPath, or null for a course that came with the game. */
     const FCoursePack* FindInstalledDefinition(const FString& ObjectPath) const;
-    const FString& Message() const { return Status; }
+    /** The latest result for the player, or the library move's progress while it runs. */
+    FString Message() const;
     const TMap<FString, FCoursePack>& Local() const { return Installed; }
     DECLARE_MULTICAST_DELEGATE(FChanged);
     FChanged Changed;
+#if WITH_DEV_AUTOMATION_TESTS
+    /** Tests only: opens the library of SavedDirectory without mounting anything. */
+    void StartLibraryForTests(const FString& SavedDirectory);
+    void SetCatalogForTests(TArray<FCoursePack> Entries) { Catalog = MoveTemp(Entries); }
+    void StopLibraryForTests();
+#endif
 private:
+    /** Opens the installed courses under Root. */
+    void StartLibrary();
+    /** Runs the library's waiting work on a worker thread. */
+    void BeginLibraryWork();
+    void FinishLibraryWork(const FCourseLibraryResult& Result, bool bMoved);
     void NextFile();
     void Commit();
     void Finish(const FString& Message);
@@ -101,4 +127,7 @@ private:
     TMap<FString, FCoursePack> Mounted;
     int32 FileIndex = 0;
     FHttpRequestPtr Request;
+    TSharedPtr<FCourseLibraryProgress, ESPMode::ThreadSafe> LibraryProgress;
+    TFuture<void> LibraryTask;
+    bool bRefreshAfterLibraryWork = false;
 };

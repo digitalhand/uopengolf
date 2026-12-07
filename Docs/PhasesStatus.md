@@ -1,5 +1,54 @@
 # Phase status
 
+## QR guests across courses, main sign-in restore and 3 ft gimmies · 2026-12-07
+
+QR guests had to sign in again after each course and could not change their name. The main account was signed out
+at a later start, and course rounds started with gimmies off. The owner chose: guests stay until the game closes,
+the main account stays until logout or token expiry, every QR-joined golfer has a profile and can rename it, and
+gimmies start at 3 ft.
+
+### What changed
+
+- **QR guests.** `UOpenGolfOnlineSubsystem` keeps each guest's tokens in memory only (`FSeatSession`), and the QR
+  code asks for `offline_access` so a guest can be renewed. Round Setup reads the guests back on every course
+  (`SyncGuestPlayers`). Removing a guest or closing the game forgets them.
+  - One seat per account, at most four, never the main account.
+  - **Edit name** saves to the golfer's own profile (`PATCH /me` with their token, renewed once after a 401).
+  - A guest who can no longer be renewed signs in again by QR for the same seat.
+- **Main account.** A renewal reply without a new refresh token (Auth0 without rotation) used to end the session and
+  clear the stored token. Malformed replies and `invalid_client` did the same. Now:
+  - A renewal without a new refresh token keeps the current one.
+  - Only `invalid_grant` ends the session; other failures retry every 10 s.
+  - Credential-store reads and writes are retried, and closing the game finishes the last write
+    (`FinishCredentialWrite`).
+  - The access token is renewed when it expires.
+- **Gimmies.** A course round with no Gimmie choice (direct course URL) plays at 3 ft. Before 2026-11-30 the
+  default was Off, and preferences files save every field. A file without `PreferencesRevision` that stores
+  `GimmieFeet=0` now reads as 3 ft once. An Off saved from now on is kept.
+
+### Verified
+
+Linux, Development editor, headless (NullRHI) unless noted:
+- `OpenGolf.Online`: 8 tests passed, including the new `HostRestore` and the guest additions to `Session`. Another
+  3 `UOpenGolf.Online` tests matched the prefix and passed. Report:
+  `Saved/Automation/20261207-140838-Qe57DS`.
+- `UOpenGolf.Menu`: 16 passed, including `RoundSetup.Controls` (guest rename, guests return on another course) and
+  `PreferenceValidation` (the one-time Off → 3 ft read, a later Off kept, 6 ft kept). Report:
+  `Saved/Automation/20261207-140902-18fNs5`.
+- `UOpenGolf.Course`: 48 passed, including `Play.RoundSetup` and `GroupTurns` (a new group round plays 3 ft).
+  Report: `Saved/Automation/20261207-140927-Sdn3tS`.
+- `UOpenGolf.Visual.Menu`, rendered offscreen (Vulkan): passed. The ring is hidden when Off and its inner edge sits
+  at 3 and 6 ft. Report: `Saved/Automation/20261207-141259-VisualMenu`.
+
+### Not yet run
+
+- DebugGame build.
+- A real phone QR join: two guests, one rename, leave mid-round, start another course, then check the database name.
+- Restart checks: the main account still signed in after a restart, a logout surviving a restart, and guests gone
+  after closing.
+- Packaged builds: Linux (libsecret) and Windows (Credential Manager).
+- The installed game's saved Off playing 3 ft gimmies.
+
 ## Course pack publishing from the release workflows · 2026-12-01
 
 Installed builds had no downloadable courses: no game config set `[CourseDownloads] BaseUrl`, and no pack had been

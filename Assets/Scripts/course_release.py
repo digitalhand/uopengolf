@@ -8,9 +8,11 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile, ZIP_DEFLATED
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from course_catalog import PLATFORMS, USER_AGENT, read_base_url, platform_compatibility
 from package_course import registered_course, sha256_file
 from project_version import DEFAULT_INI, stamp_version, version_for_ref
@@ -62,8 +64,13 @@ def download(directory, tag, name):
     base = f"https://github.com/{repo}/releases/download/{tag}/{name}"
     path = directory / name
     checksum = directory / (name + ".sha256")
-    fetch_asset(base + ".sha256", checksum)
-    fetch_asset(base, path)
+    try:
+        fetch_asset(base + ".sha256", checksum)
+        fetch_asset(base, path)
+    except HTTPError as error:
+        if error.code == 404:
+            raise ValueError(f"Published release {tag} is missing {name} or its checksum") from error
+        raise
     if checksum.read_text(encoding="utf-8").strip().split() != [sha256_file(path), name]:
         raise ValueError(f"Checksum mismatch for {name}")
     return path
@@ -72,8 +79,11 @@ def download(directory, tag, name):
 def prepare_checkout(tag, course):
     registered_course(course)
     recipe = ROOT / f"Assets/Data/CourseDesign/{course}.json"
+    host = read_base_url(DEFAULT_INI.read_text(encoding="utf-8"))
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     run("git", "checkout", "--detach", f"refs/tags/{tag}")
+    if read_base_url(DEFAULT_INI.read_text(encoding="utf-8")) != host:
+        raise ValueError(f"The game at {tag} uses a different course download address")
     run("git", "lfs", "fetch", "--include", f"Plugins/{course}/**", "origin", source)
     run("git", "restore", "--source", source, "--", "Assets/Scripts", f"Plugins/{course}",
         recipe.relative_to(ROOT), f"Assets/Data/CourseDesign/{course}")
@@ -125,7 +135,7 @@ def main():
         parser.error("cook requires a registered course and numeric revision")
     prepare_checkout(args.tag, args.course)
     with TemporaryDirectory() as directory:
-        cook(version, args.course, args.revision, args.platform, args.engine, Path(directory))
+        cook(version, args.course, args.revision, args.platform, args.engine.resolve(), Path(directory))
 
 
 if __name__ == "__main__":

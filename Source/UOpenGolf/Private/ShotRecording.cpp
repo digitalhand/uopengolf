@@ -14,13 +14,6 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
-#if PLATFORM_LINUX
-#include <cerrno>
-#include <cstdio>
-#include <fcntl.h>
-#include <unistd.h>
-#endif
-
 DEFINE_LOG_CATEGORY_STATIC(LogUOpenGolfRecording, Log, All);
 
 namespace
@@ -246,30 +239,6 @@ namespace ShotRecording
         return Json;
     }
 
-    bool FinalizeWithoutReplacing(const FString& Temp, const FString& Path, [[maybe_unused]] FLinkFunction Link)
-    {
-#if PLATFORM_LINUX
-        // POSIX rename() silently replaces the target, so link (which fails on an existing path) and then unlink.
-        const int Result = (Link ? Link : &link)(TCHAR_TO_UTF8(*Temp), TCHAR_TO_UTF8(*Path));
-        const int LinkError = errno;
-        if (Result == 0)
-        {
-            unlink(TCHAR_TO_UTF8(*Temp));
-            return true;
-        }
-        // Any other failure, an existing record (EEXIST) above all, must not fall through to a move.
-        if (LinkError != EPERM && LinkError != ENOTSUP && LinkError != ENOSYS)
-        {
-            return false;
-        }
-        // IFileManager::Move cannot refuse an existing target on Linux (it renames), so ask the kernel.
-        UE_LOG(LogUOpenGolfRecording, Verbose, TEXT("No hard links on this filesystem; moving %s into place."), *Path);
-        return renameat2(AT_FDCWD, TCHAR_TO_UTF8(*Temp), AT_FDCWD, TCHAR_TO_UTF8(*Path), RENAME_NOREPLACE) == 0;
-#else
-        return IFileManager::Get().Move(*Path, *Temp, false, false, false, true);
-#endif
-    }
-
     bool WriteRecordingFile(const FString& Path, const FString& Json, FString& Error)
     {
         IFileManager& Files = IFileManager::Get();
@@ -278,15 +247,17 @@ namespace ShotRecording
             Error = TEXT("Cannot create recording folder");
             return false;
         }
-        const FString Temp = Path + TEXT(".tmp");
-        if (!FFileHelper::SaveStringToFile(Json, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+        const FString Temp = FPaths::CreateTempFilename(*FPaths::GetPath(Path), TEXT("shot-"), TEXT(".tmp"));
+        if (!FFileHelper::SaveStringToFile(Json, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &Files, FILEWRITE_NoReplaceExisting))
         {
+            Files.Delete(*Temp, false);
             Error = TEXT("Cannot write recording file");
             return false;
         }
         // Never replace an existing final record. Temp and destination share a filesystem.
         if (!FinalizeWithoutReplacing(Temp, Path))
         {
+            Files.Delete(*Temp, false);
             Error = TEXT("Cannot finalize recording file");
             return false;
         }

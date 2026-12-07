@@ -72,6 +72,8 @@ public:
     static FName HoleTag(int32 Number);
 
 private:
+    static constexpr int32 MaxPlayers = 4;
+    static constexpr int32 MaxNameLength = 40;
     TSharedRef<SWidget> MakeHeader(const UGolfCourseDefinition& Picked);
     TSharedRef<SWidget> MakeFooter();
     void AddRow(const TSharedRef<SVerticalBox>& Rows, const FString& Label, const FString& Help, const TSharedRef<SWidget>& Control);
@@ -84,7 +86,12 @@ private:
     TSharedRef<SWidget> MakeOpenSeat();
     void AddLocalPlayer();
     void RemovePlayer(int32 Seat);
-    void JoinByQr();
+    void JoinByQr(const FString& ExpectedId = {});
+    TSharedRef<SWidget> MakeJoinControls();
+    TSharedRef<SWidget> MakeProfileName(const OpenGolfPlay::FOpenGolfRoundPlayer& Player);
+    void SyncGuestPlayers();
+    void SyncHostProfile();
+    void SaveProfileName();
     TSharedRef<SWidget> MakeMatch();
     TSharedRef<SWidget> MakeCourse();
     TSharedRef<SWidget> MakeTees();
@@ -116,6 +123,11 @@ private:
     TSharedPtr<SWidget> StartButton;
     TSharedPtr<SUniformWrapPanel> Roster;
     bool bJoiningSeat = false;
+    FString RejoiningId;
+    FString EditingProfileId;
+    FString ProfileNameInput;
+    FString ProfileNameError;
+    bool bSavingProfileName = false;
     ETab Tab = ETab::Players;
     int32 HoleCount = 0;
     int32 TeeCount = 0;

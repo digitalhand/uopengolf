@@ -132,13 +132,18 @@ public:
             M->SetPlayMode(EOpenGolfPlayMode::Hole);
             // A visible host, as the game mode uses: components of the hidden game mode never render.
             AActor* Host=W->SpawnActor<AActor>();auto* Ring=NewObject<UGolfGimmieIndicator>(Host);Host->SetRootComponent(Ring);Ring->RegisterComponent();
-            Ring->UpdateIndicator(M->GetRange()->Terrain,M->GetCupLocation(),5,true);
-            Test->TestTrue(TEXT("Ring mesh created"),Ring->GetNumSections()==2);
-            if(auto* Section=Ring->GetProcMeshSection(1))
+            Ring->UpdateIndicator(M->GetRange()->Terrain, M->GetCupLocation(), 0, true);
+            Test->TestFalse(TEXT("Turning gimmies off hides the ring"), Ring->IsVisible());
+            for (const float RadiusFeet : {6.0f, 3.0f})
             {
-                // The inner perimeter is exactly five feet from the cup in horizontal distance. Each band has its own
-                // rows (GroundBands), so the edge's inner row comes first.
-                Test->TestEqual(TEXT("Ring inner radius matches feet conversion"),float(FVector::Dist2D(Section->ProcVertexBuffer[0].Position,M->GetCupLocation())),152.4f,.1f);
+                Ring->UpdateIndicator(M->GetRange()->Terrain, M->GetCupLocation(), RadiusFeet, true);
+                Test->TestTrue(TEXT("An enabled ring is visible"), Ring->IsVisible());
+                const FProcMeshSection* Edge = Ring->GetProcMeshSection(1);
+                if (Test->TestTrue(TEXT("The ring has an edge"), Edge && !Edge->ProcVertexBuffer.IsEmpty()))
+                {
+                    const double EdgeDistanceCm = FVector::Dist2D(Edge->ProcVertexBuffer[0].Position, M->GetCupLocation());
+                    Test->TestEqual(TEXT("The inner edge marks the scoring radius"), EdgeDistanceCm, RadiusFeet * 30.48, .1);
+                }
             }
             auto* Camera=W->SpawnActor<ACameraActor>();const FVector Offset(-700,0,550);
             Camera->SetActorLocation(M->GetCupLocation()+Offset);Camera->SetActorRotation((-Offset).Rotation());Camera->GetCameraComponent()->SetFieldOfView(60);P->SetViewTarget(Camera);

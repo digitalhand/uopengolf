@@ -104,6 +104,7 @@ void SMainMenu::Construct(const FArguments& Args)
 {
     Controller=Args._Controller;
     OnlineOverride=Args._Online;
+    CourseLibraryOverride=Args._CourseLibrary;
     DisplayNameEdit=MakeShared<FOpenGolfDisplayNameEdit>();
     DisplayNameEdit->Synchronize(OnlineService());
     Style=MenuStyle::Make();
@@ -531,11 +532,12 @@ void SMainMenu::SaveNow()
 }
 void SMainMenu::ResetAll()
 {
-    if (UCourseDownloads* Library = CourseDownloads(); Library && (!Library->IsDefaultDirectory() || !Library->PendingDirectory().IsEmpty()))
-    {
-        SaveError = Library->QueueDirectory(FString());
-        if (!SaveError.IsEmpty()) { Rebuild(); return; }
-    }
+    // The course library returns to the standard folder at the next start. If that cannot be queued, the other
+    // settings still reset and the footer says why the library stayed.
+    FString CourseError;
+    if (UCourseDownloads* Library = CourseDownloads(); Library &&
+        (!Library->IsDefaultDirectory() || !Library->PendingDirectory().IsEmpty() || !Library->IsLibraryAvailable()))
+        CourseError = Library->QueueDirectory(FString());
     // The launch-monitor connection is changed live, never by Reset All.
     GolfSettings::FPreferences Defaults;
     Defaults.Provider=Prefs.Provider;Defaults.OpenConnectPort=Prefs.OpenConnectPort;Defaults.OpenConnectLan=Prefs.OpenConnectLan;
@@ -550,6 +552,7 @@ void SMainMenu::ResetAll()
     if(auto* S=EngineSettings())
     {Video.Mode=DisplayOptions::ShownMode(DisplayOptions::Borderless,BorderlessIsFullscreen);Video.Resolution=S->GetDesktopResolution();}
     SaveNow();
+    if (SaveError.IsEmpty() && !CourseError.IsEmpty()) SaveError = TEXT("Settings reset. ") + CourseError;
 }
 void SMainMenu::RevertDisplay()
 {

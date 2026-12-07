@@ -23,10 +23,12 @@ class SMainMenu : public SCompoundWidget
 {
 public:
     // Pointer arguments need a default: SLATE_ARGUMENT leaves them uninitialized when a caller omits them.
-    SLATE_BEGIN_ARGS(SMainMenu) : _Controller(nullptr), _Online(nullptr) {}
+    SLATE_BEGIN_ARGS(SMainMenu) : _Controller(nullptr), _Online(nullptr), _CourseLibrary(nullptr) {}
     SLATE_ARGUMENT(AUOpenGolfPlayerController*, Controller)
     /** The online service; by default the game instance's. Tests pass a stubbed one. */
     SLATE_ARGUMENT(UOpenGolfOnlineSubsystem*, Online)
+    /** The downloaded-course library; by default the game instance's. Tests pass one on a sandbox profile. */
+    SLATE_ARGUMENT(UCourseDownloads*, CourseLibrary)
     SLATE_END_ARGS()
     void Construct(const FArguments& Args);
     virtual ~SMainMenu() override;
@@ -189,6 +191,7 @@ private:
     FSearchBoxStyle SearchStyle;
     /** Set only when a host passes Online. */
     TWeakObjectPtr<UOpenGolfOnlineSubsystem> OnlineOverride;
+    TWeakObjectPtr<UCourseDownloads> CourseLibraryOverride;
     /** The Shot history panel while that page is shown; it handles Back inside one club's shots. */
     TSharedPtr<SOpenGolfAccountPanel> ShotsPanel;
     TSharedPtr<FOpenGolfDisplayNameEdit> DisplayNameEdit;

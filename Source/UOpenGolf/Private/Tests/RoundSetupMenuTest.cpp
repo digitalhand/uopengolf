@@ -21,6 +21,7 @@
 #include "UI/Menu/RoundSetupPanels.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Engine/Texture2D.h"
 #include "Widgets/Input/SSlider.h"
 
@@ -254,8 +255,12 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
         Config.ApplicationName = TEXT("UOpenGolf");
         Config.StorageName = TEXT("RoundSetupMenuTest");
         Config.CallbackPorts = {47802};
-        Session->SetupForTests(Config, [](const FString&, const FString&, const FString&, const FString&, FHttpCallback)
+        TArray<FHttpCallback> Replies;
+        FString SentToken;
+        Session->SetupForTests(Config, [&](const FString&, const FString&, const FString&, const FString& Token, FHttpCallback Reply)
         {
+            SentToken = Token;
+            Replies.Add(MoveTemp(Reply));
             auto Cancel = MakeShared<FRequestCancellation, ESPMode::ThreadSafe>();
             Cancel->Finished.store(true);
             return Cancel;
@@ -272,6 +277,53 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
         TestTrue(TEXT("Signed in: the player card"), Shown(Signed, SRoundSetup::PlayerTag));
         TestTrue(TEXT("The player's name"), Signed->GetSetup().PlayerNames().Contains(TEXT("Pat Putter")));
         TestTrue(TEXT("The player's avatar"), Shown(Signed, SRoundSetup::PlayerAvatarTag));
+
+        auto Press = [this](const TSharedRef<SWidget>& Root, const TCHAR* Label)
+        {
+            const auto Button = StaticCastSharedPtr<SButton>(RenderedPlay::FindButton(Root, Label));
+            if (!TestTrue(FString::Printf(TEXT("%s is available"), Label), Button && Button->IsEnabled()))
+                return false;
+            Button->SimulateClick();
+            Refresh(Root);
+            return true;
+        };
+        auto Reply = [this, &Replies](int32 Status, const TCHAR* Body)
+        {
+            if (!TestEqual(TEXT("One pending request"), Replies.Num(), 1)) return false;
+            auto Done = MoveTemp(Replies[0]);
+            Replies.RemoveAt(0);
+            Done({Status, Body, true});
+            return true;
+        };
+        if (!Press(Signed, TEXT("Join by QR")) || !Reply(200,
+            TEXT(R"({"device_code":"device","user_code":"ABC","verification_uri":"https://login.example.test/activate","verification_uri_complete":"https://login.example.test/activate?code=ABC","expires_in":600,"interval":5})")))
+            return false;
+        Session->PollAt = 0;
+        Session->AdvanceForTests();
+        if (!Reply(200, TEXT(R"({"access_token":"guest","refresh_token":"guest-renew","token_type":"Bearer","expires_in":3600})")) ||
+            !Reply(200, TEXT(R"({"sub":"guest-subject","name":"Initial name"})")) ||
+            !Reply(200, TEXT(R"({"id":"visitor","display_name":"Saved name"})")))
+            return false;
+        TestTrue(TEXT("The guest takes the name saved to their profile"), Signed->GetSetup().PlayerNames().Contains(TEXT("Saved name")));
+        if (!Press(Signed, TEXT("Edit name"))) return false;
+        const auto Field = StaticCastSharedPtr<SEditableTextBox>(RenderedPlay::FindWidget(Signed, TEXT("SEditableTextBox")));
+        if (!TestTrue(TEXT("The guest's name can be edited"), Field.IsValid())) return false;
+        Field->SetText(FText::FromString(TEXT("Updated name")));
+        if (!Press(Signed, TEXT("Save name"))) return false;
+        TestEqual(TEXT("The guest owns this name edit"), SentToken, FString(TEXT("guest")));
+        if (!Reply(503, TEXT("{}"))) return false;
+        TestTrue(TEXT("The previous name is still used for scoring"), Signed->GetSetup().PlayerNames().Contains(TEXT("Saved name")));
+        if (!Press(Signed, TEXT("Save name")) ||
+            !Reply(200, TEXT(R"({"id":"visitor","display_name":"Updated name"})")))
+            return false;
+        TestTrue(TEXT("Scorecards receive the saved name"), Signed->GetSetup().PlayerNames().Contains(TEXT("Updated name")));
+
+        const auto Next = SNew(SRoundSetup).Style(&Style).Course(Savanna).Setup(RoundConditions::Defaults(*Savanna, Preferences)).Online(Session);
+        TestEqual(TEXT("Both golfers return on a different course"), Next->GetSetup().PlayerNames(),
+            TArray<FString>({TEXT("Pat Putter"), TEXT("Updated name")}));
+        Session->RemoveSeatPlayer(TEXT("visitor"));
+        const auto Reopened = SNew(SRoundSetup).Style(&Style).Course(Hunter).Setup(Defaults).Online(Session);
+        TestEqual(TEXT("A removed guest stays out"), Reopened->GetSetup().PlayerNames(), TArray<FString>({TEXT("Pat Putter")}));
     }
 
     // Course information from the definition: a course with every field, and the bundled range without them.

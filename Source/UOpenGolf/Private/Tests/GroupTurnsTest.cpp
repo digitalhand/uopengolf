@@ -99,11 +99,12 @@ public:
             const UGolfCourseDefinition* Course = BundledCourse::Load();
             if (!Test->TestNotNull(TEXT("The bundled course loads"), Course))
                 return true;
-            OpenGolfPlay::FOpenGolfRoundSetup Round = RoundConditions::Defaults(*Course, GolfSettings::Get());
+            OpenGolfPlay::FOpenGolfRoundSetup Round = RoundConditions::Defaults(*Course, GolfSettings::FPreferences{});
             Round.WindSpeedMph = 0;
             Round.Players = {{FirstGolfer, FString(), FString(), true}, {SecondGolfer}};
             Mode->SetPlayMode(EOpenGolfPlayMode::Hole, Course, &Round);
             Test->TestTrue(TEXT("Two golfers make a group"), Mode->IsGroupRound());
+            Test->TestEqual(TEXT("A new group round plays with 3 ft gimmies"), Mode->GetGimmieRadiusFeet(), 3.0f);
             Test->TestTrue(TEXT("The first golfer has the honour"), Mode->GetActiveGolfer() && Mode->GetActiveGolfer()->Name == FirstGolfer);
             Test->TestEqual(TEXT("The badge names the first golfer"), BadgeName(*World), FString(FirstGolfer));
             Test->TestTrue(TEXT("The first golfer's chip is hit"), Hit(ShortChipMps) && Ball->IsMoving());

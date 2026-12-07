@@ -129,10 +129,11 @@ void SCourseBrowser::RebuildCards()
         Cards->AddSlot()[MakeDownloadCard(Pair.Key, Pair.Value.Name, TEXT("Available on this device"))];
     for (const auto& Pair : Downloads->IncompatiblePacks())
         Cards->AddSlot()[MakeDownloadCard(Pair.Key, Pair.Value.Name, TEXT("Update required"))];
-    // Catalog courses not installed yet; installed ones show Update and Uninstall on their own card.
+    // Catalog courses not installed yet; installed ones show Update and Uninstall on their own card. A course the build
+    // already has, as the editor has every course plugin, is listed once, by its own card.
     for (const FCoursePack& Pack : Downloads->Entries())
     {
-        if (Downloads->IsInstalled(Pack.Id) || Downloads->IsPendingRemoval(Pack.Id))
+        if (Downloads->IsInstalled(Pack.Id) || Downloads->IsPendingRemoval(Pack.Id) || Downloads->IsBuiltIn(Pack))
             continue;
         // A version that was downloaded and did not open is not offered again; the catalog's next version is.
         FString Detail = Downloads->WasRejected(Pack)

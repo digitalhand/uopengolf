@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include "UI/Menu/RoundSetup.h"
-#include "SOpenGolfQrSignIn.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Course/RoundConditions.h"
 #include "GolfCourseDefinition.h"
@@ -58,9 +57,6 @@ namespace RoundSetupDetail
     constexpr float HoleBoxGap = 4.0f;
     constexpr float CardWidth = 224.0f;
     constexpr float AvatarSize = 64.0f;
-    /** A group plays with up to four golfers. */
-    constexpr int32 MaxPlayers = 4;
-    constexpr int32 MaxNameLength = 40;
 } // namespace RoundSetupDetail
 
 FName SRoundSetup::HoleTag(int32 Number)
@@ -180,7 +176,7 @@ bool SRoundSetup::CanStart() const
 {
     const bool bNamed = !Setup.Players.IsEmpty() &&
         !Setup.Players.ContainsByPredicate([](const FOpenGolfRoundPlayer& Player) { return Player.Name.IsEmpty(); });
-    return bNamed && (HoleCount == 0 || !Setup.Holes.IsEmpty());
+    return bNamed && EditingProfileId.IsEmpty() && (HoleCount == 0 || !Setup.Holes.IsEmpty());
 }
 
 void SRoundSetup::AddRow(const TSharedRef<SVerticalBox>& Rows, const FString& Label, const FString& Help, const TSharedRef<SWidget>& Control)
@@ -233,7 +229,7 @@ TSharedRef<SWidget> SRoundSetup::MakePlayers()
         Host.Name = Online.IsValid() ? Online->GetDisplayName() : FString();
         if (Host.Name.IsEmpty())
             Host.Name = TEXT("Guest");
-        if (Online.IsValid() && Online->GetProfile())
+        if (Online.IsValid() && Online->HasSession() && Online->GetProfile())
             Online->GetProfile()->TryGetStringField(TEXT("id"), Host.AccountId);
         Host.bAccount = true;
         Setup.Players.Add(MoveTemp(Host));
@@ -241,7 +237,14 @@ TSharedRef<SWidget> SRoundSetup::MakePlayers()
     // One card per golfer and an open seat, side by side; they wrap on a narrow page.
     Roster = SNew(SUniformWrapPanel).SlotPadding(FMargin(0, 0, 10, 8)).MinDesiredSlotWidth(CardWidth).MaxDesiredSlotWidth(300)
         .HAlign(HAlign_Fill);
-    RefreshPlayers();
+    if (Online.IsValid())
+    {
+        Online->OnProfileChanged.AddSP(this, &SRoundSetup::SyncHostProfile);
+        Online->OnSeatPlayersChanged.AddSP(this, &SRoundSetup::SyncGuestPlayers);
+        SyncGuestPlayers();
+    }
+    else
+        RefreshPlayers();
     const TSharedRef<SVerticalBox> Panel = SNew(SVerticalBox);
     Panel->AddSlot().AutoHeight()[Roster.ToSharedRef()];
     if (TeeCount > 0)
@@ -264,7 +267,7 @@ void SRoundSetup::RefreshPlayers()
     Roster->ClearChildren();
     for (int32 Seat = 0; Seat < Setup.Players.Num(); ++Seat)
         Roster->AddSlot()[MakePlayerCard(Seat)];
-    if (Setup.Players.Num() < RoundSetupDetail::MaxPlayers)
+    if (Setup.Players.Num() < MaxPlayers)
         Roster->AddSlot()[MakeOpenSeat()];
 }
 
@@ -292,18 +295,20 @@ TSharedRef<SWidget> SRoundSetup::MakePlayerCard(int32 Seat)
             .Text_Lambda([Name] { return FText::FromString(Name().Left(1).ToUpper()); })
         ]
     ];
-    // The name reads like the card's title and is edited in place.
-    Details->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
-    [
-        SNew(SEditableText).Text(FText::FromString(Name())).HintText(FText::FromString(TEXT("Name")))
-        .Justification(ETextJustify::Center).ColorAndOpacity(Style.TextColor)
-        .Font_Lambda([] { return HudStyle::Font("Bold", MenuStyle::BodySize); })
-        .OnTextChanged_Lambda([this, Seat](const FText& Text)
-        {
-            if (Setup.Players.IsValidIndex(Seat))
-                Setup.Players[Seat].Name = Text.ToString().TrimStartAndEnd().Left(MaxNameLength);
-        })
-    ];
+    if (!Setup.Players[Seat].AccountId.IsEmpty() && Online.IsValid())
+        Details->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[MakeProfileName(Setup.Players[Seat])];
+    else
+        Details->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+        [
+            SNew(SEditableText).Text(FText::FromString(Name())).HintText(FText::FromString(TEXT("Name")))
+            .Justification(ETextJustify::Center).ColorAndOpacity(Style.TextColor)
+            .Font_Lambda([] { return HudStyle::Font("Bold", MenuStyle::BodySize); })
+            .OnTextChanged_Lambda([this, Seat](const FText& Text)
+            {
+                if (Setup.Players.IsValidIndex(Seat))
+                    Setup.Players[Seat].Name = Text.ToString().TrimStartAndEnd().Left(MaxNameLength);
+            })
+        ];
     const TSharedRef<SWidget> Remove = SNew(SButton).ButtonStyle(&Style.Button).ContentPadding(FMargin(8, 0))
         .AccessibleText(FText::FromString(TEXT("Remove player")))
         .Visibility_Lambda([this] { return Setup.Players.Num() > 1 ? EVisibility::Visible : EVisibility::Collapsed; })
@@ -327,17 +332,8 @@ TSharedRef<SWidget> SRoundSetup::MakeOpenSeat()
             [MakeText(FText::FromString(Label), MenuStyle::NavSize)];
     };
     const TSharedRef<SVerticalBox> Seat = SNew(SVerticalBox);
-    if (bJoiningSeat)
-    {
-        Seat->AddSlot().AutoHeight().HAlign(HAlign_Center)[SNew(SOpenGolfQrSignIn).Online(Online.Get()).Style(Style).Size(160)];
-        Seat->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Action(TEXT("Cancel join"), [this]
-        {
-            if (Online.IsValid())
-                Online->EndSeatJoin();
-            bJoiningSeat = false;
-            RefreshPlayers();
-        })];
-    }
+    if (bJoiningSeat && RejoiningId.IsEmpty())
+        Seat->AddSlot().AutoHeight()[MakeJoinControls()];
     else
     {
         Seat->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 10)
@@ -346,7 +342,7 @@ TSharedRef<SWidget> SRoundSetup::MakeOpenSeat()
             .Font_Lambda([] { return HudStyle::Font("Regular", MenuStyle::NavSize); })
         ];
         Seat->AddSlot().AutoHeight()[Action(TEXT("Add local player"), [this] { AddLocalPlayer(); })];
-        if (Online.IsValid() && Online->IsConfigured())
+        if (!bJoiningSeat && Online.IsValid() && Online->IsConfigured())
             Seat->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Action(TEXT("Join by QR"), [this] { JoinByQr(); })];
     }
     return SNew(SBorder).BorderImage(&SeatBorder).VAlign(VAlign_Center).Padding(16)[Seat];
@@ -354,7 +350,7 @@ TSharedRef<SWidget> SRoundSetup::MakeOpenSeat()
 
 void SRoundSetup::AddLocalPlayer()
 {
-    if (Setup.Players.Num() >= RoundSetupDetail::MaxPlayers)
+    if (bJoiningSeat || Setup.Players.Num() >= MaxPlayers)
         return;
     FOpenGolfRoundPlayer Local;
     Local.Name = FString::Printf(TEXT("Player %d"), Setup.Players.Num() + 1);
@@ -366,36 +362,22 @@ void SRoundSetup::RemovePlayer(int32 Seat)
 {
     if (!Setup.Players.IsValidIndex(Seat) || Setup.Players.Num() <= 1)
         return;
-    Setup.Players.RemoveAt(Seat);
-    RefreshPlayers();
-}
-
-void SRoundSetup::JoinByQr()
-{
-    if (!Online.IsValid())
-        return;
-    bJoiningSeat = true;
-    const TWeakPtr<SRoundSetup> Weak = SharedThis(this);
-    Online->BeginSeatJoin([Weak](const FOpenGolfSeatPlayer& Joined)
+    const auto& Player = Setup.Players[Seat];
+    if (Online.IsValid() && !Player.bAccount && !Player.AccountId.IsEmpty())
     {
-        const TSharedPtr<SRoundSetup> Page = Weak.Pin();
-        if (!Page)
-            return;
-        Page->bJoiningSeat = false;
-        // An account already seated (the host scanning, or a second scan) takes no other seat.
-        TArray<FOpenGolfRoundPlayer>& Group = Page->Setup.Players;
-        const bool bSeated = Group.ContainsByPredicate([&Joined](const FOpenGolfRoundPlayer& Seated) { return Seated.AccountId == Joined.Id; });
-        if (!bSeated && Group.Num() < RoundSetupDetail::MaxPlayers)
+        const FString RemovedId = Player.AccountId;
+        if (RemovedId == RejoiningId)
         {
-            FOpenGolfRoundPlayer Golfer;
-            Golfer.Name = Joined.Name.Left(RoundSetupDetail::MaxNameLength);
-            Golfer.AccountId = Joined.Id;
-            Golfer.PictureUrl = Joined.PictureUrl;
-            Group.Add(MoveTemp(Golfer));
+            Online->EndSeatJoin();
+            bJoiningSeat = false;
+            RejoiningId.Reset();
         }
-        Page->RefreshPlayers();
-    });
-    RefreshPlayers();
+        Online->RemoveSeatPlayer(RemovedId);
+        return;
+    }
+    Setup.Players.RemoveAt(Seat);
+    if (Online.IsValid()) SyncGuestPlayers();
+    else RefreshPlayers();
 }
 
 TSharedRef<SWidget> SRoundSetup::MakeMatch()

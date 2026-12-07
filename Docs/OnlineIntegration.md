@@ -98,8 +98,7 @@ marker cannot be written, logout stops and says so, rather than leaving a sessio
 would come back at the next start. If it cannot be removed after a sign-in, the session
 works but is not restored automatically, and the page says so. Deletion is available once active uploads finish. Before the request, the client saves the queue with the selected shots removed. A failed request restores those entries. All three delete actions send shot IDs to `POST /me/range-shots/delete`. Bulk actions first collect IDs from the existing 90-day club history queries.
 
-If the OS credential store is unavailable, the session stays in memory and the UI
-explains that it will not survive exit. Local write failures are surfaced and
+The main account restores after restart for both browser and QR sign-in. The game retries temporary credential-store failures and finishes an outstanding credential write when it closes. If secure storage stays unavailable, the session lasts until the game closes. Guests added through **Join by QR** keep their own sign-ins in memory across course changes. **Edit name** on a player card saves to that golfer’s online profile. Local write failures are surfaced and
 retried. Offline gameplay remains available.
 
 ## Reference and validation

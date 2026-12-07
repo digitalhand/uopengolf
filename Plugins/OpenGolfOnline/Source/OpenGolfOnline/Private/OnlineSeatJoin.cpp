@@ -11,79 +11,257 @@ using namespace OpenGolfOnline;
 
 namespace OnlineSeatJoinDetail
 {
-    /** A longer access token is refused, as at sign-in. */
-    constexpr int32 MaxTokenLength = 32768;
-    /** After a failed profile read the QR code is replaced this many seconds later. */
+    constexpr int32 MaxGuestSeats = 4;
     constexpr double RetrySeconds = 5.0;
-    /** A seat whose golfer has no name from their sign-in or profile. */
-    const TCHAR* const UnnamedGolfer = TEXT("Guest");
-} // namespace OnlineSeatJoinDetail
+}
 
-void UOpenGolfOnlineSubsystem::BeginSeatJoin(TFunction<void(const FOpenGolfSeatPlayer&)> Joined)
+void UOpenGolfOnlineSubsystem::BeginSeatJoin(TFunction<void(const FOpenGolfSeatPlayer&)> Joined, const FString& ExpectedId)
 {
     EndSeatJoin();
     SeatJoined = MoveTemp(Joined);
+    ExpectedSeatId = ExpectedId;
     KeepQrSignInReady();
 }
 
 void UOpenGolfOnlineSubsystem::EndSeatJoin()
 {
     SeatJoined = {};
+    ExpectedSeatId.Empty();
+    SeatJoinError.Empty();
     QrWantedUntil = 0;
     QrRetryAt = 0;
     DropQr();
 }
 
-void UOpenGolfOnlineSubsystem::CompleteSeatJoin(const FString& Token, uint64 Attempt)
+void UOpenGolfOnlineSubsystem::RetrySeatJoin(const FString& Message)
 {
-    using namespace OnlineSeatJoinDetail;
-    if (Token.IsEmpty() || Token.Len() > MaxTokenLength)
+    DropQr();
+    SeatJoinError = Message;
+    bQrFailed = true;
+    QrRetryAt = FPlatformTime::Seconds() + OnlineSeatJoinDetail::RetrySeconds;
+    Touch();
+}
+
+bool UOpenGolfOnlineSubsystem::ReadSeatTokens(FSeatSession& Session, const TSharedPtr<FJsonObject>& Tokens) const
+{
+    const FString Access = Text(Tokens, TEXT("access_token"));
+    const FString Refresh = Text(Tokens, TEXT("refresh_token"));
+    const double Life = Number(Tokens, TEXT("expires_in"));
+    if (Access.IsEmpty() || Access.Len() > 32768 || Refresh.Len() > 8192 || Life <= 0 || Life > 86400 ||
+        !Text(Tokens, TEXT("token_type")).Equals(TEXT("Bearer"), ESearchCase::IgnoreCase))
+        return false;
+
+    Session.Access = Access;
+    if (!Refresh.IsEmpty())
+        Session.Refresh = Refresh;
+    Session.ExpiresAt = FPlatformTime::Seconds() + Life;
+    return true;
+}
+
+void UOpenGolfOnlineSubsystem::CompleteSeatJoin(const TSharedPtr<FJsonObject>& Tokens, uint64 Attempt)
+{
+    const TSharedRef<FSeatSession> Session = MakeShared<FSeatSession>();
+    if (!ReadSeatTokens(*Session, Tokens))
     {
-        DropQr();
+        RetrySeatJoin(TEXT("Could not sign in. Scan the next code to try again."));
         return;
     }
-    // As at sign-in, the login service names the golfer. Without that name the join still completes, with the profile's.
-    Send(Config.Authority + TEXT("userinfo"), TEXT("GET"), {}, Token, [this, Token, Attempt](FReply Identity)
+
+    bQrRequesting = true;
+    Send(Config.Authority + TEXT("userinfo"), TEXT("GET"), {}, Session->Access, [this, Session, Attempt](FReply Identity)
     {
         if (Attempt != QrAttempt || !SeatJoined)
             return;
         const TSharedPtr<FJsonObject> User = Object(Identity.Body);
-        const bool bIdentified = SuccessReply(Identity) && !Text(User, TEXT("sub")).IsEmpty();
-        const FString PictureClaim = bIdentified ? Text(User, TEXT("picture")) : FString();
-        SyncSeat(Token, Attempt, bIdentified ? IdentityName(User) : FString(),
-            OpenGolfOnline::Picture::IsAllowedUrl(PictureClaim) ? PictureClaim : FString());
+        if (SuccessReply(Identity) && !Text(User, TEXT("sub")).IsEmpty())
+        {
+            Session->Player.Name = IdentityName(User);
+            const FString SeatPicture = Text(User, TEXT("picture"));
+            if (OpenGolfOnline::Picture::IsAllowedUrl(SeatPicture))
+                Session->Player.PictureUrl = SeatPicture;
+        }
+        SyncSeat(Session, Attempt);
     });
 }
 
-void UOpenGolfOnlineSubsystem::SyncSeat(const FString& Token, uint64 Attempt, const FString& SignInName, const FString& SeatPictureUrl)
+int32 UOpenGolfOnlineSubsystem::SeatIndex(const FString& Id) const
 {
-    using namespace OnlineSeatJoinDetail;
-    // The name seeds a new profile's display name, as the host's does; the profile gives the seat a stable id.
-    Send(Config.ApiOrigin + Config.MePath + TEXT("/sync"), TEXT("POST"), SyncBody(SignInName), Token,
-        [this, Attempt, SignInName, SeatPictureUrl](FReply ProfileReply)
+    return SeatSessions.IndexOfByPredicate([&Id](const auto& Session) { return Session->Player.Id == Id; });
+}
+
+void UOpenGolfOnlineSubsystem::SyncSeat(const TSharedRef<FSeatSession>& Session, uint64 Attempt)
+{
+    Send(Config.ApiOrigin + Config.MePath + TEXT("/sync"), TEXT("POST"), SyncBody(Session->Player.Name), Session->Access,
+        [this, Attempt, Session](FReply Reply)
         {
             if (Attempt != QrAttempt || !SeatJoined)
                 return;
-            const TSharedPtr<FJsonObject> Player = Object(ProfileReply.Body);
-            FOpenGolfSeatPlayer Joined{Text(Player, TEXT("id")), SignInName, SeatPictureUrl};
-            if (!SuccessReply(ProfileReply) || Joined.Id.IsEmpty())
+            const TSharedPtr<FJsonObject> ProfileData = Object(Reply.Body);
+            FOpenGolfSeatPlayer& Player = Session->Player;
+            Player.Id = Text(ProfileData, TEXT("id"));
+            if (!SuccessReply(Reply) || Player.Id.IsEmpty())
             {
-                // A new code follows shortly; the golfer scans again.
-                DropQr();
-                bQrFailed = true;
-                QrRetryAt = FPlatformTime::Seconds() + RetrySeconds;
-                Touch();
+                RetrySeatJoin(TEXT("Could not load the player profile. Scan the next code to try again."));
                 return;
             }
-            if (Joined.Name.IsEmpty())
-                Joined.Name = Text(Player, TEXT("display_name")).Left(MaxIdentityNameLength);
-            if (Joined.Name.IsEmpty())
-                Joined.Name = UnnamedGolfer;
-            RequestSeatPicture(Joined.PictureUrl);
+            if (!ExpectedSeatId.IsEmpty() && ExpectedSeatId != Player.Id)
+            {
+                RetrySeatJoin(TEXT("Scan with the account that joined this seat."));
+                return;
+            }
+            if (HasSession() && Text(Profile, TEXT("id")) == Player.Id)
+            {
+                RetrySeatJoin(TEXT("The main player is already signed in. Scan with the guest’s account."));
+                return;
+            }
+            const int32 Index = SeatIndex(Player.Id);
+            if (Index != INDEX_NONE && SeatSessions[Index]->bSavingName)
+            {
+                RetrySeatJoin(TEXT("This player’s name is being saved. Try again after it finishes."));
+                return;
+            }
+            if (Index == INDEX_NONE && SeatSessions.Num() >= OnlineSeatJoinDetail::MaxGuestSeats)
+            {
+                RetrySeatJoin(TEXT("All seats are taken. Remove a player to add a guest."));
+                return;
+            }
+            const FString SavedName = Text(ProfileData, TEXT("display_name")).Left(MaxIdentityNameLength);
+            if (!SavedName.IsEmpty())
+                Player.Name = SavedName;
+            if (Player.Name.IsEmpty())
+                Player.Name = TEXT("Guest");
+            if (Index == INDEX_NONE)
+                SeatSessions.Add(Session);
+            else
+                SeatSessions[Index] = Session;
+            RequestSeatPicture(Player.PictureUrl);
             const TFunction<void(const FOpenGolfSeatPlayer&)> Receiver = MoveTemp(SeatJoined);
             EndSeatJoin();
-            Receiver(Joined);
+            Receiver(Player);
+            OnSeatPlayersChanged.Broadcast();
         });
+}
+
+TArray<FOpenGolfSeatPlayer> UOpenGolfOnlineSubsystem::GetSeatPlayers() const
+{
+    TArray<FOpenGolfSeatPlayer> Players;
+    for (const auto& Session : SeatSessions)
+        Players.Add(Session->Player);
+    return Players;
+}
+
+void UOpenGolfOnlineSubsystem::RemoveSeatPlayer(const FString& Id)
+{
+    const int32 Index = SeatIndex(Id);
+    if (Index == INDEX_NONE)
+        return;
+    if (ExpectedSeatId == Id)
+        EndSeatJoin();
+    SeatSessions.RemoveAt(Index);
+    OnSeatPlayersChanged.Broadcast();
+}
+
+bool UOpenGolfOnlineSubsystem::SeatNeedsSignIn(const FString& Id) const
+{
+    const int32 Index = SeatIndex(Id);
+    return Index == INDEX_NONE || (SeatSessions[Index]->Refresh.IsEmpty() &&
+        SeatSessions[Index]->ExpiresAt <= FPlatformTime::Seconds());
+}
+
+void UOpenGolfOnlineSubsystem::UpdateSeatDisplayName(const FString& Id, const FString& Name, TFunction<void(bool)> Completion)
+{
+    const int32 Index = SeatIndex(Id);
+    if (Index == INDEX_NONE || SeatSessions[Index]->bSavingName || SeatNeedsSignIn(Id) || !ValidDisplayName(Name))
+    {
+        if (Completion) Completion(false);
+        return;
+    }
+    SeatSessions[Index]->bSavingName = true;
+    const TWeakPtr<FSeatSession> Seat = SeatSessions[Index];
+    SaveSeatName(Seat, Name.TrimStartAndEnd(), [Seat, Completion = MoveTemp(Completion)](bool bSaved)
+    {
+        if (const auto Session = Seat.Pin())
+            Session->bSavingName = false;
+        if (Completion) Completion(bSaved);
+    }, true);
+}
+
+void UOpenGolfOnlineSubsystem::SaveSeatName(const TWeakPtr<FSeatSession>& Seat, const FString& Name,
+    TFunction<void(bool)> Done, bool bMayRefresh)
+{
+    const auto Session = Seat.Pin();
+    if (!Session)
+    {
+        Done(false);
+        return;
+    }
+    if (bMayRefresh && !Session->Refresh.IsEmpty() && Session->ExpiresAt <= FPlatformTime::Seconds() + 30)
+    {
+        RefreshSeatForName(Seat, Name, MoveTemp(Done));
+        return;
+    }
+    const auto Body = MakeShared<FJsonObject>();
+    Body->SetStringField(TEXT("display_name"), Name);
+    Send(Config.ApiOrigin + Config.MePath, TEXT("PATCH"), Json(Body), Session->Access,
+        [this, Seat, Name, bMayRefresh, Done = MoveTemp(Done)](FReply Reply) mutable
+        {
+            const auto Current = Seat.Pin();
+            if (!Current)
+            {
+                Done(false);
+                return;
+            }
+            if (Reply.Status == 401)
+            {
+                Current->ExpiresAt = 0;
+                if (bMayRefresh && !Current->Refresh.IsEmpty())
+                {
+                    RefreshSeatForName(Seat, Name, MoveTemp(Done));
+                    return;
+                }
+                Current->Access.Empty();
+                Current->Refresh.Empty();
+            }
+            const auto Updated = Object(Reply.Body);
+            const FString SavedName = Text(Updated, TEXT("display_name"));
+            const bool bSaved = SuccessReply(Reply) && Text(Updated, TEXT("id")) == Current->Player.Id && ValidDisplayName(SavedName);
+            if (bSaved)
+            {
+                Current->Player.Name = SavedName;
+                OnSeatPlayersChanged.Broadcast();
+            }
+            Done(bSaved);
+        });
+}
+
+void UOpenGolfOnlineSubsystem::RefreshSeatForName(const TWeakPtr<FSeatSession>& Seat, const FString& Name, TFunction<void(bool)> Done)
+{
+    const auto Session = Seat.Pin();
+    if (!Session)
+    {
+        Done(false);
+        return;
+    }
+    const FString Payload = Form({{TEXT("grant_type"), TEXT("refresh_token")}, {TEXT("client_id"), Config.ClientId},
+        {TEXT("refresh_token"), Session->Refresh}});
+    Send(Config.Authority + TEXT("oauth/token"), TEXT("POST"), Payload, {},
+        [this, Seat, Name, Done = MoveTemp(Done)](FReply Reply) mutable
+        {
+            const auto Current = Seat.Pin();
+            const auto Tokens = Object(Reply.Body);
+            if (!Current || !SuccessReply(Reply) || !ReadSeatTokens(*Current, Tokens))
+            {
+                if (Current && Reply.bConnected && Text(Tokens, TEXT("error")) == TEXT("invalid_grant"))
+                {
+                    Current->Refresh.Empty();
+                    Current->Access.Empty();
+                    Current->ExpiresAt = 0;
+                }
+                Done(false);
+                return;
+            }
+            SaveSeatName(Seat, Name, MoveTemp(Done), false);
+        }, true);
 }
 
 void UOpenGolfOnlineSubsystem::RequestSeatPicture(const FString& Url)

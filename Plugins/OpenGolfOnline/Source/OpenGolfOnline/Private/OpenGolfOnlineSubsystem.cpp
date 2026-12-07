@@ -26,7 +26,7 @@ struct FOpenGolfCredentialWork
 {
     FCriticalSection Mutex;
     std::atomic<uint64> Epoch{0};
-    std::atomic<bool> Stopped{false};
+    std::atomic<uint64> WriteNumber{0};
 };
 
 namespace
@@ -85,21 +85,33 @@ void UOpenGolfOnlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     if (!Config.IsValid()) { Status = TEXT("Online features are not configured."); return; }
     LoadLocal();
     TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::Tick), 0.1f);
+    RestoreCredentials();
+}
+
+void UOpenGolfOnlineSubsystem::RestoreCredentials()
+{
+    CredentialReadRetryAt = 0;
     if (IsSessionRestoreBlocked()) { Status = TEXT("Signed out."); return; }
     bRestoring = true;
     Status = TEXT("Connecting...");
+    Touch();
     auto Work = CredentialWork;
     const FString Storage = Config.StorageName;
     TWeakObjectPtr<ThisClass> Weak(this);
-    Async(EAsyncExecution::ThreadPool, [Weak, Work, Storage]
+    TFunction<EStoreResult(const FString&, FString&)> Reader = ReadRefreshToken;
+#if WITH_DEV_AUTOMATION_TESTS
+    if (TestCredentialReader) Reader = TestCredentialReader;
+#endif
+    auto Read = [Weak, Work, Storage, Reader = MoveTemp(Reader)]
     {
         FString Token; EStoreResult Result;
-        { FScopeLock Lock(&Work->Mutex); Result = ReadRefreshToken(Storage, Token); }
+        { FScopeLock Lock(&Work->Mutex); Result = Reader(Storage, Token); }
         AsyncTask(ENamedThreads::GameThread, [Weak, Work, Result, Token = MoveTemp(Token)]() mutable
         {
             if (!Weak.IsValid() || Work->Epoch.load() != 0) return;
             auto* Self = Weak.Get();
             Self->bRestoring = false;
+            Self->StorageWarning.Empty();
             if (Result == EStoreResult::Ok)
             {
                 Self->RefreshToken = MoveTemp(Token);
@@ -108,17 +120,35 @@ void UOpenGolfOnlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
             else
             {
                 Self->Status = TEXT("Signed out.");
-                if (Result == EStoreResult::Unavailable) Self->StorageWarning = TEXT("Secure storage is unavailable. Sign-in will last for this game session only.");
+                if (Result == EStoreResult::Unavailable)
+                {
+                    Self->CredentialReadRetryAt = FPlatformTime::Seconds() + 10;
+                    Self->StorageWarning = TEXT("Could not read your saved sign-in. The game will try again.");
+                }
                 Self->Touch();
             }
         });
-    });
+    };
+#if WITH_DEV_AUTOMATION_TESTS
+    if (TestCredentialDispatch) { TestCredentialDispatch(MoveTemp(Read)); return; }
+#endif
+    Async(EAsyncExecution::ThreadPool, MoveTemp(Read));
 }
 void UOpenGolfOnlineSubsystem::Deinitialize()
 {
     bStopped = true;
     ++Epoch; ++AuthAttempt;
-    if (CredentialWork) { CredentialWork->Stopped.store(true); ++CredentialWork->Epoch; }
+    // Finish the last accepted sign-in, token rotation or logout before closing the credential store.
+    if (CredentialWriteRetryAt > 0)
+        SaveCredentials(RefreshToken, [](bool) {});
+    if (FinishCredentialWrite)
+    {
+        OnCredentialWrite(FinishCredentialWrite() == EStoreResult::Ok, bWritingToken);
+        FinishCredentialWrite = {};
+    }
+    if (CredentialWork) ++CredentialWork->Epoch;
+    EndSeatJoin();
+    SeatSessions.Reset();
     CancelSignIn();
     for (auto& R : Requests) R->Cancel();
     for (auto& R : Requests) while (!R->Finished.load()) FPlatformProcess::Sleep(0.01f);
@@ -148,39 +178,60 @@ void UOpenGolfOnlineSubsystem::Send(const FString& Url, const FString& Verb, con
         }, bForm);
     (bAuth ? AuthRequests : Requests).Add(Handle);
 }
+void UOpenGolfOnlineSubsystem::OnCredentialWrite(bool bSaved, bool bHasToken)
+{
+    CredentialWriteRetryAt = bSaved ? 0 : FPlatformTime::Seconds() + 10;
+    StorageWarning.Empty();
+    if (!bSaved)
+        StorageWarning = bHasToken ? TEXT("Secure storage is unavailable. Sign-in lasts for this session only. The game will try saving again.")
+                                   : TEXT("Could not clear the saved sign-in. The game will try again.");
+    if (bSaved && bHasToken && IsSessionRestoreBlocked()
+        && !IFileManager::Get().Delete(*(FPaths::GetPath(LocalPath()) / TEXT("signed-out")), false, true))
+        StorageWarning = TEXT("Signed in for this session only. Automatic sign-in remains disabled.");
+}
+
 void UOpenGolfOnlineSubsystem::SaveCredentials(const FString& Token, TFunction<void(bool)> Done)
 {
+    CredentialWriteRetryAt = 0;
+    bWritingToken = !Token.IsEmpty();
 #if WITH_DEV_AUTOMATION_TESTS
-    if (TestSender && !TestCredentialDispatch) { Done(true); return; }
+    if (TestSender && !TestCredentialDispatch) { OnCredentialWrite(true, bWritingToken); Done(true); return; }
 #endif
     auto Work = CredentialWork;
     const uint64 Version = Work->Epoch.load();
+    const uint64 Number = ++Work->WriteNumber;
     const FString Storage = Config.StorageName;
     TWeakObjectPtr<ThisClass> Weak(this);
-    TFunction<EStoreResult(const FString&,const FString&)> Writer=WriteRefreshToken;
+    TFunction<EStoreResult(const FString&, const FString&)> Writer = WriteRefreshToken;
 #if WITH_DEV_AUTOMATION_TESTS
-    if(TestCredentialWriter) Writer=TestCredentialWriter;
+    if (TestCredentialWriter) Writer = TestCredentialWriter;
 #endif
-    auto Operation = [Weak, Work, Version, Storage, Token, Writer=MoveTemp(Writer), Done = MoveTemp(Done)]() mutable
+    auto Result = MakeShared<TOptional<EStoreResult>, ESPMode::ThreadSafe>();
+    FinishCredentialWrite = [Work, Version, Number, Storage, Token, Result, Writer = MoveTemp(Writer)]()
     {
-        EStoreResult Result = EStoreResult::Unavailable;
-        {
-            FScopeLock Lock(&Work->Mutex);
-            if (Work->Epoch.load() != Version && !(Token.IsEmpty() && Work->Stopped.load())) return;
-            Result = Writer(Storage, Token);
-            if (Result != EStoreResult::Ok) ClearRefreshToken(Storage);
-        }
-        AsyncTask(ENamedThreads::GameThread, [Weak, Work, Version, Result, Done = MoveTemp(Done)]() mutable
+        FScopeLock Lock(&Work->Mutex);
+        if (Work->Epoch.load() != Version || Work->WriteNumber.load() != Number) return EStoreResult::Unavailable;
+        if (!Result->IsSet()) Result->Emplace(Writer(Storage, Token));
+        return Result->GetValue();
+    };
+    auto Operation = [Weak, Work, Version, Number, Write = FinishCredentialWrite, Done = MoveTemp(Done)]() mutable
+    {
+        const bool bSaved = Write() == EStoreResult::Ok;
+        AsyncTask(ENamedThreads::GameThread, [Weak, Work, Version, Number, bSaved, Done = MoveTemp(Done)]() mutable
         {
             if (!Weak.IsValid() || Work->Epoch.load() != Version || Weak->bStopped) return;
-            Weak->StorageWarning = Result == EStoreResult::Ok ? FString() : TEXT("Secure storage is unavailable. Sign-in will last for this game session only.");
-            Done(Result == EStoreResult::Ok);
+            if (Work->WriteNumber.load() == Number)
+            {
+                Weak->FinishCredentialWrite = {};
+                Weak->OnCredentialWrite(bSaved, Weak->bWritingToken);
+            }
+            Done(bSaved);
         });
     };
 #if WITH_DEV_AUTOMATION_TESTS
-    if(TestCredentialDispatch) {TestCredentialDispatch(MoveTemp(Operation));return;}
+    if (TestCredentialDispatch) { TestCredentialDispatch(MoveTemp(Operation)); return; }
 #endif
-    Async(EAsyncExecution::ThreadPool,MoveTemp(Operation));
+    Async(EAsyncExecution::ThreadPool, MoveTemp(Operation));
 }
 void UOpenGolfOnlineSubsystem::CloseBrowser() { Browser.Reset(); }
 void UOpenGolfOnlineSubsystem::CancelSignIn()
@@ -219,7 +270,7 @@ void UOpenGolfOnlineSubsystem::RequestQr()
 {
     DropQr(); bQrRequesting = true; Touch();
     const uint64 Attempt = QrAttempt;
-    const FString Payload = Form({{TEXT("client_id"),Config.ClientId},{TEXT("audience"),Config.Audience},{TEXT("scope"),SeatJoined ? TEXT("openid profile") : TEXT("openid profile offline_access")}});
+    const FString Payload = Form({{TEXT("client_id"),Config.ClientId},{TEXT("audience"),Config.Audience},{TEXT("scope"),TEXT("openid profile offline_access")}});
     // QR requests are not sign-in requests: cancelling a browser sign-in leaves them running.
     Send(Config.Authority + TEXT("oauth/device/code"), TEXT("POST"), Payload, {}, [this, Attempt](FReply Reply)
     {
@@ -264,7 +315,7 @@ void UOpenGolfOnlineSubsystem::PollDevice()
         if (Success(Reply))
         {
             // Another golfer approved a seat join: their sign-in names the seat; this session keeps its own account.
-            if (SeatJoined) { CompleteSeatJoin(Text(Object(Reply.Body), TEXT("access_token")), Attempt); return; }
+            if (SeatJoined) { CompleteSeatJoin(Object(Reply.Body), Attempt); return; }
             // The code is spent. Finish as a sign-in, ending any browser sign-in, so a failure is reported and a new
             // code follows.
             DropQr(); CancelSignIn();
@@ -285,14 +336,17 @@ void UOpenGolfOnlineSubsystem::PollDevice()
 void UOpenGolfOnlineSubsystem::AcceptTokens(const FReply& Reply, uint64 Attempt, bool bRefresh)
 {
     const auto Data = Object(Reply.Body);
-    const FString Access = Text(Data,TEXT("access_token")), RefreshValue = Text(Data,TEXT("refresh_token"));
+    const FString Access = Text(Data,TEXT("access_token"));
+    const FString RefreshValue = bRefresh && Data && !Data->HasField(TEXT("refresh_token")) ? RefreshToken : Text(Data,TEXT("refresh_token"));
     const double Life = Number(Data,TEXT("expires_in"));
     if (!Success(Reply) || !Data || Access.IsEmpty() || Access.Len() > 32768 || RefreshValue.IsEmpty() || RefreshValue.Len() > 8192
         || !Text(Data,TEXT("token_type")).Equals(TEXT("Bearer"), ESearchCase::IgnoreCase) || Life <= 0 || Life > 86400)
     {
         if (bRefresh)
         {
-            InvalidateSession();
+            RetryAt = FPlatformTime::Seconds() + 10;
+            Status = TEXT("Could not renew your sign-in. The game will try again.");
+            Touch();
             auto Waiters = MoveTemp(RefreshWaiters); bRefreshing = false;
             for (auto& W : Waiters) W(false);
         }
@@ -313,13 +367,9 @@ void UOpenGolfOnlineSubsystem::AcceptTokens(const FReply& Reply, uint64 Attempt,
         {
             if (bRefresh)
             {
-                // Preserve the newly rotated token even if /userinfo is temporarily unavailable.
-                RefreshToken = RefreshValue; Permissions.Reset(); AccessToken.Empty(); TokenExpiresAt = 0;
-                SaveCredentials(RefreshValue, [this](bool)
-                {
-                    bRefreshing = false; Status = TEXT("Offline. Your session is kept for retry."); RetryAt = FPlatformTime::Seconds() + 10; Touch();
-                    auto Waiters = MoveTemp(RefreshWaiters); for (auto& W : Waiters) W(false);
-                });
+                Permissions.Reset(); AccessToken.Empty(); TokenExpiresAt = 0;
+                bRefreshing = false; Status = TEXT("Offline. Your session is kept for retry."); RetryAt = FPlatformTime::Seconds() + 10; Touch();
+                auto Waiters = MoveTemp(RefreshWaiters); for (auto& W : Waiters) W(false);
             }
             else FinishSignInFailure(TEXT("Could not verify your account. Try signing in again."));
             return;
@@ -333,8 +383,14 @@ void UOpenGolfOnlineSubsystem::AcceptTokens(const FReply& Reply, uint64 Attempt,
         }
         if (!bRefresh)
         {
-            if (AccountKey != Key) OnAccountChanged.Broadcast();
+            if (AccountKey != Key)
+            {
+                if (!AccountKey.IsEmpty()) BlockSessionRestore();
+                OnAccountChanged.Broadcast();
+            }
             ++Epoch; ++CredentialWork->Epoch;
+            CredentialReadRetryAt = 0;
+            bRestoring = false;
             for (auto& R : Requests) R->Cancel();
             bUploading = false; bLoading = false; bDeleting = false; bRefreshing = false; bLoadingAverages = false;
             auto Waiters = MoveTemp(RefreshWaiters); for (auto& W : Waiters) W(false);
@@ -366,18 +422,20 @@ void UOpenGolfOnlineSubsystem::AcceptTokens(const FReply& Reply, uint64 Attempt,
         OnPermissionsChanged.Broadcast();
         if (!bRefresh) { CancelSignIn(); DropQr(); }
         SaveLocal();
-        SaveCredentials(RefreshValue, [this, bRefresh](bool bSaved)
+        Status = TEXT("Connected."); bRefreshing = false; RetryStep = 0; RetryAt = 0;
+        if (bRefresh)
         {
-            if (!bRefresh && bSaved && IsSessionRestoreBlocked()
-                && !IFileManager::Get().Delete(*(FPaths::GetPath(LocalPath()) / TEXT("signed-out")), false, true))
-                StorageWarning = TEXT("Signed in for this session only. Automatic sign-in remains disabled.");
-            Status = TEXT("Connected."); bRefreshing = false; RetryStep = 0; RetryAt = 0; Touch();
-            if (bRefresh) { auto Waiters = MoveTemp(RefreshWaiters); for (auto& W : Waiters) W(true); }
-            else SyncProfile();
-        });
+            Touch();
+            auto Waiters = MoveTemp(RefreshWaiters); for (auto& W : Waiters) W(true);
+        }
+        else SaveCredentials(RefreshValue, [this](bool) { Touch(); SyncProfile(); });
     }, false, !bRefresh);
     };
-    if (bRefresh) SaveCredentials(RefreshValue, [VerifyIdentity = MoveTemp(VerifyIdentity)](bool) mutable { VerifyIdentity(); });
+    if (bRefresh)
+    {
+        RefreshToken = RefreshValue;
+        SaveCredentials(RefreshValue, [VerifyIdentity = MoveTemp(VerifyIdentity)](bool) mutable { VerifyIdentity(); });
+    }
     else VerifyIdentity();
 }
 void UOpenGolfOnlineSubsystem::Refresh(TFunction<void(bool)> Done)
@@ -393,7 +451,7 @@ void UOpenGolfOnlineSubsystem::Refresh(TFunction<void(bool)> Done)
         if (Version != Epoch) return;
         if (Success(Reply)) { AcceptTokens(Reply, AuthAttempt, true); return; }
         const FString Error = Text(Object(Reply.Body), TEXT("error"));
-        if (Error == TEXT("invalid_grant") || Error == TEXT("invalid_client") || Error == TEXT("unauthorized_client")) InvalidateSession();
+        if (Error == TEXT("invalid_grant")) InvalidateSession();
         else { Status = TEXT("Offline. Your session is kept for retry."); RetryAt = FPlatformTime::Seconds() + 10; Touch(); }
         bRefreshing = false;
         auto Waiters = MoveTemp(RefreshWaiters); for (auto& W : Waiters) W(false);
@@ -440,7 +498,9 @@ void UOpenGolfOnlineSubsystem::SyncProfile()
         auto Value = Object(Reply.Body);
         if (Success(Reply) && Value && !Text(Value,TEXT("id")).IsEmpty())
         {
-            Profile = Value; Status = TEXT("Connected."); RetryStep = 0; RetryAt = 0; SaveLocal(); Flush();
+            Profile = Value;
+            RemoveSeatPlayer(Text(Profile, TEXT("id")));
+            Status = TEXT("Connected."); RetryStep = 0; RetryAt = 0; SaveLocal(); Flush();
         }
         else
         {
@@ -458,7 +518,7 @@ void UOpenGolfOnlineSubsystem::InvalidateSession(bool bDiscardShots)
     ++Epoch; if (CredentialWork) ++CredentialWork->Epoch;
     Permissions.Reset(); AccessToken.Empty(); RefreshToken.Empty(); DisplayNameHint.Empty(); ClearPicture();
     if (bDiscardShots) { AccountKey.Empty(); OutboxOwner.Empty(); Outbox.Empty(); }
-    bRestoring = false;
+    bRestoring = false; CredentialReadRetryAt = 0;
     Profile.Reset(); Carry.Empty(); History.Empty(); HistoryClub.Empty(); ClearClubAverages();
     ++HistoryRevision; OnHistoryChanged.Broadcast();
     bUploading = false; bLoading = false; bDeleting = false; bCarryRequested = false; bHistoryRequested = false;
@@ -522,7 +582,12 @@ bool UOpenGolfOnlineSubsystem::Tick(float)
         }
     }
     MaintainQr();
+    if (CredentialReadRetryAt > 0 && Now >= CredentialReadRetryAt && !bSigningIn && !HasSession()) RestoreCredentials();
+    if (CredentialWriteRetryAt > 0 && Now >= CredentialWriteRetryAt && !bSigningIn && !bRefreshing)
+        SaveCredentials(RefreshToken, [this](bool) { Touch(); });
     if (HasSession() && !bSigningIn && !bRefreshing && !bLoading && RetryAt > 0 && Now >= RetryAt) { RetryAt = 0; SyncProfile(); }
+    else if (HasSession() && !bSigningIn && !bRefreshing && !bLoading && RetryAt == 0 && TokenExpiresAt > 0 && Now >= TokenExpiresAt)
+        Refresh([](bool) {});
     if (HasSession() && !bUploading && !bDeleting && UploadAt > 0 && Now >= UploadAt) { UploadAt = 0; Flush(); }
     ProcessPlayerRequests();
     if (bLocalWriteFailed && Now >= NextLocalRetry) { NextLocalRetry = Now + 10; SaveLocal(); }

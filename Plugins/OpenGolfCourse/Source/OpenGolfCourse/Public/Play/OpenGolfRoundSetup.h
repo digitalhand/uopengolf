@@ -58,7 +58,7 @@ namespace OpenGolfPlay
          * It stays fixed over the course, so it plays differently on each hole.
          */
         float WindFromDeg = 0.0f;
-        bool bGimmie = false;
+        bool bGimmie = true;
         /** ShortGimmieFeet or LongGimmieFeet; kept while the Gimmie is off. */
         int32 GimmieFeet = ShortGimmieFeet;
         /** The holes to play, numbered from 1, ascending; empty on a course without a hole layout. */
@@ -66,10 +66,7 @@ namespace OpenGolfPlay
 
         /** The wind speed the round plays. */
         float WindMph() const { return static_cast<float>(WindSpeedMph); }
-        /**
-         * The Gimmie radius the round concedes within; 0 while it is off. A new round starts on at 3 ft through the Game
-         * settings' default (GolfSettings::FPreferences::GimmieFeet), not here.
-         */
+        /** The Gimmie radius in feet, or zero when the player turns it off. */
         int32 AppliedGimmieFeet() const { return bGimmie ? GimmieFeet : 0; }
 
         /**
