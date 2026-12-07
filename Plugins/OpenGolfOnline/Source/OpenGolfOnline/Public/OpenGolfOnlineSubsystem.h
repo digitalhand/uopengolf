@@ -37,7 +37,7 @@ struct FOpenGolfSeatPlayer
 {
     /** Their profile id, so the same account cannot take two seats. */
     FString Id;
-    /** The name their sign-in gives, as the host's is read; else their profile's display name; else "Guest". */
+    /** The display name saved on their player profile. */
     FString Name;
     /** Their sign-in's https picture; empty when it has none or names another kind of address. */
     FString PictureUrl;
@@ -69,12 +69,14 @@ public:
      * calls stop, so does the polling; a code that is still valid is reused when they resume.
      */
     void KeepQrSignInReady();
-    /**
-     * Turns the QR code into a seat join: another golfer scans it and approves with their own account. Joined then
-     * receives them and the code stops. This session keeps its own account; the golfer's token is used to read their
-     * sign-in and profile, then dropped.
-     */
-    void BeginSeatJoin(TFunction<void(const FOpenGolfSeatPlayer&)> Joined);
+    /** A guest joins for this game session. ExpectedId lets an existing guest sign in again on the same seat. */
+    void BeginSeatJoin(TFunction<void(const FOpenGolfSeatPlayer&)> Joined, const FString& ExpectedId = {});
+    const FString& GetSeatJoinError() const { return SeatJoinError; }
+    TArray<FOpenGolfSeatPlayer> GetSeatPlayers() const;
+    void RemoveSeatPlayer(const FString& Id);
+    bool SeatNeedsSignIn(const FString& Id) const;
+    void UpdateSeatDisplayName(const FString& Id, const FString& Name, TFunction<void(bool)> Completion);
+    FSimpleMulticastDelegate OnSeatPlayersChanged;
     /** Stops a seat join; an approval that arrives later is ignored. */
     void EndSeatJoin();
     bool IsJoiningSeat() const { return bool(SeatJoined); }
@@ -147,6 +149,7 @@ public:
 
 private:
     friend class FOpenGolfOnlineSessionTest;
+    friend class FOpenGolfHostRestoreTest;
     friend class FOpenGolfOnlinePictureTest;
 #if WITH_DEV_AUTOMATION_TESTS
     friend struct FOpenGolfPermissionTestAccess;
@@ -158,6 +161,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     FTestSender TestSender;
     TFunction<void(TFunction<void()>)> TestCredentialDispatch;
+    TFunction<OpenGolfOnline::EStoreResult(const FString&, FString&)> TestCredentialReader;
     TFunction<OpenGolfOnline::EStoreResult(const FString&,const FString&)> TestCredentialWriter;
     FString TestLocalRoot;
     FTestPictureFetcher TestPictureFetcher;
@@ -170,10 +174,22 @@ private:
         FCompletion Completion, bool bForm = false, bool bAuth = false);
     /** Receives the golfer while a seat join is open; see BeginSeatJoin. */
     TFunction<void(const FOpenGolfSeatPlayer&)> SeatJoined;
-    /** A seat join's approved code: reads the golfer's sign-in (name and picture) with their own token, then SyncSeat. */
-    void CompleteSeatJoin(const FString& Token, uint64 Attempt);
-    /** Gets or creates the golfer's profile, seeding its name from their sign-in, then hands them to SeatJoined. */
-    void SyncSeat(const FString& Token, uint64 Attempt, const FString& SignInName, const FString& SeatPictureUrl);
+    struct FSeatSession
+    {
+        FOpenGolfSeatPlayer Player;
+        FString Access, Refresh;
+        double ExpiresAt = 0;
+        bool bSavingName = false;
+    };
+    TArray<TSharedPtr<FSeatSession>> SeatSessions;
+    FString ExpectedSeatId, SeatJoinError;
+    int32 SeatIndex(const FString& Id) const;
+    void CompleteSeatJoin(const TSharedPtr<FJsonObject>& Tokens, uint64 Attempt);
+    void SyncSeat(const TSharedRef<FSeatSession>& Session, uint64 Attempt);
+    void RetrySeatJoin(const FString& Message);
+    bool ReadSeatTokens(FSeatSession& Session, const TSharedPtr<FJsonObject>& Tokens) const;
+    void SaveSeatName(const TWeakPtr<FSeatSession>& Seat, const FString& Name, TFunction<void(bool)> Done, bool bMayRefresh);
+    void RefreshSeatForName(const TWeakPtr<FSeatSession>& Seat, const FString& Name, TFunction<void(bool)> Done);
     /** Requests, polls or renews the QR code while KeepQrSignInReady's lease lasts. */
     void MaintainQr();
     void RequestQr();
@@ -181,6 +197,8 @@ private:
     /** Forgets the QR code; replies to its requests are then ignored. */
     void DropQr();
     void AcceptTokens(const FReply& Reply, uint64 Attempt, bool bRefresh);
+    void RestoreCredentials();
+    void OnCredentialWrite(bool bSaved, bool bHasToken);
     void SaveCredentials(const FString& Token, TFunction<void(bool)> Done);
     void Refresh(TFunction<void(bool)> Done);
     void Api(const FString& Relative, const FString& Verb, const FString& Body, FCompletion Done, bool bRetried = false);
@@ -216,6 +234,9 @@ private:
     FTSTicker::FDelegateHandle TickHandle;
     TArray<TSharedPtr<OpenGolfOnline::FRequestCancellation, ESPMode::ThreadSafe>> Requests, AuthRequests;
     TSharedPtr<FOpenGolfCredentialWork, ESPMode::ThreadSafe> CredentialWork;
+    TFunction<OpenGolfOnline::EStoreResult()> FinishCredentialWrite;
+    double CredentialReadRetryAt = 0, CredentialWriteRetryAt = 0;
+    bool bWritingToken = false;
     TSharedPtr<FOpenGolfBrowserLogin> Browser;
     TArray<FString> Permissions;
     bool bLastAdminPermission = false;

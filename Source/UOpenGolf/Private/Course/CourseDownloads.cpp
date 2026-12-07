@@ -5,6 +5,7 @@
 #include "GolfCourseDefinition.h"
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
+#include "Engine/AssetManager.h"
 #include "GameUpdateHash.h"
 #include "HAL/FileManager.h"
 #include "HttpModule.h"
@@ -113,6 +114,15 @@ void UCourseDownloads::RemoveOtherVersions(const FString& Id, const FString& Kee
         if (Folder != Keep)
             IFileManager::Get().DeleteDirectory(*(Root / Id / Folder), false, true);
 }
+bool UCourseDownloads::IsBuiltIn(const FCoursePack& Pack) const
+{
+    // A downloaded course is registered with the Asset Manager too; only one that came with the build counts.
+    if (Installed.Contains(Pack.Id) || Incompatible.Contains(Pack.Id) || Mounted.Contains(Pack.Id) || Removed.Contains(Pack.Id))
+        return false;
+    const UAssetManager* Manager = UAssetManager::GetIfInitialized();
+    return Manager && Manager->GetPrimaryAssetIdForPath(FSoftObjectPath(Pack.Definition)).IsValid();
+}
+
 bool UCourseDownloads::IsCurrent(const FCoursePack& Pack) const
 {
     const auto* Current = Installed.Find(Pack.Id);
@@ -143,7 +153,8 @@ bool UCourseDownloads::WasRejected(const FCoursePack& Pack) const
 void UCourseDownloads::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
-    Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("InstalledCourses"));
+    Storage.Start(FPaths::ProjectSavedDir());
+    Root = Storage.Active;
     GConfig->GetString(TEXT("CourseDownloads"), TEXT("BaseUrl"), BaseUrl, GGameIni);
     BaseUrl.RemoveFromEnd(TEXT("/"));
     GConfig->GetString(TEXT("CourseDownloads"), TEXT("CompatibilityVersion"), Compatibility, GGameIni);
@@ -152,6 +163,17 @@ void UCourseDownloads::Initialize(FSubsystemCollectionBase& Collection)
     LegacyVersions.ParseIntoArray(LegacyGameVersions, TEXT(","));
     for (FString& Version : LegacyGameVersions) Version.TrimStartAndEndInline();
     GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), GameVersion, GGameIni);
+    if (Storage.NeedsWork())
+    {
+        BeginLibraryWork();
+        return;
+    }
+    if (!Storage.Available()) { Status = Storage.Message; return; }
+    StartLibrary();
+}
+
+void UCourseDownloads::StartLibrary()
+{
     TArray<FString> Ids;
     auto& Files = IFileManager::Get();
     Files.FindFiles(Ids, *(Root / TEXT("*")), false, true);
@@ -167,6 +189,82 @@ void UCourseDownloads::Initialize(FSubsystemCollectionBase& Collection)
         StartInstalled(Id);
     }
 }
+
+void UCourseDownloads::BeginLibraryWork()
+{
+    const bool bMove = !Storage.Pending.IsEmpty();
+    LibraryProgress = MakeShared<FCourseLibraryProgress, ESPMode::ThreadSafe>();
+    TFunction<void(const FString&)> BeforeCommit;
+#if WITH_DEV_AUTOMATION_TESTS
+    BeforeCommit = Storage.BeforeFileCommit;
+#endif
+    // The worker gets copies and the shared progress only; the result comes back to the game thread.
+    LibraryTask = Async(EAsyncExecution::Thread,
+        [Places = Storage.Places(), State = Storage.Snapshot(), Progress = LibraryProgress.ToSharedRef(), BeforeCommit,
+            Weak = TWeakObjectPtr<UCourseDownloads>(this), bMove]
+        {
+            FCourseLibraryResult Result = CourseLibrary::RunStartupWork(Places, State, *Progress, BeforeCommit);
+            AsyncTask(ENamedThreads::GameThread, [Weak, Result = MoveTemp(Result), bMove]
+            {
+                if (UCourseDownloads* Self = Weak.Get()) Self->FinishLibraryWork(Result, bMove);
+            });
+        });
+    // Clearing the previous folder leaves the active library alone, so its courses open now. A move opens them later.
+    if (!bMove) StartLibrary();
+}
+
+void UCourseDownloads::FinishLibraryWork(const FCourseLibraryResult& Result, bool bMoved)
+{
+    // Deinitialize already waited for the worker and dropped its result.
+    if (!LibraryProgress.IsValid()) return;
+    LibraryProgress.Reset();
+    LibraryTask = TFuture<void>();
+    Storage.Apply(Result);
+    Status = Result.Message;
+    if (bMoved)
+    {
+        Root = Storage.Active;
+        if (!Storage.Available())
+        {
+            if (Status.IsEmpty()) Status = Storage.Message;
+        }
+        else
+        {
+            StartLibrary();
+            // The course list was built before the library opened, so its courses join it now.
+            if (UGolfCourseSubsystem* Courses = GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>())
+                for (const auto& Pair : Installed)
+                    if (auto* Course = Cast<UGolfCourseDefinition>(FSoftObjectPath(Pair.Value.Definition).TryLoad()))
+                        Courses->AddCourse(*Course);
+        }
+    }
+    const bool bRefresh = bRefreshAfterLibraryWork;
+    bRefreshAfterLibraryWork = false;
+    Changed.Broadcast();
+    if (bRefresh) Refresh();
+}
+
+FString UCourseDownloads::Message() const
+{
+    if (!LibraryProgress.IsValid()) return Status;
+    if (Storage.Pending.IsEmpty()) return TEXT("Clearing the previous course library…");
+    const int32 Total = LibraryProgress->Total.Load(), Done = LibraryProgress->Done.Load();
+    if (Total <= 0) return TEXT("Moving the course library…");
+    return FString::Printf(TEXT("Moving the course library: file %d of %d"), FMath::Min(Done + 1, Total), Total);
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void UCourseDownloads::StartLibraryForTests(const FString& SavedDirectory)
+{
+    Storage.Start(SavedDirectory);
+    Root = Storage.Active;
+}
+
+void UCourseDownloads::StopLibraryForTests()
+{
+    Storage.Close();
+}
+#endif
 
 void UCourseDownloads::StartInstalled(const FString& Id)
 {
@@ -310,9 +408,18 @@ void UCourseDownloads::Unmount(const FCoursePack& Pack)
 
 void UCourseDownloads::Deinitialize()
 {
+    if (LibraryProgress.IsValid())
+    {
+        // The worker stops between files; the record on disk says how far it got, and the next start resumes.
+        LibraryProgress->bStop = true;
+        if (LibraryTask.IsValid()) LibraryTask.Wait();
+        LibraryProgress.Reset();
+        LibraryTask = TFuture<void>();
+    }
     if (Request) { Request->OnProcessRequestComplete().Unbind(); Request->CancelRequest(); }
     Pending = {};
     Request.Reset();
+    Storage.Close();
     Super::Deinitialize();
 }
 
@@ -326,6 +433,11 @@ void UCourseDownloads::Finish(const FString& Message)
 
 void UCourseDownloads::Refresh()
 {
+    if (IsMovingLibrary())
+    {
+        bRefreshAfterLibraryWork = true;
+        return;
+    }
     if (Busy() || BaseUrl.IsEmpty()) return;
     if (!BaseUrl.StartsWith(TEXT("https://")) && !BaseUrl.StartsWith(TEXT("http://127.0.0.1:")))
     {
@@ -369,9 +481,26 @@ void UCourseDownloads::Refresh()
     if (!Request->ProcessRequest()) Finish(TEXT("Could not start the catalog request."));
 }
 
+FString UCourseDownloads::QueueDirectory(const FString& Parent)
+{
+    if (IsMovingLibrary()) return TEXT("Wait for the course library to finish moving.");
+    return Pending.Id.IsEmpty() ? Storage.Queue(Parent) : TEXT("Wait for the course download to finish.");
+}
+
+FString UCourseDownloads::CancelDirectoryMove()
+{
+    if (IsMovingLibrary()) return TEXT("Wait for the course library to finish moving.");
+    return Pending.Id.IsEmpty() ? Storage.Cancel() : TEXT("Wait for the course download to finish.");
+}
+
 void UCourseDownloads::Install(const FString& Id)
 {
     if (Busy()) return;
+    if (!Storage.Available())
+    {
+        Finish(Storage.Message.IsEmpty() ? FString(TEXT("Reconnect the course drive and restart the game.")) : Storage.Message);
+        return;
+    }
     if (Removed.Contains(Id))
     {
         UGolfCourseSubsystem* Courses = GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>();
@@ -390,6 +519,11 @@ void UCourseDownloads::Install(const FString& Id)
     }
     const auto* Pack = Catalog.FindByPredicate([&](const auto& Item){ return Item.Id == Id; });
     if (!Pack || IsCurrent(*Pack) || WasRejected(*Pack)) return;
+    if (IsBuiltIn(*Pack))
+    {
+        Finish(FString::Printf(TEXT("%s is already part of this build."), *Pack->Name));
+        return;
+    }
     Pending = *Pack;
     Staging = Root / Pending.Id / TEXT(".staging");
     IFileManager::Get().MakeDirectory(*Staging, true);
@@ -491,6 +625,11 @@ void UCourseDownloads::Commit()
 void UCourseDownloads::Uninstall(const FString& Id)
 {
     if (Busy()) return;
+    if (!Storage.Available())
+    {
+        Finish(Storage.Message.IsEmpty() ? FString(TEXT("Reconnect the course drive and restart the game.")) : Storage.Message);
+        return;
+    }
     if (const FCoursePack* Pack = Incompatible.Find(Id))
     {
         const FString Name = Pack->Name;

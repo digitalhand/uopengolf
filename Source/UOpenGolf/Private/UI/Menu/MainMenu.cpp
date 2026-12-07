@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "UI/Menu/MainMenu.h"
+#include "Course/CourseDownloads.h"
 #include "UOpenGolfGameMode.h"
 #include "OpenGolfOnlineSubsystem.h"
 #include "SOpenGolfAccountPanel.h"
@@ -7,6 +8,7 @@
 #include "SOpenGolfQrSignIn.h"
 #include "UI/Common/HudStyle.h"
 #include "UI/Menu/MainMenuInternal.h"
+#include "UI/Menu/RoundSetup.h"
 #include "UI/Menu/SUpdatePanel.h"
 #include "GameUpdateSubsystem.h"
 #include "UI/Common/MenuStyle.h"
@@ -103,6 +105,7 @@ void SMainMenu::Construct(const FArguments& Args)
 {
     Controller=Args._Controller;
     OnlineOverride=Args._Online;
+    CourseLibraryOverride=Args._CourseLibrary;
     DisplayNameEdit=MakeShared<FOpenGolfDisplayNameEdit>();
     DisplayNameEdit->Synchronize(OnlineService());
     Style=MenuStyle::Make();
@@ -283,15 +286,27 @@ FReply SMainMenu::OnPreviewKeyDown(const FGeometry&,const FKeyEvent& Event)
 {
     if(Event.GetKey()==EKeys::Escape || Event.GetKey()==EKeys::Gamepad_FaceButton_Right)
     {
-        // Escape first cancels a display name being typed; leaving would otherwise save it as the field loses focus.
         if(FSlateApplication::Get().AnyMenusVisible()) FSlateApplication::Get().DismissAllMenus();
-        else if(DisplayNameEdit->bEditing && !DisplayNameEdit->bSaving) DisplayNameEdit->Cancel(OnlineService());
-        else Back();
+        else if(!CancelNameEdit()) Back();
         return FReply::Handled();
     }
     if(InSettings() && !InShots() && Dialog.IsEmpty() && !bConfirmDisplay && (Event.GetKey()==EKeys::Gamepad_LeftShoulder || Event.GetKey()==EKeys::Gamepad_RightShoulder))
     {Category=(Category+(Event.GetKey()==EKeys::Gamepad_LeftShoulder?CategoryCount-1:1))%CategoryCount;Search.Empty();Rebuild();return FReply::Handled();}
     return FReply::Unhandled();
+}
+bool SMainMenu::CancelNameEdit()
+{
+    TSharedPtr<SWidget> Focus=SharedThis(this);
+    if(DisplayNameEdit->bEditing && !DisplayNameEdit->bSaving) DisplayNameEdit->Cancel(OnlineService());
+    else if(const TSharedPtr<SRoundSetup> Page=RoundSetupPage.Pin(); Page && Route==ERoute::Home && IsRoundSetupOpen() && Page->CancelNameEdit())
+    {
+        // Start round, where the Club House opens; the name no longer holds it.
+        if(Page->GetPreferredFocus().IsValid()) Focus=Page->GetPreferredFocus();
+    }
+    else return false;
+    // A focused field keeps showing what was typed; moving focus off it shows the saved name again.
+    if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetKeyboardFocus(Focus,EFocusCause::Cleared);
+    return true;
 }
 void SMainMenu::Tick(const FGeometry& G,double T,float D)
 {
@@ -427,7 +442,7 @@ void SMainMenu::BuildDialog(TSharedRef<SVerticalBox> Body)
     }
     else if(Dialog==ResetDialog)
     {
-        Body->AddSlot().AutoHeight().Padding(0,0,0,16)[Text(TEXT("Everything returns to its default except the launch monitor connection."),MenuStyle::BodySize,true)];
+        Body->AddSlot().AutoHeight().Padding(0,0,0,16)[Text(TEXT("Everything returns to its default except the launch monitor connection. Downloaded courses return to the standard folder on restart."),MenuStyle::BodySize,true)];
         AddMenuButton(Body,TEXT("Reset"),[this]{Dialog.Empty();ResetAll();},true);
         AddMenuButton(Body,TEXT("Cancel"),[this]{Dialog.Empty();Rebuild();});
     }
@@ -530,6 +545,12 @@ void SMainMenu::SaveNow()
 }
 void SMainMenu::ResetAll()
 {
+    // The course library returns to the standard folder at the next start. If that cannot be queued, the other
+    // settings still reset and the footer says why the library stayed.
+    FString CourseError;
+    if (UCourseDownloads* Library = CourseDownloads(); Library &&
+        (!Library->IsDefaultDirectory() || !Library->PendingDirectory().IsEmpty() || !Library->IsLibraryAvailable()))
+        CourseError = Library->QueueDirectory(FString());
     // The launch-monitor connection is changed live, never by Reset All.
     GolfSettings::FPreferences Defaults;
     Defaults.Provider=Prefs.Provider;Defaults.OpenConnectPort=Prefs.OpenConnectPort;Defaults.OpenConnectLan=Prefs.OpenConnectLan;
@@ -544,6 +565,7 @@ void SMainMenu::ResetAll()
     if(auto* S=EngineSettings())
     {Video.Mode=DisplayOptions::ShownMode(DisplayOptions::Borderless,BorderlessIsFullscreen);Video.Resolution=S->GetDesktopResolution();}
     SaveNow();
+    if (SaveError.IsEmpty() && !CourseError.IsEmpty()) SaveError = TEXT("Settings reset. ") + CourseError;
 }
 void SMainMenu::RevertDisplay()
 {

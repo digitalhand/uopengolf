@@ -52,6 +52,11 @@ public:
     ETab GetTab() const { return Tab; }
     /** Where keyboard and gamepad focus goes when the page opens: Start round, so the defaults are one press away. */
     TSharedPtr<SWidget> GetPreferredFocus() const { return StartButton; }
+    /**
+     * Puts back the saved name of a golfer whose name is being typed (the menu's Escape). False when no name is being
+     * typed or it is saving.
+     */
+    bool CancelNameEdit();
 
     // Tags for tests and tools: chips are SChoiceChips::ChipName(<tag>, index).
     /** The tab chips, in ETab order. */
@@ -70,8 +75,12 @@ public:
     static const FName ResetTag;
     /** The checkbox of hole Number. */
     static FName HoleTag(int32 Number);
+    /** The name field on the card of seat Seat (from 0) for a signed-in or QR golfer. */
+    static FName ProfileNameTag(int32 Seat);
 
 private:
+    static constexpr int32 MaxPlayers = 4;
+    static constexpr int32 MaxNameLength = 40;
     TSharedRef<SWidget> MakeHeader(const UGolfCourseDefinition& Picked);
     TSharedRef<SWidget> MakeFooter();
     void AddRow(const TSharedRef<SVerticalBox>& Rows, const FString& Label, const FString& Help, const TSharedRef<SWidget>& Control);
@@ -84,7 +93,13 @@ private:
     TSharedRef<SWidget> MakeOpenSeat();
     void AddLocalPlayer();
     void RemovePlayer(int32 Seat);
-    void JoinByQr();
+    void JoinByQr(const FString& ExpectedId = {});
+    TSharedRef<SWidget> MakeJoinControls();
+    /** A signed-in or QR golfer's name: typing into it edits their profile name, and Enter or clicking away saves it. */
+    TSharedRef<SWidget> MakeProfileName(int32 Seat);
+    void SyncGuestPlayers();
+    void SyncHostProfile();
+    void SaveProfileName();
     TSharedRef<SWidget> MakeMatch();
     TSharedRef<SWidget> MakeCourse();
     TSharedRef<SWidget> MakeTees();
@@ -116,6 +131,11 @@ private:
     TSharedPtr<SWidget> StartButton;
     TSharedPtr<SUniformWrapPanel> Roster;
     bool bJoiningSeat = false;
+    FString RejoiningId;
+    FString EditingProfileId;
+    FString ProfileNameInput;
+    FString ProfileNameError;
+    bool bSavingProfileName = false;
     ETab Tab = ETab::Players;
     int32 HoleCount = 0;
     int32 TeeCount = 0;

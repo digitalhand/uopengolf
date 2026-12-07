@@ -200,9 +200,9 @@ round choices until you close it.
 
 | Tab | Row | Choices | Starts at |
 | --- | --- | --- | --- |
-| Players | Player | One to four golfers, each on a card. Select a name to edit it. The open seat adds a local player or scans **Join by QR** with another account, whose card takes the name and picture that account's sign-in gives; **×** removes a golfer. | |
+| Players | Player | Add a local player or use **Join by QR** for another account. QR guests stay in the group across courses until removed with **×** or the game closes. Click a signed-in golfer’s name and type to change it on their profile: **Enter**, or clicking away, saves it, and **Escape** puts the saved name back. Select a local golfer’s name to edit it for this round. | |
 | Players | Tees | Each tee set and its full-course distance | The first set |
-| Match | Gimmie | On or off | **Settings › Game › Gimmie radius**. A change there also starts the next round's setup, and in a round it applies from the next putt |
+| Match | Gimmie | On or off | On at 3 ft by default, configurable in **Settings › Game › Gimmie radius**. A change there also starts the next round's setup, and in a round it applies from the next putt |
 | Match | Gimmie radius | 3 ft or 6 ft | **Settings › Game › Gimmie radius** |
 | Course | Green speed | Move the slider in whole feet from 8 to 15. 8–9 Slow, 10–11 Medium, 12–13 Fast, 14–15 Tour | **Settings › Game › Stimp** |
 | Course | Holes to play | **All**, **Front 9** or **Back 9** (on courses with more than nine holes), or tick the holes to play; **Custom** shows a hand-picked set. A line under the boxes adds up the holes, par and length | All |
@@ -240,6 +240,35 @@ configured. A downloaded course plays straight away and keeps playing offline. I
 version is published and **Uninstall**; an update and an uninstall finish the next time the game starts. If an update
 cannot be opened at that start, the version you had keeps playing, and the Courses page says so until a fixed version
 is published.
+
+The default library is `InstalledCourses` inside the game's `Saved` folder. The Linux `.deb` and `.rpm` launchers use
+`~/.config/Epic/UOpenGolf/Saved/InstalledCourses`. Files land in `InstalledCourses/<course ID>/.staging` during a
+download. After verification, the game moves them into `InstalledCourses/<course ID>/<revision>`.
+
+To free space on a drive, open **Settings → Data & system → Course data directory → Browse** and select a folder on
+the new drive. The game shows the full destination under `InstalledCourses` and checks that the drive has room for the
+library. **Cancel move** cancels a pending change. **Default** moves the library back to the game's standard
+saved-data folder.
+
+Restart with both drives connected. The library moves at that start, including downloaded updates, while the menus
+stay usable: **Courses** and the setting show the file being copied, and the downloaded courses appear when the move
+finishes. Each file is checked after it is copied, and the old folder is cleared only after the whole library has
+moved. If you quit during a move, the next start picks up where it stopped.
+
+If the move cannot finish, the library you had keeps playing, and the message beside the setting says why. Reconnect
+the drive or free space, then restart to try again. The game never overwrites or deletes a file it did not copy: if a
+file of yours is in the destination, the message names it. Move it out, or choose **Cancel move**. Your file stays
+where it is.
+
+If the library's drive is missing at start, for example unplugged or given a new drive letter, downloaded courses are
+not listed and the setting says so:
+- Reconnect the drive and restart.
+- If the drive came back under another letter or path, **Browse** to the folder that holds `InstalledCourses` and
+  restart. The game uses the library where it is, without copying it.
+- To start again without the drive, choose **Default** and restart. Courses then download into the standard folder;
+  the files on the missing drive are left alone.
+
+**Reset All** in Settings also returns the library to the standard folder.
 
 Hunter Ranch (Paso Robles, California) is the first downloadable course: 18 holes, par 72, from the club's published
 scorecard. Its tees and cups are placed from map data (see [Course Designer](CourseDesign/course_designer.md#limits)).
@@ -421,7 +450,7 @@ in with a phone without opening Settings (see below). It disappears once you are
   captioned **Sign-In**. Scan it with a phone, check that the phone shows the same code as the
   screen, and approve. It signs in the account your phone's browser is logged in to. The QR
   code disappears once you are signed in.
-- Signed in: the member-since date, the **Display name** (the pencil unlocks it; **Enter**, or leaving the field,
+- Signed in: the member-since date, the **Display name** (click it and type; **Enter**, or leaving the field,
   saves it and **Escape** puts the saved name back; after a failed save, **Enter** tries again) and **Shot history**. Its **View** shows club averages for the last 90 days:
   ball speed (mph), carry and total (carry plus roll, in yards) and the shot count, with the
   longest average carry at the top. Carry averages every shot from the server; ball speed and
@@ -462,7 +491,7 @@ The footer says **All changes saved**, or why the last change could not be saved
 | Editor flag preview | On | **Preview Wind in Editor**; viewport Realtime must be enabled |
 | Green speed | Stimp 10 ft | **Settings › Game › Stimp** (Training, and the starting choice for a round); a round's own on its [Club House](#club-house). Console: `uopengolf.GreenStimp 8` to `15`; applies from the next shot |
 | Fairway speed | 4.0 ft | Training and new rounds use the Game setting. Course setup offers a round-specific slider from 2.5 to 6.0 ft in half-foot steps. Rough plays at a fixed 1.0 ft equivalent. |
-| Gimmie radius | 3 ft | **Settings › Game › Gimmie radius**: Off, 3 ft or 6 ft (earlier 5, 8 and 10 ft choices became 6 ft); the starting choice for a round, whose own is on its [Club House](#club-house). Changed during a round, it applies to that round from the next putt |
+| Gimmie radius | 3 ft | **Settings › Game › Gimmie radius**: Off, 3 ft or 6 ft (earlier 5, 8 and 10 ft choices became 6 ft). Settings saved with Off by versions before the 3 ft default start at 3 ft once; Off chosen again is kept. It is the starting choice for a round, whose own is on its [Club House](#club-house). Changed during a round, it applies to that round from the next putt |
 | Auto club | On | **Settings › Game › Auto club**: course rounds pick the club from the lie and the distance to the pin (see [Auto club](#auto-club)) |
 | Auto tee delay | 3 seconds | **Settings › Game › Auto tee delay**: 3, 5 or 8 seconds after a shot stops, or **Manual** (**R** resets the ball) |
 | Auto fast-forward | 4.5 seconds | **Settings › Game › Auto fast-forward**: Off, or 3.5 to 6.5 seconds in half seconds. A ball still rolling that long after it lands skips to where it stops, as a tap of **Space** does, in course rounds, training games and free Training alike. It never skips on the green: putts, and balls that roll onto the green, play at normal speed. It stops in the same place as an unskipped roll |

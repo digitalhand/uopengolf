@@ -57,16 +57,18 @@ bool FOpenGolfOnlineSessionTest::RunTest(const FString&)
     TestFalse(TEXT("Sign-in finished"),Session->IsSigningIn());
     TestTrue(TEXT("Private device code removed after success"),Session->DeviceCode.IsEmpty()&&Session->GetQrUrl().IsEmpty());
     const FString FirstOwner=Session->GetAccountKey();
-    // Another golfer joins a seat with their own account: their sign-in names the seat, as the host's names the host.
+    // Each guest keeps their own profile and credentials while the game is open.
     TArray<FOpenGolfSeatPlayer> Seats;
-    auto JoinSeat=[&](const FString& UserInfo,const FString& ProfileReply)
+    auto JoinSeat=[&](const FString& UserInfo,const FString& ProfileReply,const FString& ExpectedId = FString())
     {
         Pending.Empty();
-        Session->BeginSeatJoin([&Seats](const FOpenGolfSeatPlayer& Joined){ Seats.Add(Joined); });
+        Session->BeginSeatJoin([&Seats](const FOpenGolfSeatPlayer& Joined){ Seats.Add(Joined); }, ExpectedId);
+        if (TestTrue(TEXT("A device code is requested"), !Pending.IsEmpty()))
+            TestTrue(TEXT("A guest can renew their sign-in"), Pending[0].Body.Contains(TEXT("offline_access")));
         Respond(200,DeviceReply);
         Session->PollAt = 0;
         Session->AdvanceForTests();
-        Respond(200,TEXT(R"({"access_token":"visiting-player"})"));
+        Respond(200,TEXT(R"({"access_token":"visiting-player","refresh_token":"guest-refresh","token_type":"Bearer","expires_in":3600})"));
         if(TestTrue(TEXT("The golfer's sign-in is read"),!Pending.IsEmpty()))
         {
             TestTrue(TEXT("The sign-in comes from the login service"),Pending[0].Url.EndsWith(TEXT("/userinfo")));
@@ -89,7 +91,7 @@ bool FOpenGolfOnlineSessionTest::RunTest(const FString&)
     if(TestEqual(TEXT("The golfer joins one seat"),Seats.Num(),1))
     {
         TestEqual(TEXT("Visitor has a distinct identity"),Seats[0].Id,FString(TEXT("visitor")));
-        TestEqual(TEXT("The seat takes the sign-in's name over the profile's"),Seats[0].Name,FString(TEXT("Visitor Name")));
+        TestEqual(TEXT("The seat uses its saved profile name"),Seats[0].Name,FString(TEXT("Golfer")));
         TestEqual(TEXT("The seat takes the sign-in's picture"),Seats[0].PictureUrl,FString(TEXT("https://cdn.example.test/visitor.png")));
     }
     TestFalse(TEXT("The join ends once the golfer is seated"),Session->IsJoiningSeat());
@@ -103,6 +105,64 @@ bool FOpenGolfOnlineSessionTest::RunTest(const FString&)
     JoinSeat(FString(),TEXT(R"({"id":"offline","display_name":"Profile Name"})"));
     if(TestEqual(TEXT("A golfer joins without their sign-in"),Seats.Num(),3))
         TestEqual(TEXT("Without the sign-in the profile names the seat"),Seats[2].Name,FString(TEXT("Profile Name")));
+    if (!TestEqual(TEXT("All joined guests are available to later rounds"), Session->GetSeatPlayers().Num(), 3))
+        return false;
+    int32 NameChanges = 0;
+    const FDelegateHandle Changed = Session->OnSeatPlayersChanged.AddLambda([&NameChanges] { ++NameChanges; });
+    bool bSaved = false;
+    auto Rename = [&](const FString& Name)
+    {
+        bSaved = false;
+        Session->UpdateSeatDisplayName(TEXT("visitor"), Name, [&](bool Ok) { bSaved = Ok; });
+    };
+    Rename(TEXT("  Visitor  "));
+    if (TestTrue(TEXT("Changing a guest name sends a request"), Pending.Num() == 1))
+    {
+        TestEqual(TEXT("Only the guest can update their profile"), Pending[0].Token, FString(TEXT("visiting-player")));
+        TestEqual(TEXT("The name is trimmed"), Text(Object(Pending[0].Body), TEXT("display_name")), FString(TEXT("Visitor")));
+    }
+    Respond(503, {});
+    TestFalse(TEXT("A failed name change can be retried"), bSaved);
+    TestEqual(TEXT("A failed save keeps the confirmed name"), Session->GetSeatPlayers()[0].Name, FString(TEXT("Golfer")));
+    Rename(TEXT("Visitor"));
+    Respond(401, {});
+    if (TestTrue(TEXT("Expired access renews the guest sign-in"), Pending.Num() == 1))
+        TestTrue(TEXT("Renewal uses the guest refresh token"), Pending[0].Body.Contains(TEXT("guest-refresh")));
+    Respond(200,TEXT(R"({"access_token":"guest-renewed","refresh_token":"guest-rotated","token_type":"Bearer","expires_in":3600})"));
+    if (TestTrue(TEXT("The name change retries after renewal"), Pending.Num() == 1))
+        TestEqual(TEXT("Retry uses the renewed guest token"), Pending[0].Token, FString(TEXT("guest-renewed")));
+    Respond(200,TEXT(R"({"id":"visitor","display_name":"Visitor"})"));
+    TestTrue(TEXT("The guest name was saved"), bSaved);
+    TestEqual(TEXT("The next setup gets the saved name"), Session->GetSeatPlayers()[0].Name, FString(TEXT("Visitor")));
+    TestEqual(TEXT("Settings still shows the host"), Session->GetDisplayName(), FString(TEXT("Golfer")));
+    TestEqual(TEXT("The roster announced the successful save once"), NameChanges, 1);
+
+    Rename(TEXT("Visitor Two"));
+    Respond(401, {});
+    if (TestTrue(TEXT("Another renewal was requested"), Pending.Num() == 1))
+        TestTrue(TEXT("Renewal uses the rotated token"), Pending[0].Body.Contains(TEXT("guest-rotated")));
+    Respond(400,TEXT(R"({"error":"invalid_grant"})"));
+    TestTrue(TEXT("An expired guest can scan again"), Session->SeatNeedsSignIn(TEXT("visitor")));
+    JoinSeat({},TEXT(R"({"id":"other","display_name":"Other"})"), TEXT("visitor"));
+    TestTrue(TEXT("A different player cannot reauthorize the seat"), Session->SeatNeedsSignIn(TEXT("visitor")) && Session->IsJoiningSeat());
+    JoinSeat({},TEXT(R"({"id":"visitor","display_name":"Visitor"})"), TEXT("visitor"));
+    TestFalse(TEXT("The returning guest can save again"), Session->SeatNeedsSignIn(TEXT("visitor")));
+    TestEqual(TEXT("Signing in again keeps one seat per guest"), Session->GetSeatPlayers().Num(), 3);
+    JoinSeat({},TEXT(R"({"id":"player","display_name":"Golfer"})"));
+    TestTrue(TEXT("Scanning the host account keeps the join open for a guest"), Session->IsJoiningSeat());
+    TestEqual(TEXT("The main account gets no guest seat"), Session->GetSeatPlayers().Num(), 3);
+    JoinSeat({},TEXT(R"({"id":"four","display_name":"Fourth guest"})"));
+    JoinSeat({},TEXT(R"({"id":"five","display_name":"Fifth guest"})"));
+    TestEqual(TEXT("A fifth guest cannot take a seat"), Session->GetSeatPlayers().Num(), 4);
+    TestTrue(TEXT("A full roster explains the declined scan"), !Session->GetSeatJoinError().IsEmpty());
+    Session->EndSeatJoin();
+    Session->RemoveSeatPlayer(TEXT("four"));
+    Session->OnSeatPlayersChanged.Remove(Changed);
+    Rename(TEXT("Late name"));
+    Session->RemoveSeatPlayer(TEXT("visitor"));
+    Respond(200,TEXT(R"({"id":"visitor","display_name":"Late name"})"));
+    TestFalse(TEXT("A late name reply cannot restore a removed guest"), bSaved);
+    TestEqual(TEXT("Removing a guest forgets their seat"), Session->GetSeatPlayers().Num(), 2);
     Pending.Empty();
     Session->BeginSeatJoin([this](const FOpenGolfSeatPlayer&){ AddError(TEXT("Canceled seat received a player")); });
     Session->EndSeatJoin();
@@ -117,6 +177,7 @@ bool FOpenGolfOnlineSessionTest::RunTest(const FString&)
     Reload->SetupForTests(Config,[](const FString&,const FString&,const FString&,const FString&,FHttpCallback)
     {return MakeShared<FRequestCancellation,ESPMode::ThreadSafe>();},Root);
     Reload->LoadLocal();
+    TestTrue(TEXT("Restart forgets QR guests"), Reload->GetSeatPlayers().IsEmpty());
     TestEqual(TEXT("Restart restores the pending queue"),Reload->GetPendingCount(),1);
     TestFalse(TEXT("Cached profile cannot grant a session"),Reload->HasSession());
     const FString RestoredJson=Json(Reload->Outbox[0]->AsObject().ToSharedRef());

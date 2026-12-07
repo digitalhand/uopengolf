@@ -9,6 +9,8 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "OpenGolfSettings.h"
+#include "SOpenGolfAccountPanel.h"
+#include "UI/Common/MenuStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SEditableText.h"
@@ -51,6 +53,13 @@ namespace PlayerSettingsTestDetail
         for (int32 I = 0; I < Children->Num(); ++I)
             if (IsTagShown(Children->GetChildAt(I), Tag)) return true;
         return false;
+    }
+    /** Re-reads every bound attribute under Root, as a window tick would. */
+    void UpdateAttributes(const TSharedRef<SWidget>& Root)
+    {
+        Root->UpdateAllAttributes();
+        for (int32 I = 0; I < Root->GetChildren()->Num(); ++I)
+            UpdateAttributes(Root->GetChildren()->GetChildAt(I));
     }
     TSharedPtr<SEditableText> FindEditableText(const TSharedRef<SWidget>& Root)
     {
@@ -98,11 +107,6 @@ bool FOpenGolfPlayerSettingsTest::RunTest(const FString&)
         Button->SimulateClick(); Refresh(); return true;
     };
     auto ClickText = [&](const FString& Text){return Click(FindButton(Menu, Text));};
-    auto Edit = [&]
-    {
-        auto Pencil = FindTag(Menu, TEXT("EditDisplayName"));
-        return TestTrue(TEXT("Edit pencil exists"), Pencil.IsValid()) && Click(FindButton(Pencil.ToSharedRef()));
-    };
     auto Field = [&]{ return StaticCastSharedPtr<SEditableTextBox>(FindTag(Menu, TEXT("DisplayNameField"))); };
     auto TypeName = [&](const FString& Name)
     {
@@ -115,7 +119,8 @@ bool FOpenGolfPlayerSettingsTest::RunTest(const FString&)
     Menu->Open(); Refresh();
     auto Settings = FindTag(Menu, TEXT("MenuSettings"));
     if (!Settings || !Click(FindButton(Settings.ToSharedRef())) || !TestTrue(TEXT("Name field exists"), Field().IsValid())) return false;
-    TestTrue(TEXT("Display name starts read-only"), Field()->IsReadOnly());
+    TestFalse(TEXT("Clicking the display name edits it: no pencil"), FindTag(Menu, TEXT("EditDisplayName")).IsValid());
+    TestFalse(TEXT("The display name can be typed into at once"), Field()->IsReadOnly());
     TestFalse(TEXT("Separate save-name button removed"), HasText(Menu, TEXT("Save display name")));
     TestTrue(TEXT("Admin permission shows label"), HasText(Menu, TEXT("admin")));
     Session->Permissions.Reset(); Refresh();
@@ -171,18 +176,15 @@ bool FOpenGolfPlayerSettingsTest::RunTest(const FString&)
         Menu->OnPreviewKeyDown(FGeometry(), FKeyEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0));
         Refresh();
     };
-    if (!Edit()) return false;
-    TestFalse(TEXT("Pencil enables editing"), Field()->IsReadOnly());
     TypeName(TEXT("Typed Golfer")); Refresh();
     TestEqual(TEXT("Typing sends no requests"), Pending.Num(), 0);
     if (!ClickText(TEXT("Launch Monitor")) || !ClickText(TEXT("Player"))) return false;
     TestEqual(TEXT("A page rebuild keeps the name being typed"), Field()->GetText().ToString(), FString(TEXT("Typed Golfer")));
     Escape();
     TestEqual(TEXT("Escape puts the saved name back"), Field()->GetText().ToString(), FString(TEXT("Golfer")));
-    TestTrue(TEXT("Escape locks the field"), Field()->IsReadOnly());
+    TestFalse(TEXT("The field stays ready to type into after Escape"), Field()->IsReadOnly());
     TestTrue(TEXT("Escape on the name stays in Settings"), HasText(Menu, TEXT("All changes saved")));
     TestEqual(TEXT("Escape sends nothing"), Pending.Num(), 0);
-    if (!Edit()) return false;
     TypeName(TEXT("")); Refresh();
     Enter();
     TestEqual(TEXT("Empty name not submitted"), Pending.Num(), 0);
@@ -201,10 +203,22 @@ bool FOpenGolfPlayerSettingsTest::RunTest(const FString&)
     Enter();
     if (!TestEqual(TEXT("Retry sends one request"), Pending.Num(), 1)) return false;
     Reply = MoveTemp(Pending[0].Done); Pending.Empty(); Reply({200, TEXT("{\"display_name\":\"New Golfer\"}"), true}); Refresh();
-    TestTrue(TEXT("Successful save locks field"), Field()->IsReadOnly());
+    TestFalse(TEXT("The field stays ready to type into after a save"), Field()->IsReadOnly());
     TestEqual(TEXT("Successful save shows accepted name"), Field()->GetText().ToString(), FString(TEXT("New Golfer")));
     TestTrue(TEXT("Successful save leaves nothing to save"), HasText(Menu, TEXT("All changes saved")));
-    if (!Edit()) return false;
+    {
+        // Slate reports a bound name that changes on its own as a text change; it must not start an edit.
+        const auto Edit = MakeShared<FOpenGolfDisplayNameEdit>();
+        const auto Panel = SNew(SOpenGolfAccountPanel).Online(Session).Style(MenuStyle::Make()).ShowHeading(false).DisplayNameEdit(Edit);
+        Session->Profile->SetStringField(TEXT("display_name"), TEXT("Renamed Elsewhere"));
+        Edit->Synchronize(Session);
+        UpdateAttributes(Panel);
+        const auto Own = StaticCastSharedPtr<SEditableTextBox>(FindTag(Panel, TEXT("DisplayNameField")));
+        TestTrue(TEXT("The field follows the profile's name"), Own.IsValid() && Own->GetText().ToString() == TEXT("Renamed Elsewhere"));
+        TestFalse(TEXT("A profile name change does not start an edit"), Edit->bEditing);
+        Session->Profile->SetStringField(TEXT("display_name"), TEXT("New Golfer"));
+        Refresh();
+    }
     TypeName(TEXT("Unsaved Name")); Refresh();
     Session->AccountKey = TEXT("player-two"); Session->Profile = MakeShared<FJsonObject>();
     Session->Profile->SetStringField(TEXT("display_name"), TEXT("Other Golfer"));

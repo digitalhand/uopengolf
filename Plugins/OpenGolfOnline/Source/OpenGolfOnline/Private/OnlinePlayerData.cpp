@@ -213,9 +213,8 @@ void UOpenGolfOnlineSubsystem::LoadHistory(const FString& Club)
 }
 void UOpenGolfOnlineSubsystem::UpdateDisplayName(const FString& Name, TFunction<void(bool)> Completion)
 {
-    if (!HasSession() || bLoading || Name.TrimStartAndEnd().IsEmpty() || Name.Len()>40)
+    if (!HasSession() || bLoading || !ValidDisplayName(Name))
     { if (Completion) Completion(false); return; }
-    for (TCHAR C : Name) if (C < 32 || C == 127) { if (Completion) Completion(false); return; }
     auto Body = MakeShared<FJsonObject>(); Body->SetStringField(TEXT("display_name"),Name.TrimStartAndEnd());
     bLoading = true; Touch();
     Api({},TEXT("PATCH"),Json(Body),[this, Completion=MoveTemp(Completion)](FReply Reply)

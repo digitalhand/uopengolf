@@ -313,25 +313,26 @@ void SOpenGolfAccountPanel::BuildProfile(const TSharedRef<SVerticalBox>& Page,UO
         .Font(Style.GetFont(Style.SmallSize)).ColorAndOpacity(Style.AccentColor).Text(FText::FromString(TEXT("admin")))
         .Visibility_Lambda([S]{return S->HasPermission(TEXT("ogolf:admin"))?EVisibility::Visible:EVisibility::Collapsed;})];
     Profile->AddSlot().AutoHeight().Padding(0,12,0,6)[Text(TEXT("Display name"),Style.SmallSize,true)];
-    Profile->AddSlot().AutoHeight().HAlign(HAlign_Left)[SNew(SHorizontalBox)
-        +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(NameFieldWidth)
-            [SAssignNew(NameField,SEditableTextBox).Tag(TEXT("DisplayNameField"))
-                .Style(Style.TextField.IsSet()?&Style.TextField.GetValue():&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
-                .Font(Style.GetFont(Style.BodySize)).Text_Lambda([this]{return FText::FromString(DisplayNameEdit->Name);})
-                .IsReadOnly_Lambda([this]{return !DisplayNameEdit->bEditing || DisplayNameEdit->bSaving;})
-                .OnTextChanged_Lambda([this](const FText& Value){if(DisplayNameEdit->bEditing&&!DisplayNameEdit->bSaving){DisplayNameEdit->Name=Value.ToString();DisplayNameEdit->Error.Empty();}})
-                // Enter or leaving the field saves the name; Escape puts the saved one back.
-                .OnTextCommitted_Lambda([this](const FText&,ETextCommit::Type Type)
-                {
-                    if(!DisplayNameEdit->bEditing||DisplayNameEdit->bSaving)return;
-                    if(Type==ETextCommit::OnCleared)DisplayNameEdit->Cancel(Online.Get());
-                    else if(Type==ETextCommit::OnEnter||Type==ETextCommit::OnUserMovedFocus)DisplayNameEdit->Save(Online.Get());
-                })]]
-        +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(ButtonGap,0,0,0)
-            [SNew(SOpenGolfIconButton).Style(Style).Icon(EOpenGolfAccountIcon::Edit).Tag(TEXT("EditDisplayName"))
-                .Label(FText::FromString(TEXT("Edit display name")))
-                .IsEnabled_Lambda([this,S]{return !DisplayNameEdit->bEditing&&!DisplayNameEdit->bSaving&&!S->IsBusy();})
-                .OnClicked_Lambda([this]{DisplayNameEdit->bEditing=true;DisplayNameEdit->Error.Empty();if(NameField.IsValid())FSlateApplication::Get().SetKeyboardFocus(NameField,EFocusCause::SetDirectly);})]];
+    // Click the name and type: the first keystroke starts the edit. Enter, or leaving the field, saves it; the host's
+    // Escape puts the saved one back. Enter keeps the focus, so a name that cannot be saved can be fixed and sent again.
+    Profile->AddSlot().AutoHeight().HAlign(HAlign_Left)[SNew(SBox).WidthOverride(NameFieldWidth)
+        [SNew(SEditableTextBox).Tag(TEXT("DisplayNameField"))
+            .Style(Style.TextField.IsSet()?&Style.TextField.GetValue():&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
+            .Font(Style.GetFont(Style.BodySize)).ClearKeyboardFocusOnCommit(false)
+            .Text_Lambda([this]{return FText::FromString(DisplayNameEdit->Name);})
+            .IsReadOnly_Lambda([this]{return DisplayNameEdit->bSaving;})
+            // Slate also reports the shown name changing by itself, such as a profile refresh: only typing edits it.
+            .OnTextChanged_Lambda([this](const FText& Value)
+            {
+                if(DisplayNameEdit->bSaving||Value.ToString().Equals(DisplayNameEdit->Name,ESearchCase::CaseSensitive))return;
+                DisplayNameEdit->bEditing=true;DisplayNameEdit->Name=Value.ToString();DisplayNameEdit->Error.Empty();
+            })
+            .OnTextCommitted_Lambda([this](const FText&,ETextCommit::Type Type)
+            {
+                if(!DisplayNameEdit->bEditing||DisplayNameEdit->bSaving)return;
+                if(Type==ETextCommit::OnCleared)DisplayNameEdit->Cancel(Online.Get());
+                else if(Type==ETextCommit::OnEnter||Type==ETextCommit::OnUserMovedFocus)DisplayNameEdit->Save(Online.Get());
+            })]];
     Profile->AddSlot().AutoHeight()[SNew(STextBlock).Font(Style.GetFont(Style.SmallSize)).ColorAndOpacity(Style.LabelColor).AutoWrapText(true)
         .Text_Lambda([this]{return FText::FromString(DisplayNameEdit->Error);})
         .Visibility_Lambda([this]{return DisplayNameEdit->Error.IsEmpty()?EVisibility::Collapsed:EVisibility::Visible;})];

@@ -13,19 +13,23 @@ class SOpenGolfAccountPanel;
 struct FOpenGolfDisplayNameEdit;
 class UOpenGolfOnlineSubsystem;
 class UGameUpdateSubsystem;
+class UCourseDownloads;
 class SVerticalBox;
 class SBox;
 class SButton;
 class SOverlay;
+class SRoundSetup;
 
 class SMainMenu : public SCompoundWidget
 {
 public:
     // Pointer arguments need a default: SLATE_ARGUMENT leaves them uninitialized when a caller omits them.
-    SLATE_BEGIN_ARGS(SMainMenu) : _Controller(nullptr), _Online(nullptr) {}
+    SLATE_BEGIN_ARGS(SMainMenu) : _Controller(nullptr), _Online(nullptr), _CourseLibrary(nullptr) {}
     SLATE_ARGUMENT(AUOpenGolfPlayerController*, Controller)
     /** The online service; by default the game instance's. Tests pass a stubbed one. */
     SLATE_ARGUMENT(UOpenGolfOnlineSubsystem*, Online)
+    /** The downloaded-course library; by default the game instance's. Tests pass one on a sandbox profile. */
+    SLATE_ARGUMENT(UCourseDownloads*, CourseLibrary)
     SLATE_END_ARGS()
     void Construct(const FArguments& Args);
     virtual ~SMainMenu() override;
@@ -89,7 +93,13 @@ private:
     /** Back to the browser from the Round setup page. */
     void CloseRoundSetup();
     bool IsRoundSetupOpen() const { return SetupCourse.IsValid(); }
+    /**
+     * Escape first puts back a golfer name being typed (Settings › Player, or a Club House card), so leaving does not
+     * save it as the field loses focus. False when no name is being typed.
+     */
+    bool CancelNameEdit();
     TSharedPtr<SBox> RoundSetupHost;
+    TWeakPtr<SRoundSetup> RoundSetupPage;
     TWeakPtr<SWidget> BrowserFocus;
     TWeakObjectPtr<const UGolfCourseDefinition> SetupCourse;
     /** After a course round: the course, strokes against par, Play again and Courses. */
@@ -109,6 +119,8 @@ private:
     TSharedRef<SWidget> AddRow(TSharedRef<SVerticalBox> Rows, const FString& Label, const FString& Help, TSharedRef<SWidget> Control, bool Enabled = true,
         float ControlWidth = MenuStyle::ControlWidth);
     /** A folder row: the folder in use, Browse (the system's chooser, where supported) and Default. Never typed. */
+    UCourseDownloads* CourseDownloads() const;
+    void AddCourseFolderRow(TSharedRef<SVerticalBox> Rows);
     void AddFolderRow(TSharedRef<SVerticalBox> Rows, const TCHAR* Label, FString GolfSettings::FPreferences::*Member, bool bDiagnostic);
     /** Whether a row is shown under the current search. */
     bool Matches(const FString& Label, const FString& Help) const;
@@ -186,6 +198,7 @@ private:
     FSearchBoxStyle SearchStyle;
     /** Set only when a host passes Online. */
     TWeakObjectPtr<UOpenGolfOnlineSubsystem> OnlineOverride;
+    TWeakObjectPtr<UCourseDownloads> CourseLibraryOverride;
     /** The Shot history panel while that page is shown; it handles Back inside one club's shots. */
     TSharedPtr<SOpenGolfAccountPanel> ShotsPanel;
     TSharedPtr<FOpenGolfDisplayNameEdit> DisplayNameEdit;

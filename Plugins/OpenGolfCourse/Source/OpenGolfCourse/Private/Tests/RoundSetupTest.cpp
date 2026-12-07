@@ -109,10 +109,10 @@ bool FOpenGolfRoundSetupTest::RunTest(const FString& Parameters)
     SingleHole.Holes = {1, 2};
     SingleHole.Validate(0, 0);
     TestTrue(TEXT("A single-hole course keeps no hole list"), SingleHole.Holes.IsEmpty() && SingleHole.TeeIndex == 0);
-    TestEqual(TEXT("Gimmie off concedes nothing"), FOpenGolfRoundSetup().AppliedGimmieFeet(), 0);
+    TestEqual(TEXT("A new round starts with a 3 ft Gimmie"), Setup.AppliedGimmieFeet(), 3);
 
     // The Game settings' Gimmie radius (0 for off) turned into a setup's Gimmie, as a copy.
-    const FOpenGolfRoundSetup Off;
+    const FOpenGolfRoundSetup Off = Setup.WithGimmie(0);
     const FOpenGolfRoundSetup OnShort = Off.WithGimmie(ShortGimmieFeet);
     TestTrue(TEXT("3 ft turns the Gimmie on at 3 ft"), OnShort.bGimmie && OnShort.AppliedGimmieFeet() == ShortGimmieFeet);
     TestFalse(TEXT("The original setup is unchanged"), Off.bGimmie);
@@ -145,6 +145,7 @@ bool FOpenGolfRoundSetupTest::RunTest(const FString& Parameters)
     Defaults.WindSpeedMph = 3;
     Defaults.WindFromDeg = 90.0f;
     const FOpenGolfRoundSetup FromBare = FOpenGolfRoundSetup::FromOptions(TEXT("?Course=DA_Savanna?TeeIndex=0"), Defaults, 0, 0);
+    TestEqual(TEXT("A course URL without a Gimmie option starts at 3 ft"), FromBare.AppliedGimmieFeet(), 3);
     TestTrue(TEXT("Missing options keep the defaults"), FromBare.GreenStimpFeet == 11 && FromBare.WindSpeedMph == 3 &&
         FromBare.WindFromDeg == 90.0f && FromBare.Holes.IsEmpty());
     const FOpenGolfRoundSetup Garbled = FOpenGolfRoundSetup::FromOptions(TEXT("?Stimp=fast?WindMph=gale?Time=Night?Gimmie=9"), Defaults, 18, 1);

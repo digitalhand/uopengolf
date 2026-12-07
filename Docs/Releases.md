@@ -347,7 +347,7 @@ install the first release with Linux updates by hand once, and later releases up
 
 ### Course packs
 
-Downloadable courses ship as platform-specific content packs. Compatible game releases share the same pack.
+Downloadable courses ship as platform-specific content packs. Compatible game releases share the same pack. Each platform's release includes a checksummed course-build archive alongside the game. Keep these files available for the lifetime of the release. To publish a course from main using these records, follow the [Course Designer publishing guide](CourseDesign/course_designer.md#7-package-and-publish).
 
 **Package job**
 
@@ -404,8 +404,10 @@ courses/<id>/<label>/layout/                                 the OpenStreetMap-d
 
 - Each new course revision takes the next available number for that course. Compatible releases reuse the published
   pack and run the live install and offline play checks against the new game build.
-- When the course content changes, set **new_course_revision** on the platform release workflows to publish a new
-  immutable pack. Existing catalog entries for earlier game releases remain available to their clients.
+- For a course change, run [**Publish course**](../.github/workflows/publish-course.yml) from `main` and select a
+  published game release with `CourseBuild-<version>-<platform>.zip` and its checksum for both platforms. The
+  packaging workflows attach these records to tagged releases. The course workflow uses the records to cook
+  against the shipped game, runs the install checks with that game, then publishes the two packs together.
 
 **Course compatibility.** Each new catalog entry records its cook's `game_version` and the
 `[CourseDownloads] CompatibilityVersion` as `course_compatibility`. Keep the compatibility version stable for game
@@ -424,7 +426,7 @@ the client prefers tagged entries, then the highest numeric revision.
    and `course_publisher_role_arns` give the address and the role.
 2. Set `BaseUrl` in `Config/DefaultGame.ini`; `UOpenGolf.Course.CatalogAddress` checks it.
 3. Settings → Environments → **New environment** `course-publish`. Under **Deployment branches and tags**, choose
-   **Selected branches and tags** and add the tag rule `v*`.
+   **Selected branches and tags** and add the tag rule `v*` and the branch rule `main` for the manual course publisher.
 4. Settings → Secrets and variables → Actions → **Variables**: add `COURSE_PUBLISH_ROLE_ARN` with the role ARN.
 
 To check a pack by hand, cook it into a local folder and run the same checks the workflow runs:
@@ -457,9 +459,9 @@ Not verified yet: a workflow run with the course steps, the first Windows pack, 
   `Saved/Logs/` (including `Package.log`), the start-check report and the course install reports, kept for 7 days.
   A failed live course check uploads `course-live-logs-<platform>`. Like other artifacts they are public, and they
   contain the runner's local paths and machine name.
-- If Publish course pack fails at "Check publisher role", set the `COURSE_PUBLISH_ROLE_ARN` variable. If AWS refuses
-  the role ("Not authorized to perform sts:AssumeRoleWithWebIdentity"), check that the job ran in the
-  `course-publish` environment from a `v*` tag. This repository issues immutable OIDC subjects, and the role trusts
+- If a course publishing job cannot assume the publisher role, check the `COURSE_PUBLISH_ROLE_ARN` variable and the
+  `course-publish` environment rules. Game release workflows use a `v*` tag and **Publish course** runs from `main`.
+  This repository issues immutable OIDC subjects, and the role trusts
   only `repo:digitalhand@5245988/uopengolf@1429154840:environment:course-publish`. If the repository's subject
   setting changes (`GET /repos/digitalhand/uopengolf/actions/oidc/customization/sub`), update `course_publishers` in
   `digitalhand_platform` to match.

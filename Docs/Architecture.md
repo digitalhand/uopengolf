@@ -129,9 +129,19 @@ mounted course opens at the next start, before the installed version. Only once 
 version is written to `rejected` (no longer offered), and the installed version is mounted and keeps playing.
 Uninstall removes the files at the next start. Reinstall during the same session cancels removal and restores the
 course from its local files.
+The library folder can move (`FCourseLibraryStorage`, `Saved/CourseLibrary.json`, locked per profile). A move queued
+in Settings runs at the next start on a worker thread (`CourseLibrary::RunStartupWork`), and the installed courses open
+when it finishes. Each copied file is verified by SHA-256 and committed without replacing anything. A manifest in the
+destination (`.uopengolf-manifest-<key>.json`) records what the move wrote. Retries, **Cancel move** and the old
+folder's cleanup touch only those files, so a change to the library between starts never strands a move. Any other
+folder carries a `.uopengolf-library` marker. When it is missing, **Browse** to a folder with the same marker
+reconnects it, and **Default** starts again in the standard folder, which the record stores as `<default>` so it
+follows a moved game folder.
+
 Installed courses play offline. In the editor, course plugins are scanned directly, so a course plays without
-packaging. `Assets/Scripts/check_course_install.py` exercises the catalog, install, offline play, two updates that
-pass their checksums but do not open, and removal on a packaged build.
+packaging, and the catalog does not offer it for download (`UCourseDownloads::IsBuiltIn`).
+`Assets/Scripts/check_course_install.py` exercises the catalog, install, offline play, two updates that pass their
+checksums but do not open, and removal on a packaged build.
 
 Imported courses are built by the Course Designer (**Tools → Golf → Course Designer**) from a site recipe under
 `Assets/Data/CourseDesign`; see [Course Designer](CourseDesign/course_designer.md). Their ground is built in 64 m
@@ -485,4 +495,4 @@ If a launch-monitor shot arrives while the ball is moving, a single golfer's swi
 After an ordinary stop or penalty, a group has a two-second `AddressDelayS` before the next turn. A shot during that wait calls `HandOff(false)` first so the next golfer plays from their own lie with the selected club.
 Holing out or conceding a putt starts the five-second `HoleOutDelayS` banner. `HandleShot` rejects swings during this wait. When the timer expires, `FinishRound` hands off to an unfinished golfer or completes the hole.
 
-A QR join (`UOpenGolfOnlineSubsystem::BeginSeatJoin`) reads the golfer's `/userinfo` with their own token, as the host's sign-in does, then calls `/sync` with that name as `display_name_hint`. The seat takes the sign-in's name, else the profile's, and the sign-in's https picture, which `RequestSeatPicture` downloads with the account picture's limits and `FindSeatPicture` returns. The guest's token is not kept.
+A QR join (`UOpenGolfOnlineSubsystem::BeginSeatJoin`) reads the golfer's `/userinfo` with their own token, as the host's sign-in does, then calls `/sync` with that name as `display_name_hint`. The seat uses the profile’s saved display name and the sign-in’s HTTPS picture. The online subsystem keeps QR guests and their credentials in memory across courses. A name change uses the guest’s own token to update their profile. Removing the guest or closing the game clears their local session.

@@ -153,13 +153,24 @@ def is_listed(catalog, course, version, platform):
 
 
 def write_catalog(store, entry):
+    return write_entries(store, [entry])
+
+
+def write_entries(store, entries, allow_retry=False):
     """Adds entry to the live catalog with a conditional write, re-reading once if another publish got there first."""
     for attempt in (1, 2):
         body, etag = store.read("catalog.json")
         live = json.loads(body) if body is not None else {"courses": []}
-        if is_listed(live, entry["id"], entry["version"], entry["platform"]):
-            raise ValueError(f"{entry['id']} version {entry['version']} for {entry['platform']} is already published")
-        merged = merge_entry(live, entry)
+        merged = live
+        for entry in entries:
+            existing = [c for c in live["courses"] if c["id"] == entry["id"] and c["platform"] == entry["platform"]]
+            if any(c["version"] == entry["version"] for c in existing):
+                if allow_retry and entry in existing:
+                    continue
+                raise ValueError(f"{entry['id']} version {entry['version']} for {entry['platform']} is already published")
+            merged = merge_entry(merged, entry)
+        if merged is live:
+            return live
         for listed in merged["courses"]:
             problems = entry_problems(listed)
             if problems:
@@ -237,6 +248,36 @@ def upload(host, course, version, platform, store, base_url, fetch=fetch, hash_u
     return entry
 
 
+def upload_pair(hosts, course, version, store, base_url, verify=check_live):
+    """Both platforms become visible in the same catalog write."""
+    packs = [local_pack(hosts / platform, course, version, platform) for platform in PLATFORMS]
+    entries = [pack[0] for pack in packs]
+    first, second = entries
+    for key in ("name", "definition", "game_version", "layout", "attribution"):
+        if first.get(key) != second.get(key):
+            raise ValueError(f"Platform packs disagree on {key}")
+    layouts = [{p.name: sha256_file(p) for p in layout} for _, _, layout in packs]
+    if layouts[0] != layouts[1]:
+        raise ValueError("Platform packs have different course layouts")
+    body, _ = store.read("catalog.json")
+    listed = json.loads(body)["courses"] if body else []
+    for entry in entries:
+        matching = [c for c in listed if c["id"] == course and c["version"] == version]
+        if matching and entry not in matching:
+            raise ValueError(f"Revision {version} already belongs to another publish")
+    if not all(entry in listed for entry in entries):
+        if any(c["id"] == course and str(c["version"]).isdigit() and int(c["version"]) >= int(version) for c in listed):
+            raise ValueError("A newer revision was published during the cook. Start a new run.")
+        for entry, files, _ in packs:
+            for path in files:
+                store.put(f"{course}/{version}/{entry['platform']}/{path.name}", path, PACK_CACHE, PACK_TYPE)
+        for path in packs[0][2]:
+            store.put(first["layout"] + path.name, path, PACK_CACHE, CONTENT_TYPES.get(path.suffix, PACK_TYPE))
+        write_entries(store, entries, allow_retry=True)
+    for entry in entries:
+        verify(base_url, entry, fetch, download_sha256, time.sleep, True)
+
+
 def project_settings(platform):
     text = DEFAULT_INI.read_text(encoding="utf-8")
     return read_base_url(text), read_project_version(text), *platform_compatibility(text, platform)
@@ -257,7 +298,15 @@ def main(argv=None):
     send.add_argument("--bucket", default=BUCKET)
     send.add_argument("--verify-download", action="store_true", help="also download every file and check its SHA-256")
     send.add_argument("--dry-run", action="store_true")
+    pair = commands.add_parser("upload-pair", help="publish checked Linux and Windows packs together")
+    pair.add_argument("--hosts", type=Path, required=True)
+    pair.add_argument("--course", required=True)
+    pair.add_argument("--version", required=True)
     args = parser.parse_args(argv)
+    if args.command == "upload-pair":
+        base_url = read_base_url(DEFAULT_INI.read_text(encoding="utf-8"))
+        upload_pair(args.hosts, args.course, args.version, S3Store(BUCKET, prefix_of(base_url)), base_url)
+        return
     base_url, game_version, compatibility, legacy = project_settings(args.platform)
     if args.command == "label":
         version, skip = label_for(fetch_catalog(base_url), args.course, args.platform, game_version,

@@ -14,6 +14,8 @@
 #include "SOpenGolfQrSignIn.h"
 #include "UOpenGolfPlayerController.h"
 #include "Engine/World.h"
+#include "Engine/GameInstance.h"
+#include "Course/CourseDownloads.h"
 #include "OpenLaunchMonitorSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Layout/SBox.h"
@@ -249,6 +251,7 @@ void SMainMenu::BuildSettings(TSharedRef<SVerticalBox> Body)
             BuildGame(Rows);break;
         case 7:
             BuildUpdates(Rows);
+            AddCourseFolderRow(Rows);
             Rows->AddSlot().AutoHeight().Padding(12)[Text(TEXT("Shot recording\nOn the range, press F9 or click the record icon to start or stop. Signed in, shots also save to your online profile."),18)];
             AddFolderRow(Rows, TEXT("Diagnostic log directory"), &P::DiagnosticDirectory, true);
             AddPreference(Rows,TEXT("Diagnostic log level"),TEXT("Application diagnostics; Debug includes verbose detail."),&P::DiagnosticLevel,
@@ -328,8 +331,78 @@ void SMainMenu::AddFolderRow(TSharedRef<SVerticalBox> Rows,const TCHAR* Label,FS
         +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(HudStyle::Font("Regular",MenuStyle::SmallSize)).ColorAndOpacity(Style.TextColor).AutoWrapText(true)
             .Text_Lambda([Resolved]{return FText::FromString(Resolved());})]
         +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0,MenuStyle::ButtonGap,0,0)[Buttons];
+    if (bDiagnostic) Control->SetTag(TEXT("DiagnosticDirectoryRow"));
     AddRow(Rows,Label,Help,Control,true,MenuStyle::PathControlWidth);
 }
+UCourseDownloads* SMainMenu::CourseDownloads() const
+{
+    if (CourseLibraryOverride.IsValid()) return CourseLibraryOverride.Get();
+    const UGameInstance* Instance = Controller.IsValid() ? Controller->GetGameInstance() : nullptr;
+    return Instance ? Instance->GetSubsystem<UCourseDownloads>() : nullptr;
+}
+
+void SMainMenu::AddCourseFolderRow(TSharedRef<SVerticalBox> Rows)
+{
+    const FString Label = TEXT("Course data directory");
+    const FString Help = TEXT("Choose where to keep downloaded courses. Your library moves the next time you start the game.");
+    if (!Matches(Label, Help)) return;
+    TWeakObjectPtr<UCourseDownloads> Library = CourseDownloads();
+    if (!Library.IsValid()) return;
+    const TWeakPtr<SMainMenu> Weak = SharedThis(this);
+    auto Report = [Weak](const FString& Error)
+    {
+        if (auto Menu = Weak.Pin()) Menu->SaveError = Error;
+    };
+    const auto Buttons = SNew(SHorizontalBox);
+    if (FolderPicker::Supported())
+    {
+        Buttons->AddSlot().AutoWidth()[Button(TEXT("Browse"), [Library, Report]
+        {
+            if (Library.IsValid())
+                FolderPicker::Pick(TEXT("Choose a folder for downloaded courses"), FPaths::GetPath(Library->ActiveDirectory()),
+                    [Library, Report](const FString& Parent)
+                    {
+                        if (Library.IsValid()) Report(Library->QueueDirectory(Parent));
+                    }, Report);
+        }, false, MenuStyle::NavSize)];
+    }
+    const auto Default = Button(TEXT("Default"), [Library, Report]
+    {
+        if (Library.IsValid()) Report(Library->QueueDirectory(FString()));
+    }, false, MenuStyle::NavSize);
+    // A missing library can always go back to the standard folder, even when that is where it was.
+    Default->SetEnabled(TAttribute<bool>::CreateLambda([Library]
+    {
+        return Library.IsValid() &&
+            (!Library->IsDefaultDirectory() || !Library->PendingDirectory().IsEmpty() || !Library->IsLibraryAvailable());
+    }));
+    Buttons->AddSlot().AutoWidth().Padding(MenuStyle::ButtonGap,0)[Default];
+    const auto Cancel = Button(TEXT("Cancel move"), [Library, Report]
+    {
+        if (Library.IsValid()) Report(Library->CancelDirectoryMove());
+    }, false, MenuStyle::NavSize);
+    Cancel->SetVisibility(TAttribute<EVisibility>::CreateLambda([Library]
+    {
+        return Library.IsValid() && !Library->PendingDirectory().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+    }));
+    Buttons->AddSlot().AutoWidth()[Cancel];
+    Buttons->SetEnabled(TAttribute<bool>::CreateLambda([Library]{ return Library.IsValid() && Library->CanChangeDirectory(); }));
+    const auto Control = SNew(SVerticalBox)
+        +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(HudStyle::Font("Regular",MenuStyle::SmallSize))
+            .ColorAndOpacity(Style.TextColor).AutoWrapText(true).Text_Lambda([Library]
+            {
+                if (!Library.IsValid()) return FText::GetEmpty();
+                FString Display = Library->ActiveDirectory();
+                if (Library->IsMovingLibrary()) Display += TEXT("\n") + Library->Message();
+                else if (!Library->PendingDirectory().IsEmpty()) Display += TEXT("\nAfter restart: ") + Library->PendingDirectory();
+                if (!Library->StorageMessage().IsEmpty()) Display += TEXT("\n") + Library->StorageMessage();
+                return FText::FromString(Display);
+            })]
+        +SVerticalBox::Slot().AutoHeight().Padding(0,MenuStyle::ButtonGap,0,0)[Buttons];
+    Control->SetTag(TEXT("CourseDirectoryRow"));
+    AddRow(Rows, Label, Help, Control, true, MenuStyle::PathControlWidth);
+}
+
 void SMainMenu::BuildUpdates(TSharedRef<SVerticalBox> Rows)
 {
     if(!Matches(TEXT("Updates"),TEXT("Check for updates version")))return;

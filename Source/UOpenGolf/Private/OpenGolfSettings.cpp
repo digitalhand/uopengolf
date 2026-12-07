@@ -24,6 +24,11 @@ namespace GolfSettings
     {
         FPreferences Current;
         const TCHAR* Section = TEXT("UOpenGolf.Preferences.v1");
+        /** Each preferences file records the revision of the game's defaults it was written with. */
+        const TCHAR* RevisionKey = TEXT("PreferencesRevision");
+        /** Files from before this revision saved Off as their default Gimmie (GimmieFeet=0). */
+        constexpr int32 GimmieOnRevision = 1;
+        constexpr int32 CurrentPreferencesRevision = GimmieOnRevision;
         struct FField { const TCHAR* Name; int32 FPreferences::*Member; };
         const FField Fields[] = {
 #define FIELD(Name) {TEXT(#Name), &FPreferences::Name}
@@ -103,12 +108,19 @@ namespace GolfSettings
         Config.GetString(Section, TEXT("RecordingDirectory"), RecordingDirectory);
         Config.GetString(Section, TEXT("AvatarId"), AvatarId);
         Config.GetString(Section, TEXT("AvatarAccount"), AvatarAccount);
+        // Earlier builds wrote their Off default with every other setting, so that Off starts at 3 ft once; an Off
+        // saved from now on carries the current revision and is kept.
+        int32 Revision = 0;
+        Config.GetInt(Section, RevisionKey, Revision);
+        if (Revision < GimmieOnRevision && GimmieFeet == 0)
+            GimmieFeet = FPreferences().GimmieFeet;
         Validate();
     }
     bool FPreferences::WriteConfig(const FString& Filename) const
     {
         FConfigFile Config; Config.Read(Filename); Config.bCanSaveAllSections = true;
         for (const FField& Field : Fields) Config.SetInt64(Section, Field.Name, this->*Field.Member);
+        Config.SetInt64(Section, RevisionKey, CurrentPreferencesRevision);
         Config.SetString(Section, TEXT("DiagnosticDirectory"), *DiagnosticDirectory);
         Config.SetString(Section, TEXT("RecordingDirectory"), *RecordingDirectory);
         Config.SetString(Section, TEXT("AvatarId"), *AvatarId);

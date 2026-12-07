@@ -17,6 +17,7 @@
 #include "InputCoreTypes.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -73,6 +74,26 @@ bool FMenuPreferencesTest::RunTest(const FString&)
     GolfSettings::FPreferences Loaded;Loaded.ReadConfig(File);
     TestTrue(TEXT("Preferences survive disk round trip"),P==Loaded);
     TestEqual(TEXT("The avatar survives the disk round trip"),Loaded.AvatarId,FString(TEXT("Birdie")));
+    GConfig->UnloadFile(File);IFileManager::Get().Delete(*File);
+
+    // Builds before the 3 ft default saved Off as their default Gimmie; such a file starts at 3 ft once.
+    const auto ReadEarlierFile=[this,&File](int32 GimmieFeet)
+    {
+        TestTrue(TEXT("Write an earlier preferences file"),FFileHelper::SaveStringToFile(
+            FString::Printf(TEXT("[UOpenGolf.Preferences.v1]\nStimp=12\nGimmieFeet=%d\n"),GimmieFeet),*File));
+        GolfSettings::FPreferences Earlier;Earlier.ReadConfig(File);
+        GConfig->UnloadFile(File);IFileManager::Get().Delete(*File);
+        return Earlier;
+    };
+    const GolfSettings::FPreferences EarlierOff=ReadEarlierFile(0);
+    TestEqual(TEXT("An earlier saved Off starts at 3 ft"),EarlierOff.GimmieFeet,3);
+    TestEqual(TEXT("The earlier file's other choices are kept"),EarlierOff.Stimp,12);
+    TestEqual(TEXT("An earlier 6 ft choice is kept"),ReadEarlierFile(6).GimmieFeet,6);
+    GolfSettings::FPreferences ChosenOff;ChosenOff.GimmieFeet=0;
+    TestTrue(TEXT("Write a Gimmie turned off"),ChosenOff.WriteConfig(File));
+    GConfig->UnloadFile(File);
+    GolfSettings::FPreferences ReloadedOff;ReloadedOff.ReadConfig(File);
+    TestEqual(TEXT("Off chosen now stays off"),ReloadedOff.GimmieFeet,0);
     GConfig->UnloadFile(File);IFileManager::Get().Delete(*File);
     return true;
 }

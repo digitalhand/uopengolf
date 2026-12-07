@@ -92,8 +92,10 @@ public:
             // button shows only while manual shots are allowed (no launch monitor is connected here).
             Test->TestEqual(TEXT("The closed test-shot layer only takes clicks on its button"),
                 ClickTargets(SNew(SReplayShotPanel).Controller(Controller)), FString(Controller->CanUseManualShots() ? TEXT("SButton") : TEXT("")));
-            Test->TestEqual(TEXT("The range's play bar takes clicks only on its three controls"),
-                ClickTargets(SNew(SPlayModeBar).Controller(Controller)), FString(TEXT("SClubPicker, SButton, SHudIconButton")));
+            // Back (X), training games, club, record and place ball.
+            Test->TestEqual(TEXT("The range's play bar takes clicks only on its controls"),
+                ClickTargets(SNew(SPlayModeBar).Controller(Controller)),
+                FString(TEXT("SHudIconButton, STrainingPicker, SClubPicker, SButton, SHudIconButton")));
             const TSharedRef<SWindControl> Control = SNew(SWindControl).Controller(Controller);
             Test->TestEqual(TEXT("Closed, the wind controls only take clicks on the indicator"), ClickTargets(Control), FString(TEXT("SButton")));
 
