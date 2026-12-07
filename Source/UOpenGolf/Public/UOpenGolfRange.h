@@ -126,6 +126,12 @@ public:
     /** A hole map is being captured or finished. */
     bool IsHoleMapBuilding() const { return HoleMapBuild.IsValid(); }
 
+    /** The hole map shows the scene as it is: none is due, none is being built, and the last was not an interim one. */
+    bool IsHoleMapCurrent() const { return !bHoleMapDirty && !HoleMapBuild.IsValid(); }
+
+    /** Nothing the capture draws is still loading or, in editor builds, compiling (placeholders would be captured). */
+    static bool IsSceneReadyForHoleMap();
+
     /**
      * Longest wait (seconds) for the scene to be ready before the hole map is captured anyway, so the minimap is never
      * missing for long; it is captured again once the scene is ready.
@@ -203,9 +209,6 @@ private:
 
     /** Creates the capture component and its target on first use. */
     void EnsureHoleMapCapture();
-
-    /** Nothing the capture draws is still loading or, in editor builds, compiling (placeholders would be captured). */
-    static bool IsSceneReadyForHoleMap();
 
     /** Created on the first capture; it never captures on its own (no per-frame cost). */
     UPROPERTY(Transient)

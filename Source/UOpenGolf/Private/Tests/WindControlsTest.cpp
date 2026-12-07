@@ -92,8 +92,10 @@ public:
             // button shows only while manual shots are allowed (no launch monitor is connected here).
             Test->TestEqual(TEXT("The closed test-shot layer only takes clicks on its button"),
                 ClickTargets(SNew(SReplayShotPanel).Controller(Controller)), FString(Controller->CanUseManualShots() ? TEXT("SButton") : TEXT("")));
-            Test->TestEqual(TEXT("The range's play bar takes clicks only on its three controls"),
-                ClickTargets(SNew(SPlayModeBar).Controller(Controller)), FString(TEXT("SClubPicker, SButton, SHudIconButton")));
+            // Back (X), training games, club, record and place ball.
+            Test->TestEqual(TEXT("The range's play bar takes clicks only on its controls"),
+                ClickTargets(SNew(SPlayModeBar).Controller(Controller)),
+                FString(TEXT("SHudIconButton, STrainingPicker, SClubPicker, SButton, SHudIconButton")));
             const TSharedRef<SWindControl> Control = SNew(SWindControl).Controller(Controller);
             Test->TestEqual(TEXT("Closed, the wind controls only take clicks on the indicator"), ClickTargets(Control), FString(TEXT("SButton")));
 
@@ -148,7 +150,7 @@ public:
                 Controller->SetReplayPanelOpen(true);
                 const TSharedRef<SWindControl> Control = SNew(SWindControl).Controller(Controller);
                 FSlateAttributeMetaData::UpdateAllAttributes(*Control, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
-                Test->TestEqual(TEXT("The wind controls hide with the test-shot panel"), Control->GetVisibility(), EVisibility::Collapsed);
+                Test->TestEqual(TEXT("The wind controls stay up with the test-shot panel"), Control->GetVisibility(), EVisibility::SelfHitTestInvisible);
                 Controller->SetReplayPanelOpen(false);
             }
             return true;

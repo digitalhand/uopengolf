@@ -8,6 +8,7 @@
 #include "SOpenGolfQrSignIn.h"
 #include "UI/Common/HudStyle.h"
 #include "UI/Menu/MainMenuInternal.h"
+#include "UI/Menu/RoundSetup.h"
 #include "UI/Menu/SUpdatePanel.h"
 #include "GameUpdateSubsystem.h"
 #include "UI/Common/MenuStyle.h"
@@ -285,15 +286,27 @@ FReply SMainMenu::OnPreviewKeyDown(const FGeometry&,const FKeyEvent& Event)
 {
     if(Event.GetKey()==EKeys::Escape || Event.GetKey()==EKeys::Gamepad_FaceButton_Right)
     {
-        // Escape first cancels a display name being typed; leaving would otherwise save it as the field loses focus.
         if(FSlateApplication::Get().AnyMenusVisible()) FSlateApplication::Get().DismissAllMenus();
-        else if(DisplayNameEdit->bEditing && !DisplayNameEdit->bSaving) DisplayNameEdit->Cancel(OnlineService());
-        else Back();
+        else if(!CancelNameEdit()) Back();
         return FReply::Handled();
     }
     if(InSettings() && !InShots() && Dialog.IsEmpty() && !bConfirmDisplay && (Event.GetKey()==EKeys::Gamepad_LeftShoulder || Event.GetKey()==EKeys::Gamepad_RightShoulder))
     {Category=(Category+(Event.GetKey()==EKeys::Gamepad_LeftShoulder?CategoryCount-1:1))%CategoryCount;Search.Empty();Rebuild();return FReply::Handled();}
     return FReply::Unhandled();
+}
+bool SMainMenu::CancelNameEdit()
+{
+    TSharedPtr<SWidget> Focus=SharedThis(this);
+    if(DisplayNameEdit->bEditing && !DisplayNameEdit->bSaving) DisplayNameEdit->Cancel(OnlineService());
+    else if(const TSharedPtr<SRoundSetup> Page=RoundSetupPage.Pin(); Page && Route==ERoute::Home && IsRoundSetupOpen() && Page->CancelNameEdit())
+    {
+        // Start round, where the Club House opens; the name no longer holds it.
+        if(Page->GetPreferredFocus().IsValid()) Focus=Page->GetPreferredFocus();
+    }
+    else return false;
+    // A focused field keeps showing what was typed; moving focus off it shows the saved name again.
+    if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetKeyboardFocus(Focus,EFocusCause::Cleared);
+    return true;
 }
 void SMainMenu::Tick(const FGeometry& G,double T,float D)
 {

@@ -2,11 +2,14 @@
 
 [Overview](course_hunter_ranch.md) | Next: [References](hunter_ranch_references.md)
 
+> **Status, 2026-12-03.** Hunter Ranch has since been built by the [Course Designer](course_designer.md) from
+> OpenStreetMap and public lidar elevation data, and ships as a downloadable course pack. This series is the manual
+> QGIS and Blender alternative; it is not how the shipped course was made.
+
 This series takes Hunter Ranch in Paso Robles from geographic references to a candidate playable
 course. It is a GUI-first authoring recipe, researched on 13 November 2026, not a report of a
-completed reconstruction. Local source code was inspected; the external data-to-game pipeline
-has not been executed. Acquisition dates, coordinates and actual terrain heights remain values
-you must establish. Numerical demonstrations are explicitly labelled examples.
+completed reconstruction. This manual pipeline has not been run end to end. Acquisition dates, coordinates and
+actual terrain heights remain values you must establish. Numerical demonstrations are explicitly labelled examples.
 
 ## Table of contents
 

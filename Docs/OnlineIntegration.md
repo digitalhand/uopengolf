@@ -98,7 +98,7 @@ marker cannot be written, logout stops and says so, rather than leaving a sessio
 would come back at the next start. If it cannot be removed after a sign-in, the session
 works but is not restored automatically, and the page says so. Deletion is available once active uploads finish. Before the request, the client saves the queue with the selected shots removed. A failed request restores those entries. All three delete actions send shot IDs to `POST /me/range-shots/delete`. Bulk actions first collect IDs from the existing 90-day club history queries.
 
-The main account restores after restart for both browser and QR sign-in. The game retries temporary credential-store failures and finishes an outstanding credential write when it closes. If secure storage stays unavailable, the session lasts until the game closes. Guests added through **Join by QR** keep their own sign-ins in memory across course changes. **Edit name** on a player card saves to that golfer’s online profile. Local write failures are surfaced and
+The main account restores after restart for both browser and QR sign-in. The game retries temporary credential-store failures and finishes an outstanding credential write when it closes. If secure storage stays unavailable, the session lasts until the game closes. Guests added through **Join by QR** keep their own sign-ins in memory across course changes. Typing a new name on a player card saves it to that golfer’s online profile when they press Enter or click away. Local write failures are surfaced and
 retried. Offline gameplay remains available.
 
 ## Reference and validation
@@ -112,11 +112,6 @@ in [Phase status](PhasesStatus.md). The native app's live device-authorization
 request has returned HTTP 200 over verified TLS. That probe does not establish
 that a player has completed login or that cross-game reads/writes have been
 accepted against a real account.
-
-Only Unreal build-rule C# files changed. The requested
-`OpenFairway.sln --exclude addons && dotnet format OpenFairway.sln --verify-no-changes --exclude addons`
-command cannot run in this checkout: `OpenFairway.sln` is absent. UnrealBuildTool
-is used for these build rules; missing solution checks are not counted as passed.
 
 ## Manual-shot permission
 
@@ -135,7 +130,7 @@ by Unreal. Basic recordings contain ball data and metadata; Full (default) also
 includes club readings and simulation results. These settings do not change online
 shot uploads or move existing files.
 
-In Settings > Player, the pencil unlocks the display-name field. Enter, or moving
+In Settings > Player, click the display name and type to change it; there is no edit button. Enter, or moving
 focus off the field, saves the name to the online profile; Escape puts the saved name
 back. A name being typed survives page rebuilds and is cleared when the account
 changes. A failed save keeps the typed name, and Enter tries again. The profile shows `admin` only while the current access token

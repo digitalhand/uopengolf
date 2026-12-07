@@ -6,7 +6,8 @@
 #include "UI/Common/MenuStyle.h"
 #include "UI/Menu/MainMenuInternal.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SEditableText.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
 using namespace OpenGolfPlay;
@@ -104,73 +105,114 @@ TSharedRef<SWidget> SRoundSetup::MakeJoinControls()
         ];
 }
 
-TSharedRef<SWidget> SRoundSetup::MakeProfileName(const FOpenGolfRoundPlayer& Player)
+TSharedRef<SWidget> SRoundSetup::MakeProfileName(int32 Seat)
 {
+    const FOpenGolfRoundPlayer& Player = Setup.Players[Seat];
     const FString Id = Player.AccountId;
+    const bool bNeedsSignIn = !Player.bAccount && Online->SeatNeedsSignIn(Id);
+    // The field shows the name being typed, else the seat's saved name; it follows the roster without a rebuild.
+    const auto Shown = [this, Id]
+    {
+        if (EditingProfileId == Id)
+            return ProfileNameInput;
+        const FOpenGolfRoundPlayer* Seated = Setup.Players.FindByPredicate([&Id](const FOpenGolfRoundPlayer& P) { return P.AccountId == Id; });
+        return Seated ? Seated->Name : FString();
+    };
+    // One name at a time, never while it saves, and not for a guest who must sign in again first.
+    const auto Locked = [this, Id, bNeedsSignIn]
+    {
+        return bNeedsSignIn || bSavingProfileName || (!EditingProfileId.IsEmpty() && EditingProfileId != Id);
+    };
     const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
-    Rows->AddSlot().AutoHeight().HAlign(HAlign_Center)[MakeText(FText::FromString(Player.Name), MenuStyle::BodySize)];
+    // clang-format off
+    // The name is the field, as on a local golfer's card: click it and type. Enter, or clicking away, saves it to the
+    // golfer's profile; the menu's Escape puts the saved name back (CancelNameEdit). Enter keeps the focus, so a name
+    // that cannot be saved can be fixed and sent again at once.
+    Rows->AddSlot().AutoHeight()
+    [
+        SNew(SEditableText).Tag(ProfileNameTag(Seat)).HintText(FText::FromString(TEXT("Name")))
+        .Justification(ETextJustify::Center).ColorAndOpacity(Style.TextColor).ClearKeyboardFocusOnCommit(false)
+        .Font_Lambda([] { return HudStyle::Font("Bold", MenuStyle::BodySize); })
+        .Text_Lambda([Shown] { return FText::FromString(Shown()); })
+        .IsReadOnly_Lambda(Locked)
+        .OnTextChanged_Lambda([this, Id, Shown, Locked](const FText& Value)
+        {
+            // Slate also reports the shown name changing by itself, such as a profile refresh: only typing edits it.
+            if (Locked() || Value.ToString().Equals(Shown(), ESearchCase::CaseSensitive))
+                return;
+            EditingProfileId = Id;
+            ProfileNameInput = Value.ToString();
+            ProfileNameError.Reset();
+        })
+        .OnTextCommitted_Lambda([this, Id](const FText&, ETextCommit::Type How)
+        {
+            if (EditingProfileId != Id || bSavingProfileName)
+                return;
+            if (How == ETextCommit::OnCleared)
+                CancelNameEdit();
+            else if (How == ETextCommit::OnEnter || How == ETextCommit::OnUserMovedFocus)
+                SaveProfileName();
+        })
+    ];
+    Rows->AddSlot().AutoHeight()
+    [
+        SNew(STextBlock).AutoWrapText(true).Justification(ETextJustify::Center).ColorAndOpacity(Style.TextColor)
+        .Font_Lambda([] { return HudStyle::Font("Regular", MenuStyle::HelpSize); })
+        .Text_Lambda([this, Id]
+        {
+            const FString Help = EditingProfileId != Id ? FString() : bSavingProfileName ? FString(TEXT("Saving…")) : ProfileNameError;
+            return FText::FromString(Help);
+        })
+        .Visibility_Lambda([this, Id]
+        {
+            return EditingProfileId == Id && (bSavingProfileName || !ProfileNameError.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
+        })
+    ];
+    // clang-format on
     if (bJoiningSeat && RejoiningId == Id)
     {
         Rows->AddSlot().AutoHeight()[MakeJoinControls()];
         return Rows;
     }
-    const auto AddButton = [this, &Rows](const TCHAR* Label, TFunction<void()> Click, bool bEnabled)
-    {
-        auto Button = MainMenuDetail::MakeButton(Style, FText::FromString(Label), MoveTemp(Click), false, MenuStyle::NavSize);
-        Button->SetEnabled(bEnabled);
-        Rows->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Button];
-    };
-    const bool bNeedsSignIn = !Player.bAccount && Online->SeatNeedsSignIn(Id);
-    if (EditingProfileId == Id)
-    {
-        Rows->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
-        [
-            SNew(SEditableTextBox).Style(&Style.TextField.GetValue()).Text(FText::FromString(ProfileNameInput))
-            .HintText(FText::FromString(TEXT("Display name"))).IsEnabled(!bSavingProfileName)
-            .OnTextChanged_Lambda([this](const FText& Value) { ProfileNameInput = Value.ToString(); })
-            .OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) SaveProfileName(); })
-        ];
-        if (!ProfileNameError.IsEmpty())
-            Rows->AddSlot().AutoHeight()[MakeText(FText::FromString(ProfileNameError), MenuStyle::HelpSize)];
-        if (!bNeedsSignIn)
-            AddButton(bSavingProfileName ? TEXT("Saving…") : TEXT("Save name"), [this] { SaveProfileName(); }, !bSavingProfileName);
-        AddButton(TEXT("Cancel"), [this]
-        {
-            EditingProfileId.Reset();
-            ProfileNameInput.Reset();
-            ProfileNameError.Reset();
-            RefreshPlayers();
-        }, !bSavingProfileName);
-    }
-    else if (!bNeedsSignIn)
-    {
-        AddButton(TEXT("Edit name"), [this, Id, Name = Player.Name]
-        {
-            EditingProfileId = Id;
-            ProfileNameInput = Name;
-            ProfileNameError.Reset();
-            RefreshPlayers();
-        }, EditingProfileId.IsEmpty());
-    }
     if (bNeedsSignIn)
-        AddButton(TEXT("Sign in again by QR"), [this, Id] { JoinByQr(Id); }, !bJoiningSeat);
+    {
+        auto Button = MainMenuDetail::MakeButton(Style, FText::FromString(TEXT("Sign in again by QR")), [this, Id] { JoinByQr(Id); }, false, MenuStyle::NavSize);
+        Button->SetEnabled(!bJoiningSeat);
+        Rows->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Button];
+    }
     return Rows;
+}
+
+bool SRoundSetup::CancelNameEdit()
+{
+    if (EditingProfileId.IsEmpty() || bSavingProfileName)
+        return false;
+    EditingProfileId.Reset();
+    ProfileNameInput.Reset();
+    ProfileNameError.Reset();
+    return true;
 }
 
 void SRoundSetup::SaveProfileName()
 {
     if (!Online.IsValid() || EditingProfileId.IsEmpty() || bSavingProfileName)
         return;
+    const FOpenGolfRoundPlayer* Seated = Setup.Players.FindByPredicate([this](const FOpenGolfRoundPlayer& P) { return P.AccountId == EditingProfileId; });
     const FString Name = ProfileNameInput.TrimStartAndEnd();
+    // An unchanged name, or a golfer who has left the group, just ends the edit.
+    if (!Seated || Name.Equals(Seated->Name, ESearchCase::CaseSensitive))
+    {
+        CancelNameEdit();
+        return;
+    }
     if (Name.IsEmpty() || Name.Len() > MaxNameLength)
     {
         ProfileNameError = FString::Printf(TEXT("Enter a name between 1 and %d characters."), MaxNameLength);
-        RefreshPlayers();
         return;
     }
+    const bool bHost = Seated->bAccount;
     bSavingProfileName = true;
     ProfileNameError.Reset();
-    RefreshPlayers();
     const TWeakPtr<SRoundSetup> Weak = SharedThis(this);
     auto Done = [Weak, Id = EditingProfileId](bool bSaved)
     {
@@ -184,13 +226,9 @@ void SRoundSetup::SaveProfileName()
             Page->ProfileNameInput.Reset();
         }
         else
-            Page->ProfileNameError = TEXT("Could not save your name. Try again.");
+            Page->ProfileNameError = TEXT("Could not save the name. Press Enter to try again.");
         Page->SyncGuestPlayers();
     };
-    const bool bHost = Setup.Players.ContainsByPredicate([this](const FOpenGolfRoundPlayer& Player)
-    {
-        return Player.bAccount && Player.AccountId == EditingProfileId;
-    });
     if (bHost)
         Online->UpdateDisplayName(Name, MoveTemp(Done));
     else

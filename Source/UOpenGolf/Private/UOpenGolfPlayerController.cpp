@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "UOpenGolfPlayerController.h"
 #include "ShotFastForward.h"
+#include "Course/CourseLoadingSubsystem.h"
 #include "Course/GolfCourseSubsystem.h"
 #include "GameMapsSettings.h"
 #include "GolfCourseDefinition.h"
@@ -297,6 +298,10 @@ bool AUOpenGolfPlayerController::ForwardUIKey(const FKey& Key, bool bPressed)
 
 void AUOpenGolfPlayerController::HandleEscape()
 {
+    // Nothing under the course loading screen opens while it shows.
+    if (const UCourseLoadingSubsystem* Loading = GetGameInstance() ? GetGameInstance()->GetSubsystem<UCourseLoadingSubsystem>() : nullptr;
+        Loading && Loading->IsShowing())
+        return;
     if (IsDrillDialogOpen())
     {
         CloseDrillDialog();
@@ -362,8 +367,10 @@ bool AUOpenGolfPlayerController::IsRoundComplete() const
 
 void AUOpenGolfPlayerController::StartCourse(const UGolfCourseDefinition& Course, const OpenGolfPlay::FOpenGolfRoundSetup& Setup)
 {
-    GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>()->TravelRoster = Setup.Players;
-    UGameplayStatics::OpenLevelBySoftObjectPtr(this, Course.Map, true, UGolfCourseSubsystem::TravelOptions(Course) + Setup.ToOptions());
+    UGameInstance* Instance = GetGameInstance();
+    Instance->GetSubsystem<UGolfCourseSubsystem>()->TravelRoster = Setup.Players;
+    // The loading screen covers the view first, then opens the course's map.
+    Instance->GetSubsystem<UCourseLoadingSubsystem>()->BeginCourseLoad(Course, Setup, UGolfCourseSubsystem::TravelOptions(Course) + Setup.ToOptions());
 }
 
 bool AUOpenGolfPlayerController::InputKey(const FInputKeyEventArgs& Params)

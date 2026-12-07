@@ -28,11 +28,25 @@ if (-not $Iscc -or -not (Test-Path -LiteralPath $Iscc)) { throw 'Inno Setup 6 no
 
 $PackageDir = (Resolve-Path -LiteralPath $PackageDir).Path
 if (-not (Test-Path -LiteralPath (Join-Path $PackageDir 'UOpenGolf.exe'))) { throw "No UOpenGolf.exe in $PackageDir." }
+# Setup installs the bundled Microsoft Visual C++ Runtime when the player's is older than it; ue.ps1 Package stages it.
+$redist = @{}
+foreach ($arch in 'x64', 'arm64') {
+    $file = Join-Path $PackageDir "Engine\Extras\Redist\en-us\vc_redist.$arch.exe"
+    if (-not (Test-Path -LiteralPath $file)) {
+        throw "No Engine\Extras\Redist\en-us\vc_redist.$arch.exe in $PackageDir. Package with ue.ps1 Package, which stages it (-prereqs)."
+    }
+    $info = (Get-Item -LiteralPath $file).VersionInfo
+    if ($info.FileMajorPart -lt 14) { throw "Unexpected version $($info.FileVersion) of $file." }
+    $redist[$arch] = $info
+}
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 $OutputDir = (Resolve-Path -LiteralPath $OutputDir).Path
 $name = "UOpenGolf-$Version-Windows-x64-Setup"
 
 & $Iscc /Qp "/DAppVersion=$Version" "/DAppNumericVersion=$numeric" "/DSourceDir=$PackageDir" `
-    "/DOutputDir=$OutputDir" "/DOutputBaseFilename=$name" (Join-Path $PSScriptRoot 'UOpenGolf.iss')
+    "/DOutputDir=$OutputDir" "/DOutputBaseFilename=$name" `
+    "/DVCRedistX64Major=$($redist.x64.FileMajorPart)" "/DVCRedistX64Minor=$($redist.x64.FileMinorPart)" `
+    "/DVCRedistArm64Major=$($redist.arm64.FileMajorPart)" "/DVCRedistArm64Minor=$($redist.arm64.FileMinorPart)" `
+    (Join-Path $PSScriptRoot 'UOpenGolf.iss')
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit $LASTEXITCODE)." }
 Write-Host "Built $(Join-Path $OutputDir "$name.exe")"

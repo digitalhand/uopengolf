@@ -44,6 +44,19 @@ VEGETATION_FREE = frozenset({'tee'})
 BLADES = {'Fairway': 'MI_TurfFairwayBlades', 'Collar': 'MI_TurfCollarBlades',
           'FirstCutTraining': 'MI_TurfFirstCutTrainingBlades', 'RoughPrimary': 'MI_TurfRoughPrimaryBlades',
           'RoughPrimaryTuft': 'MI_TurfRoughPrimaryTuftBlades'}
+PRESETS = '/OpenGolfSavanna/CutTurf/Presets/'
+# Training's vegetation presets that place a course's blades: the set the owner judged on Hunter Ranch's hole 1 on
+# 2026-12-01. Training's own sample (training_turf.sample_presets) has since moved to its spline boundaries, and two of
+# its presets do not fit a course built in squares: the tee box preset would place a second fairway layer (a course's
+# tee pads keep every blade off instead), and Training's collar is folded along boundary lines the course lacks, so
+# the course takes the shared unbound collar.
+BLADE_PRESETS = ('DA_TurfFairwayTrainingGrass', 'DA_TurfCollarGrass', 'DA_TurfFirstCutTrainingGrass',
+                 'DA_TurfRoughPrimaryGrass', 'DA_TurfRoughPrimaryTuftGrass')
+# Training's edge-folded blade instances (training_turf.EDGE_FOLDED), set as a preset's blade material, and the family
+# whose course instance replaces each: they fold along spline boundary lines a course built in squares doesn't have.
+EDGE_FOLDED_BLADES = {'MI_TurfFairwayTrainingBlades': 'Fairway', 'MI_TurfCollarTrainingBlades': 'Collar'}
+# Outliner folder of the course's baked blades.
+BLADES_FOLDER = 'Terrain/CourseTurf'
 NO_TEE_BOX = (0.0, 0.0, 0.0, 0.0)
 WHOLE_TEE_BOX = (0.0, 0.0, 1.0e6, 1.0e6)
 
@@ -62,6 +75,12 @@ def ground_name(course, surface):
 
 def blade_name(course, family):
     return f'MI_{course}_Turf{family}Blades'
+
+
+def blade_remap(course):
+    """Shared blade instance -> the course's own instance, for every blade material BLADE_PRESETS can place."""
+    shared = {instance: family for family, instance in BLADES.items()}
+    return {instance: blade_name(course, family) for instance, family in {**shared, **EDGE_FOLDED_BLADES}.items()}
 
 
 def preset_name(course, surface):

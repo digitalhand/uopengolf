@@ -64,6 +64,11 @@ FName SRoundSetup::HoleTag(int32 Number)
     return FName(*FString::Printf(TEXT("RoundHole.%d"), Number));
 }
 
+FName SRoundSetup::ProfileNameTag(int32 Seat)
+{
+    return FName(*FString::Printf(TEXT("RoundProfileName.%d"), Seat));
+}
+
 void SRoundSetup::Construct(const FArguments& Args)
 {
     using namespace RoundSetupDetail;
@@ -296,7 +301,7 @@ TSharedRef<SWidget> SRoundSetup::MakePlayerCard(int32 Seat)
         ]
     ];
     if (!Setup.Players[Seat].AccountId.IsEmpty() && Online.IsValid())
-        Details->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[MakeProfileName(Setup.Players[Seat])];
+        Details->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[MakeProfileName(Seat)];
     else
         Details->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
         [

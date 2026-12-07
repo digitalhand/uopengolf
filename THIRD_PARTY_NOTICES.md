@@ -59,11 +59,3 @@ Purchased assets and their derivatives must not enter public Git or Git LFS hist
 unless their license explicitly permits that redistribution.
 
 See [licensing and asset policy](Docs/Licensing.md).
-
-### ambientCG surface candidates
-
-[Grass008](https://ambientcg.com/view?id=Grass008) (fairway and green) and
-[Ground093C](https://ambientcg.com/view?id=Ground093C) (bunker sand), ambientCG, CC0 1.0 Universal.
-The public OpenGolfSavanna plugin imports their 2K color, DirectX normal and roughness maps.
-Its notice records the pinned download hashes and material changes. See
-[OpenGolfSavanna notices](Plugins/OpenGolfSavanna/NOTICE.md#surface-textures-ambientcg).

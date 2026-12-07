@@ -44,11 +44,12 @@ The exporters write 8-bit PNGs through `blender/png8.py`, which sets each image'
 when it is loaded. To update only the textures after a re-export, add `--textures-only` to
 `ImportSavannaAssets.py` or `ImportNatureEssentials.py`. It replaces the textures in place and
 leaves material instances (and any values tuned in them) and meshes alone. Texture changes need
-the shimmer check in AGENTS.md.
+the shimmer checks in [Course turf](../../../Docs/CourseTurf.md#validate) and
+[Range assets](../../../Docs/RangeAssets.md#validation).
 
 ## Course grass presets
 
-`Scripts/BuildSavannaGrassPresets.py` (editor) creates, in `Terrain/`:
+`Scripts/BuildSavannaGrassPresets.py` (editor) creates, in `Grass/Presets/`:
 
 - `DA_RoughGrassDense`: tiled 1, 0.5 and 0.25 m squares covering the rough from 0 to 12 m
   from play, kept 0.4 m clear of play outlines. Beyond it the ground stays open; scattered
@@ -216,5 +217,6 @@ the list (`python3 -m unittest test_vegetation_wind_assignments` checks it) and 
 
 The original short-grass pipeline and its scoped import/apply commands are described in
 [Maintained turf workflow](../../../Docs/TurfWorkflow.md), which also records validation status.
-It includes the 50 mm rough: `Meshes/CutTurf/Rough/SM_TurfRough_{1m,50cm,25cm,125mm}_{A-D}`,
-`MI_TurfRoughBlades` and `Terrain/CutTurf/DA_TurfRoughGrass`, installed by `Scripts/ApplyCutTurfRough.py`.
+It includes the 50 mm rough: `CutTurf/Meshes/Rough/SM_TurfRough_{1m,50cm,25cm,125mm}_{A-D}`,
+`CutTurf/Materials/MI_TurfRoughBlades` and `CutTurf/Presets/DA_TurfRoughGrass`, installed by
+`Scripts/ApplyCutTurfRough.py`.

@@ -10,7 +10,9 @@ public class UOpenGolf : ModuleRules
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "UMG", "OpenLaunchMonitor", "OpenFairwayPhysics", "OpenGolfCourse", "OpenGolfEnvironment" });
         PrivateDependencyModuleNames.AddRange(new[] { "Projects", "HTTP", "InputCore", "EnhancedInput", "Json", "Slate", "SlateCore", "RenderCore", "RHI", "ProceduralMeshComponent", "OpenGolfOnline", "OpenGameUpdate",
             // UGameMapsSettings: leaving a round travels to the game's default map.
-            "EngineSettings" });
+            "EngineSettings",
+            // The course loading screen, drawn on its own thread while the level loads.
+            "MoviePlayer" });
         // The native folder picker in Settings › Data & system: the shell dialog on Windows, SDL's chooser on Linux.
         bool HasDLSS = Target.Platform == UnrealTargetPlatform.Win64 &&
             File.Exists(Path.Combine(PluginInstallDirectory(), "DLSS", "DLSS.uplugin")) &&

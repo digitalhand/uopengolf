@@ -2,6 +2,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Components/StaticMeshComponent.h"
 #include "Course/CourseDownloads.h"
+#include "Course/CourseLoadingSubsystem.h"
 #include "Course/GolfCourseSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -238,11 +239,16 @@ namespace
                     return true;
                 Setup.TeeIndex = Course.Layout[0].Tees.Num() - 1;
                 Controller->StartCourse(Course, Setup);
+                const UCourseLoadingSubsystem* Loading = Controller->GetGameInstance()->GetSubsystem<UCourseLoadingSubsystem>();
+                Test->TestTrue(TEXT("The loading screen covers the course load"), Loading && Loading->IsShowing());
                 bStarted = true;
                 return false;
             }
             auto* Mode = W.GetAuthGameMode<AUOpenGolfGameMode>();
             if (!Mode || Mode->GetCourse() != &Course)
+                return false;
+            // The screen closes on its own once the course has settled (at most CourseLoad::PostLoadCapS after the level loads).
+            if (const UCourseLoadingSubsystem* Loading = W.GetGameInstance()->GetSubsystem<UCourseLoadingSubsystem>(); Loading && Loading->IsShowing())
                 return false;
             if (ExpectedHoles > 0)
                 Test->TestEqual(TEXT("Downloaded hole count matches the recipe"), Course.Layout.Num(), ExpectedHoles);

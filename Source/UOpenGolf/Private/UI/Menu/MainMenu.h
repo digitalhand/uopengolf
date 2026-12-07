@@ -18,6 +18,7 @@ class SVerticalBox;
 class SBox;
 class SButton;
 class SOverlay;
+class SRoundSetup;
 
 class SMainMenu : public SCompoundWidget
 {
@@ -92,7 +93,13 @@ private:
     /** Back to the browser from the Round setup page. */
     void CloseRoundSetup();
     bool IsRoundSetupOpen() const { return SetupCourse.IsValid(); }
+    /**
+     * Escape first puts back a golfer name being typed (Settings › Player, or a Club House card), so leaving does not
+     * save it as the field loses focus. False when no name is being typed.
+     */
+    bool CancelNameEdit();
     TSharedPtr<SBox> RoundSetupHost;
+    TWeakPtr<SRoundSetup> RoundSetupPage;
     TWeakPtr<SWidget> BrowserFocus;
     TWeakObjectPtr<const UGolfCourseDefinition> SetupCourse;
     /** After a course round: the course, strokes against par, Play again and Courses. */

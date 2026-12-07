@@ -229,7 +229,7 @@ For terrain and vegetation shimmer, use `UOpenGolf.Visual.RangeTerrain` in Play
 and `Assets/Scripts/grass_stability.py --profile terrain`. The older RangeAssets views above
 remain useful for the ball and flag; they are not the coastal shimmer baseline.
 Compare equal-sized sequences at fixed cameras and AA settings, including grass on/off
-and slow camera motion. See [phase status](PhasesStatus.md#rendered-stability)
+and slow camera motion. See [phase status](PhasesStatus.md)
 for later stability measurements and remaining checks.
 
 `UOpenGolf.Range.ShotTrail`
@@ -270,7 +270,7 @@ every frame.
 
 ## Adjust daylight and clouds
 
-Select **Course Environment** in the Outliner. Its profile holds the sun path and morning fog. Enable **Override Starting Settings** to save a different starting time or cloud coverage for the map. **Preview Animation in Editor** needs Realtime and does not save its elapsed time.
+Select **Environment_Daylight** in the Outliner. Its profile holds the sun path and morning fog. Enable **Override Starting Settings** to save a different starting time or cloud coverage for the map. **Preview Animation in Editor** needs Realtime and does not save its elapsed time.
 
 During play, open **Settings → Environment** for Morning, Day and Sunset presets, time, cloud coverage and
 movement. Sunset uses the brighter late-day light at 0.8. The time slider and automatic daylight can reach

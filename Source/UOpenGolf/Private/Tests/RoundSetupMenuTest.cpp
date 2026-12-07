@@ -21,7 +21,7 @@
 #include "UI/Menu/RoundSetupPanels.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SEditableText.h"
 #include "Engine/Texture2D.h"
 #include "Widgets/Input/SSlider.h"
 
@@ -305,18 +305,61 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
             !Reply(200, TEXT(R"({"id":"visitor","display_name":"Saved name"})")))
             return false;
         TestTrue(TEXT("The guest takes the name saved to their profile"), Signed->GetSetup().PlayerNames().Contains(TEXT("Saved name")));
-        if (!Press(Signed, TEXT("Edit name"))) return false;
-        const auto Field = StaticCastSharedPtr<SEditableTextBox>(RenderedPlay::FindWidget(Signed, TEXT("SEditableTextBox")));
-        if (!TestTrue(TEXT("The guest's name can be edited"), Field.IsValid())) return false;
-        Field->SetText(FText::FromString(TEXT("Updated name")));
-        if (!Press(Signed, TEXT("Save name"))) return false;
+        // The name on the card is the field: click it, type, and Enter (or clicking away) saves; no Edit or Save buttons.
+        TestFalse(TEXT("No Edit name button"), RenderedPlay::FindButton(Signed, TEXT("Edit name")).IsValid());
+        TestFalse(TEXT("No Save name button"), RenderedPlay::FindButton(Signed, TEXT("Save name")).IsValid());
+        const int32 GuestSeat = Signed->GetSetup().Players.IndexOfByPredicate([](const FOpenGolfRoundPlayer& Player) { return Player.AccountId == TEXT("visitor"); });
+        // Found again each time: a save's reply rebuilds the cards.
+        auto Field = [&] { return StaticCastSharedPtr<SEditableText>(RenderedPlay::WithTag(Signed, SRoundSetup::ProfileNameTag(GuestSeat))); };
+        auto Type = [&](const FString& Text)
+        {
+            // Character input, as a player types: SetText would replace the field's bound text.
+            Field()->SelectAllText();
+            const TSharedPtr<SWidget> Editable = Field();
+            for (const TCHAR Character : Text)
+                Editable->OnKeyChar(FGeometry(), FCharacterEvent(Character, FModifierKeysState(), 0, false));
+            Refresh(Signed);
+        };
+        auto Enter = [&]
+        {
+            // Through SWidget, as Slate delivers it: SEditableText keeps its key handlers protected.
+            const TSharedPtr<SWidget> Editable = Field();
+            Editable->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0));
+            Refresh(Signed);
+        };
+        if (!TestTrue(TEXT("The guest's name is a field on their card"), Field().IsValid())) return false;
+        TestEqual(TEXT("It shows the saved name"), Field()->GetText().ToString(), FString(TEXT("Saved name")));
+        TestFalse(TEXT("The name can be typed into at once"), Field()->IsTextReadOnly());
+        Enter();
+        TestEqual(TEXT("Enter on an untouched name sends nothing"), Replies.Num(), 0);
+        Type(TEXT("Saved name"));
+        Enter();
+        TestEqual(TEXT("Typing the same name sends nothing"), Replies.Num(), 0);
+        TestTrue(TEXT("And ends the edit"), Signed->CanStart());
+        Type(TEXT("Throwaway"));
+        TestEqual(TEXT("Typing sends nothing"), Replies.Num(), 0);
+        TestFalse(TEXT("A name being typed holds the round"), Signed->CanStart());
+        TestTrue(TEXT("Escape cancels the name being typed"), Signed->CancelNameEdit());
+        Refresh(Signed);
+        TestEqual(TEXT("Escape puts the saved name back"), Field()->GetText().ToString(), FString(TEXT("Saved name")));
+        TestTrue(TEXT("Escape lets the round start"), Signed->CanStart());
+        TestFalse(TEXT("Nothing left to cancel"), Signed->CancelNameEdit());
+        Type(TEXT("Updated name"));
+        Enter();
         TestEqual(TEXT("The guest owns this name edit"), SentToken, FString(TEXT("guest")));
+        TestTrue(TEXT("The name waits while it saves"), Field()->IsTextReadOnly());
+        TestTrue(TEXT("The card says it is saving"), RenderedPlay::HasText(Signed, TEXT("Saving…")));
         if (!Reply(503, TEXT("{}"))) return false;
         TestTrue(TEXT("The previous name is still used for scoring"), Signed->GetSetup().PlayerNames().Contains(TEXT("Saved name")));
-        if (!Press(Signed, TEXT("Save name")) ||
-            !Reply(200, TEXT(R"({"id":"visitor","display_name":"Updated name"})")))
+        TestEqual(TEXT("A failed save keeps the typed name"), Field()->GetText().ToString(), FString(TEXT("Updated name")));
+        TestFalse(TEXT("A failed save can be tried again"), Field()->IsTextReadOnly());
+        TestTrue(TEXT("The card offers Enter again"), RenderedPlay::HasText(Signed, TEXT("Could not save the name. Press Enter to try again.")));
+        Enter();
+        if (!Reply(200, TEXT(R"({"id":"visitor","display_name":"Updated name"})")))
             return false;
         TestTrue(TEXT("Scorecards receive the saved name"), Signed->GetSetup().PlayerNames().Contains(TEXT("Updated name")));
+        TestEqual(TEXT("The card shows the saved name"), Field()->GetText().ToString(), FString(TEXT("Updated name")));
+        TestTrue(TEXT("A saved name lets the round start"), Signed->CanStart());
 
         const auto Next = SNew(SRoundSetup).Style(&Style).Course(Savanna).Setup(RoundConditions::Defaults(*Savanna, Preferences)).Online(Session);
         TestEqual(TEXT("Both golfers return on a different course"), Next->GetSetup().PlayerNames(),

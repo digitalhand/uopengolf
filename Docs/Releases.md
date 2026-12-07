@@ -73,7 +73,9 @@ NVIDIA's downloads outside the checkout and set the corresponding variable in th
 
 - Windows uses `UOPENGOLF_DLSS_UNREAL_PLUGIN` with NVIDIA's UE 5.8 DLSS 4.5 plugin
   archive version 8.9.0. For a local build, run
-  `python -B Assets/Scripts/install_windows_dlss.py <archive>` before building.
+  `python -B Assets/Scripts/install_windows_dlss.py <archive>` before building. With the variable set, or
+  `Plugins/NVIDIA/DLSS` present, the package start check also fails unless the game mounts the DLSS plugin (see
+  [Package](Development.md#package-windows-and-linux)).
 - Linux uses `UOPENGOLF_DLSS_SDK` with the extracted NVIDIA DLSS SDK 310.9.16
   directory containing `include`, `lib` and `LICENSE.txt`. Set this variable before
   building locally to include the native Vulkan backend.
@@ -302,7 +304,18 @@ the release page instead.
 The installer (`Assets/Installer/UOpenGolf.iss`, Inno Setup 6) installs per user, without an
 administrator prompt, to `%LOCALAPPDATA%\Programs\UOpenGolf`, with a Start menu entry and an
 uninstaller in **Apps**. Its `AppId` must never change: it is how a newer Setup finds an
-existing install. To build one locally after `ue.ps1 Package`:
+existing install.
+
+`ue.ps1 Package` passes `-prereqs`, so every Windows package carries the engine's Microsoft Visual
+C++ Runtime installers in `Engine\Extras\Redist\en-us`. The top-level `UOpenGolf.exe` is the
+engine's launcher stub: it won't start the game when the runtime is missing or older than the
+engine needs, and offers to run those installers. Setup makes the same check, against the bundled
+installer's version, which `build_installer.ps1` reads. When the runtime is needed, Setup lists it
+on the Ready page and runs the installer after copying the files. That step alone asks for
+administrator approval, including during an in-game update. If it is declined or fails, Setup
+still finishes, and the launcher stub offers the install again.
+
+To build an installer locally after `ue.ps1 Package`:
 
 ```powershell
 powershell -File Assets\Installer\build_installer.ps1 -PackageDir Packaged\Windows -Version 0.1.0 -OutputDir Packaged\dist

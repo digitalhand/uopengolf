@@ -1,5 +1,10 @@
 # Designing realistic golf courses: research and starting points
 
+> **Status, 2026-12-03.** The research below dates from 13 November, before the
+> [Course Designer](course_designer.md) existed. The Course Designer now builds real courses from OpenStreetMap and
+> public lidar elevation data: Hunter Ranch was built with it and ships as a downloadable course pack. The QGIS and
+> Blender workflows here are the manual alternative, for hand-shaped terrain.
+
 Research checked: **13 November 2026**. This guide helps choose an authoring workflow for
 real-world recreations and realistic fictional courses. Recommendations are research judgments;
 the external tools and import paths described here have not been tested together in this project.
@@ -11,7 +16,7 @@ the external tools and import paths described here have not been tested together
 - [Understand the four jobs](#understand-the-four-jobs)
 - [Compare the options](#compare-the-options)
 - [Golf-specific tools and examples](#golf-specific-tools-and-examples)
-- [What your Godot designer already provides](#what-your-godot-designer-already-provides)
+- [The earlier Godot designer](#the-earlier-godot-designer)
 - [Workflow for a real course](#workflow-for-a-real-course)
 - [Workflow for a fictional course](#workflow-for-a-fictional-course)
 - [What makes the result realistic](#what-makes-the-result-realistic)
@@ -116,7 +121,7 @@ usable across engines. Their public getting-started version list dates to March 
 
 **Why study it:** golf surface construction and a complete course-art workflow are closer to
 your problem than a general terrain generator. **Before adopting it:** establish the current
-download, licence, supported Blender version, and which tutorial steps depend on Unity or GSPro.
+download, licence, supported Blender version, and which tutorial steps depend on Unity or on a third-party simulator.
 The public site directs readers toward its community for help. The word “Open” in its name
 does not establish an open-source licence. Treat it as a workflow lead until those details are resolved.
 
@@ -153,26 +158,12 @@ studio followed by Unreal sculpting and finishing. Read it alongside Infinite Te
 how integrated tools reduce handoffs. Its public guide alone does not establish an open-source
 licence or an export path into this game; it is a product/workflow reference here.
 
-## What your Godot designer already provides
+## The earlier Godot designer
 
-Local inspection of `../open-golf-designer/addons/` found these pieces:
-
-| Existing piece | Research implication |
-| --- | --- |
-| `GolfCourseProject.cs`, hole and tee definitions | Course metadata and marker concepts already exist |
-| `TerrainImportProfile.cs` | Source heightmap, point cloud, boundaries, overlays, GeoJSON, CRS, resolution and scale settings are already represented |
-| `GolfCourseDesignDock.cs` | The UI exposes GDAL/PDAL tools and hole/bunker inputs inside the Godot editor |
-| `GeoJsonCourseLayoutImporter.cs` | Existing geographic-layout import logic is worth reviewing before defining another layout workflow |
-| `CourseExportService.cs` | Writes `course.json`, `course.gd` and `course.tscn`, referencing a shared Godot base scene |
-
-The useful distinction for research is between **the design information** and **the editor/export
-integration**. Terrain sources, geographic outlines and hole definitions are concepts you can
-retain elsewhere. Godot `Resource` types, `res://` paths, generated scripts and scene inheritance
-make the current implementation engine-specific. Even its JSON currently names a Godot scene.
-
-The inspected sibling directory contained an `addons` tree, rather than a complete runnable
-project at its root. These observations come from source inspection, not an editor run or an
-end-to-end terrain import. No files in that project were changed.
+On 13 November a sibling Godot add-on (`../open-golf-designer/addons/`) was inspected as a possible starting point. It
+already held course, hole and tee definitions, a terrain import profile (heightmap, point cloud, boundaries, GeoJSON,
+CRS and scale) and a GeoJSON layout importer, but exported Godot-specific scenes and scripts. The
+[Course Designer](course_designer.md) took its place for this game, and no importer for its output was built.
 
 ## Workflow for a real course
 
@@ -278,16 +269,13 @@ physical surfaces, cups and hole-play support. Its [reference](../../Plugins/Ope
 describes material-based surface assignments and scripted hole layout. The
 [turf workflow](../TurfWorkflow.md) documents the existing Blender/Unreal grass handoff.
 
-That is useful receiving infrastructure, but it does not establish a ready-made importer for
-the Godot designer's output, OPCD exports, or Infinite Tees packages. An integration would need
-to align terrain, surface classification, tee/pin placement and course metadata with this game's
-systems. Landscape physical-material and collision behavior would need validation if adopting
-a new Landscape-based course route.
+Since this research, the [Course Designer](course_designer.md) has become the importer for public map and elevation
+data. It builds a course's ground as **mesh surfaces** in 64 m squares, with its tees, cups, hole data and course
+pack. There is still no importer for OPCD exports, Infinite Tees packages or the Godot designer's output: each would
+need its terrain, surface classification, tee and pin placement and course metadata aligned with this game's systems.
 
-There are two terrain routes worth evaluating later: **Landscape heightfields** for broad
-terrain/sculpting, and **mesh surfaces** for detailed golf geometry. A combination may be useful,
-provided collision and boundaries agree. This guide makes no decision to replace the current
-terrain implementation.
+**Landscape heightfields** remain untested here. Their physical-material and collision behaviour would need
+validation before a Landscape-based course route could be adopted.
 
 When reading Epic documentation, select **Unreal 5.8** to match this repository's documented
 5.8.4 baseline; unversioned documentation links can default to newer engine versions.

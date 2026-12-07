@@ -7,13 +7,12 @@ class FJsonObject;
 class SBox;
 class SVerticalBox;
 class SScrollBox;
-class SEditableTextBox;
 template<typename ItemType> class SListView;
 
 /**
- * The display name while the player edits it. The host may own it, so a page rebuild keeps a name being typed. The
- * name saves when the field commits (Enter, or focus moving away) and Escape cancels; a failed save keeps the typed name
- * for another try. It is cleared when the account changes.
+ * The display name while the player edits it. The host may own it, so a page rebuild keeps a name being typed. Typing
+ * into the name starts the edit (there is no edit button); the name saves when the field commits (Enter, or focus moving
+ * away) and Escape cancels; a failed save keeps the typed name for another try. It is cleared when the account changes.
  */
 struct OPENGOLFONLINE_API FOpenGolfDisplayNameEdit : public TSharedFromThis<FOpenGolfDisplayNameEdit>
 {
@@ -100,7 +99,6 @@ private:
     TSharedPtr<SScrollBox> Scroll, ShotScroll;
     TSharedPtr<FOpenGolfDisplayNameEdit> DisplayNameEdit;
     TFunction<TSharedRef<SWidget>()> ProfileAside;
-    TSharedPtr<SEditableTextBox> NameField;
     TSharedPtr<SListView<TSharedPtr<FJsonObject>>> HistoryList;
     TArray<TSharedPtr<FJsonObject>> HistoryRows;
     int32 SeenShape = -1;

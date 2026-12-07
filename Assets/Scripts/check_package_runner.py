@@ -44,7 +44,9 @@ def check_engine(engine: Path, system: str) -> None:
         if system == "Linux" else
         ["Binaries/Win64/UnrealEditor.exe", "Binaries/Win64/UnrealEditor-Cmd.exe",
          "Build/BatchFiles/Build.bat", "Build/BatchFiles/RunUAT.bat",
-         "Binaries/ThirdParty/Python3/Win64/python.exe"]
+         "Binaries/ThirdParty/Python3/Win64/python.exe",
+         # Packaged with -prereqs; Setup and the launcher stub install them for players.
+         "Extras/Redist/en-us/vc_redist.x64.exe", "Extras/Redist/en-us/vc_redist.arm64.exe"]
     )
     require_files([engine / "Engine" / tool for tool in tools], "Repair the Unreal Engine installation.")
 

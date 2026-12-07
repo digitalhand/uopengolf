@@ -64,7 +64,7 @@ namespace
                 FOpenGolfPermissionTestAccess::Set(Controller->GetWorld());
                 Controller->SetReplayPanelOpen(true);
                 FSlateAttributeMetaData::UpdateAllAttributes(*Hud, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
-                Test->TestEqual(TEXT("Test-shot panel hides indicator with HUD"), Hud->GetVisibility(), EVisibility::Collapsed);
+                Test->TestEqual(TEXT("HUD stays up with the test-shot panel"), Hud->GetVisibility(), EVisibility::SelfHitTestInvisible);
                 Controller->SetReplayPanelOpen(false);
                 ++Stage;
             }

@@ -42,6 +42,8 @@ threading are documented below.
   arbitrary replay frames in hex,
   through the same events as the device.
 - Automatic reconnect with backoff after a dropped link.
+- [Open Connect](#open-connect): a TCP listener (default port 4921) that takes shots from any connector app sending
+  Open Connect v1 JSON, through the same events as the Square Home.
 
 ## Requirements
 
@@ -99,6 +101,42 @@ on the range (see [OpenFairway Physics](../../OpenFairwayPhysics/README.md)).
   and opening the device/resolving characteristics has a 30 s overall deadline.
   See [Threading and ownership](#threading-and-ownership) for limits and verification.
 
+## Open Connect
+
+The second provider (`ELaunchMonitorProvider::OpenConnect`) listens for a connector app that sends Open Connect v1
+JSON over TCP, instead of talking to a device. Choose it with `SetProvider`; the game does this from
+**Settings › Launch Monitor › Launch monitor** and starts listening straight away.
+
+- **Endpoint.** `SetOpenConnectEndpoint(Port, bAllowLan)`: port 4921 by default
+  (`LaunchMonitorDefaultOpenConnectPort`), clamped to 1–65535. A change restarts a running listener.
+  - Off (the default) listens on `127.0.0.1`, so only a connector on this computer can attach.
+  - On listens on every interface and accepts only loopback, private (10/8, 172.16/12, 192.168/16) and link-local
+    peers. Connectors are not authenticated, so use it only on a trusted network. Windows may ask to allow the game
+    through the firewall.
+  - `GetOpenConnectAddress()` is where a connector should send shots: `127.0.0.1:<port>`, or this computer's network
+    address with LAN on. Ports below 1024 need root on Linux.
+- **Connect and Disconnect.** `Connect()` starts listening and `Disconnect()` stops it and frees the port. In the
+  game, **C** and **T** (and the Settings page's **Start listening** and **Stop listening**) call them.
+- **States.** Listening is `Connecting`; an attached connector is `Connected`, with its address, then its `DeviceID`,
+  as the device name; a connector's ready flag sets `Ready` and ball ready. A connector that sends shots without
+  readiness flags counts as ready once it shoots. When it detaches, the listener keeps waiting. Auto reconnect and
+  spin mode apply to the Square Home only.
+  - `IsOpenConnectListening()` and `GetOpenConnectLastMessageUtc()` feed the Settings status line ("Listening on …;
+    waiting for a connector.", "Connector attached: …", "Ready: …", with the time since the last message).
+- **Shots.** Each shot arrives through `OnShotReceived` with `Source` "Open Connect", or "Open Connect: <DeviceID>".
+  Optional club data follows through `OnClubDataReceived`.
+  - Back and side spin missing from the message are derived from total spin and axis.
+  - A value outside `LaunchMonitorLimits` rejects the shot. An implausible club field drops only that field.
+- **Replies.** The connector gets 200 for a shot, heartbeat or status message, and 501 with the reason for a rejected
+  message or for a shot the game refused. An object over 64 KB gets 413. On attach, and whenever the club or
+  handedness changes, the listener sends player information (201) with the selected club.
+- **Limits** (`Private/OpenConnect/OpenConnectServer.h`). These apply because the protocol has no authentication.
+  - One connector at a time. A new connection from the same address replaces the old one, as a restarted connector
+    would. One from another address is refused until the current one has been silent for 10 s.
+  - Messages are limited to 20 a second, in bursts of up to 40. A connector that stays over the limit for 5 s is
+    dropped, and so is one that sends 256 KB without completing a message.
+  - If the port is in use, the listener reports the error through `OnError` and stops.
+
 ## Shot and club data
 
 `FLaunchMonitorShot` uses the device's units: ball speed in m/s (`GetBallSpeedMph()` for
@@ -112,7 +150,7 @@ right. Each value has an `ELaunchMonitorValueSource`.
 | `TotalSpinRpm`, `SpinAxisDeg` | rpm, degrees | |
 | `BackSpinRpm`, `SideSpinRpm` | rpm | Derived from total and axis when not measured |
 | `ShotType` | | Full, Putt or Unknown (from the device's metadata byte) |
-| `ShotNumber`, `ReceivedUtc`, `Source` | | Per game instance; `Source` is "Square Home" or "Replay" |
+| `ShotNumber`, `ReceivedUtc`, `Source` | | Per game instance; `Source` is "Square Home", "Open Connect" (or "Open Connect: <DeviceID>"), "Replay" or "Custom" |
 
 `FLaunchMonitorClubData::ShotNumber` names the shot it belongs to. Club data arrives up to
 about a second after the shot; fields the device did not measure have their `bHas…` flag
@@ -188,22 +226,38 @@ verified on Linux; on Windows they still need hardware verification.
 
 ## Tests
 
+From the repository root:
+
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/ue.ps1 Test -Filter UOpenGolf.LaunchMonitor
+powershell -NoProfile -ExecutionPolicy Bypass -File Assets/Scripts/ue.ps1 Test -Filter UOpenGolf.LaunchMonitor
 ```
 
 | Test | What it checks |
 | --- | --- |
 | `UOpenGolf.LaunchMonitor.Protocol` | Frame decoding, sentinels, signs and commands against open-lm-connector's test expectations |
 | `UOpenGolf.LaunchMonitor.Session` | Handshake timing, heartbeat, arming, club data matching, link loss and reconnecting, with a fake transport and scheduler |
+| `UOpenGolf.LaunchMonitor.ArmRecovery` | A failed arm is retried, repeated notifications re-arm once, and the link drops when arm attempts run out |
+| `UOpenGolf.LaunchMonitor.HeartbeatLoss` | The link drops after two failed heartbeat writes, and a success restarts the count |
+| `UOpenGolf.LaunchMonitor.HeartbeatWatchdog` | One silent heartbeat interval is tolerated; two drop the link |
+| `UOpenGolf.LaunchMonitor.DisconnectDisarm` | Disconnect sends a disarm, ignores shots while it is pending, and releases the link once, after the disarm or its timeout |
+| `UOpenGolf.LaunchMonitor.DirectReconnect` | A known device is reconnected without scanning, with the tuned handshake delays |
+| `UOpenGolf.LaunchMonitor.ReconnectSetting` | Turning auto reconnect off cancels a pending retry, a manual connect still scans, and a provider switch cancels retries |
+| `UOpenGolf.LaunchMonitor.TransportTeardown` | No platform transport callback runs after the transport is destroyed |
 | `UOpenGolf.LaunchMonitor.OperationWait` | Completion, cancellation, shutdown and deadline behavior with a deterministic clock |
 | `UOpenGolf.LaunchMonitor.Cancellation` | Repeated disconnect/reconnect, obsolete completions and worker initialization failure with a fake transport |
 | `UOpenGolf.LaunchMonitor.Replay` | All presets decode, indexed repeat, low wood and mid iron inputs, invalid-index and malformed-frame rejection, and absent club-data clearing |
 | `UOpenGolf.LaunchMonitor.CustomShot` | Typed values arrive exactly with the Custom source, back/side spin derived from total and axis, and out-of-limit or non-finite values rejected |
 | `UOpenGolf.LaunchMonitor.BlueZModel` | BlueZ object mapping: discovery filter, device/address lookup, characteristic resolution per device, error classification and HUD messages |
 | `UOpenGolf.LaunchMonitor.BlueZBus` | Linux only: missing-library reporting, system-bus calls, cancellation without waiting, posting without a reply, adapter property reads (skips without a bus or adapter) |
+| `UOpenGolf.LaunchMonitor.OpenConnect.Protocol` | Splitting the stream into JSON objects (partial, coalesced and oversized objects, junk) and decoding the spec example |
+| `UOpenGolf.LaunchMonitor.OpenConnect.Validation` | Implausible or non-finite ball values reject the shot; an implausible club field is dropped; which addresses count as local |
+| `UOpenGolf.LaunchMonitor.OpenConnect.ServerLimits` | One listener per port, same-address replacement, and dropping flooding, oversized and junk streams |
+| `UOpenGolf.LaunchMonitor.OpenConnect.Loopback` | A connector on 127.0.0.1 attaches, gets player information (201) with the club, and a shot split across two writes arrives with its source |
+| `UOpenGolf.LaunchMonitor.OpenConnect.ReconnectIsolation` | A replacement connector gets only its own replies, reconnects cannot refill the rate allowance, and shutdown stays prompt |
+| `UOpenGolf.LaunchMonitor.Hardware.Square` | Opt-in timing of a real Square Home: connect to Ready, 20 s of notifications, and an optional power cycle. Set `OLM_SQUARE_HARDWARE=1` (`OLM_SQUARE_POWER_CYCLE=1` for the power cycle) |
 
-None of these need hardware. `BlueZBus` talks to the local BlueZ daemon when one is running.
+Only `Hardware.Square` needs a device, and it does nothing unless `OLM_SQUARE_HARDWARE=1` is set. `BlueZBus` talks
+to the local BlueZ daemon when one is running. The Open Connect tests open local TCP ports.
 
 ## Linux troubleshooting
 
@@ -244,7 +298,8 @@ Source/OpenLaunchMonitor/
   Private/Bluetooth/        Transport interface and BlueZ object mapping (all platforms)
   Private/Windows/          C++/WinRT Bluetooth LE transport
   Private/Linux/            BlueZ transport over runtime-loaded sd-bus
-  Private/Tests/            Protocol, session, replay and BlueZ automation tests
+  Private/OpenConnect/      Open Connect JSON protocol and TCP listener
+  Private/Tests/            Protocol, session, replay, Open Connect, BlueZ and hardware automation tests
 ```
 
 ## License

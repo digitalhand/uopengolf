@@ -1,18 +1,26 @@
 # Plugins
 
 - [`OpenLaunchMonitor/`](OpenLaunchMonitor/README.md): launch-monitor input (Square
-  Home over Bluetooth LE on Windows and Linux, plus replay shots).
+  Home over Bluetooth LE on Windows and Linux, Open Connect connector apps over TCP, plus replay shots).
 - [`OpenFairwayPhysics/`](OpenFairwayPhysics/README.md): native golf ball physics (fitted
   flight, impact, roll, greens and cups), with a ball actor that uses Chaos scene queries for contact.
 - [`OpenGolfCourse/`](OpenGolfCourse/README.md): reusable course kit. Surface materials
   declare OpenFairway surfaces through physical materials; it also has a waving flagstick,
   a marked golf ball and turf grass, with editable Blender sources.
-
 - [`OpenGolfSavanna/`](OpenGolfSavanna/README.md): open-licence trees, ground textures and understory.
+- [`OpenGolfEnvironment/`](OpenGolfEnvironment/README.md): reusable sun, sky, clouds and morning mist.
+- [`OpenGolfOnline/`](OpenGolfOnline/Docs/Integration.md): sign-in, secure sessions and the shared player API; see
+  also [Shared accounts](../Docs/OnlineIntegration.md).
 - [`OpenGameUpdate/`](OpenGameUpdate/README.md): in-game updates from GitHub Releases (check, verified
   download, installer start). No UI or game code; the game draws the update screen.
+- `OpenGolfLinuxDLSS/`: the native Vulkan DLSS backend for Linux. It links NVIDIA's SDK only when
+  `UOPENGOLF_DLSS_SDK` points at it; otherwise the Linux build offers TSR only (see
+  [Runner setup](../Docs/Releases.md#runner-setup)).
+- `HunterRanch/`: the Hunter Ranch course content, shipped as a downloadable course pack (see
+  [Course Designer](../Docs/CourseDesign/course_designer.md) and [notices](HunterRanch/NOTICE.md)).
 
-Each plugin README links to its usage, technical reference and limitations. See
-[architecture](../Docs/Architecture.md) for how they fit together.
+Most plugin READMEs link to their usage, technical reference and limitations; OpenGolfOnline keeps its guide in
+`Docs/Integration.md`. See [architecture](../Docs/Architecture.md) for how they fit together.
 
+`Plugins/NVIDIA/` is a local, ignored copy of NVIDIA's Windows DLSS plugin, installed by `install_windows_dlss.py`.
 Restricted packs are never committed or put in Git LFS.

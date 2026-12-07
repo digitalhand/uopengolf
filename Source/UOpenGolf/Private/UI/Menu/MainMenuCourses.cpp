@@ -129,6 +129,7 @@ void SMainMenu::OpenRoundSetup(const UGolfCourseDefinition& Course)
             Controller->StartCourse(*Picked, Setup);
         });
     RoundSetupHost->SetContent(Page);
+    RoundSetupPage = Page;
     if (FSlateApplication::IsInitialized() && Page->GetPreferredFocus().IsValid())
         FSlateApplication::Get().SetKeyboardFocus(Page->GetPreferredFocus(), EFocusCause::Navigation);
 }
@@ -138,6 +139,7 @@ void SMainMenu::CloseRoundSetup()
     if (!IsRoundSetupOpen())
         return;
     SetupCourse.Reset();
+    RoundSetupPage.Reset();
     if (RoundSetupHost.IsValid())
         RoundSetupHost->SetContent(SNullWidget::NullWidget);
     if (TSharedPtr<SWidget> Previous = BrowserFocus.Pin(); bCoursesVisible && Previous.IsValid())

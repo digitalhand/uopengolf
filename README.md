@@ -3,7 +3,7 @@ Physics, Freedom, Golf!
 
 An open-source golf simulation game for Windows and Linux using Unreal Engine. We aim at being a fully open source, golf gaming simulation project. Contributors welcome, see [CONTRIBUTING.md](CONTRIBUTING.md) section. 
 
-Supports Launch Monitor, and OpenAPI Connectivity
+Supports the Square Home launch monitor over Bluetooth, and other launch monitors through Open Connect connector apps.
 
 ![The public savanna range](Assets/Images/public_range.png)
 
@@ -25,9 +25,6 @@ Install from [Releases](https://github.com/digitalhand/uopengolf/releases). Ever
 
 - For developers. All code and assets are fully open source, most using MIT license. See below [Build and editor setup](Docs/Development.md)
 
-Run these commands from the repository root.
-
-
 For toolchain and graphics requirements, see [Development](Docs/Development.md).
 
 ## Publishing and updating courses
@@ -41,6 +38,8 @@ Maintainers can publish a course for Windows and Linux against a compatible game
 - [Tests and validation](Docs/Testing.md)
 - [CI and releases](Docs/Releases.md)
 - [Architecture](Docs/Architecture.md) and [plugins](Plugins/README.md)
+- [Shared accounts and online play](Docs/OnlineIntegration.md)
+- [Course Designer](Docs/CourseDesign/course_designer.md) and [course design guides](Docs/CourseDesign/README.md)
 - [Content naming and layout](Docs/ContentNaming.md)
 - [Range assets](Docs/RangeAssets.md), [course turf recipe](Docs/CourseTurf.md), [turf boundaries](Docs/TurfBoundaries.md), [map building standard](Docs/CourseDesign/map_building_standard.md) and [Blender turf workflow](Docs/TurfWorkflow.md)
 - Physics: [how it works](Plugins/OpenFairwayPhysics/Docs/Reference.md) and [accuracy against reference shots](Plugins/OpenFairwayPhysics/Docs/Accuracy.md)

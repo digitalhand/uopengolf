@@ -1,5 +1,9 @@
 # Recreating Hunter Ranch Golf Course
 
+> **Status, 2026-12-03.** Hunter Ranch has since been built by the [Course Designer](course_designer.md) from
+> OpenStreetMap and public lidar elevation data, and ships as a downloadable course pack. This walkthrough, from
+> 13 November, is the manual QGIS and Blender alternative; it is not how the shipped course was made.
+
 Research checked: **13 November 2026**.
 
 This walkthrough explains how to recreate **Hunter Ranch Golf Course, 4041 Highway 46 East,
@@ -9,9 +13,9 @@ Unreal Open Golf for evaluation and play. The address is confirmed on the
 
 **First milestone: one recognisable, correctly scaled Hole 1 with working ground collision,
 surface types, a tee and a cup.** Extend the proven process to all 18 holes afterward.
-This is an authoring guide, not a tested automated import pipeline. No Hunter Ranch datasets
-have been downloaded or imported for this document; exact tile coverage, dates and accuracy
-must be checked during the acquisition steps below.
+This is a manual authoring guide, not a tested pipeline. Its steps were not run for the shipped course, which the
+Course Designer built from its own downloads; check exact tile coverage, dates and accuracy during the acquisition
+steps below.
 
 Return to the [course-design research guide](README.md) for tool comparisons.
 
@@ -35,27 +39,10 @@ Return to the [course-design research guide](README.md) for tool comparisons.
 
 ## Detailed companion guides
 
-Use the following reading order for menu-by-menu instructions, settings, examples and checks.
+For menu-by-menu instructions, settings, examples and checks, follow the companion guides in the
+[reading order](hunter_ranch_workflow.md#read-and-work-in-order): references, setup, site boundary, elevation and
+imagery, QGIS terrain and layout, Blender, export, Unreal, environment, full course, and validation throughout.
 The original numbered walkthrough below remains the concise overview.
-
-| Order | Guide | Deliverable |
-| --- | --- | --- |
-| 1 | [References](hunter_ranch_references.md) | Verified hole identity and source register |
-| 2 | [Setup](hunter_ranch_setup.md) | Tools, version record and project folders |
-| 3 | [Site boundary](hunter_ranch_site_boundary.md) | Study polygon and context extent |
-| 4 | [Elevation and imagery](hunter_ranch_elevation_imagery.md) | Source data with metadata |
-| Optional | [LiDAR processing](hunter_ranch_lidar_processing.md) | Derived ground raster if required |
-| 5 | [QGIS terrain](hunter_ranch_qgis_terrain.md) | Validated geographic elevation master |
-| 6 | [QGIS layout](hunter_ranch_qgis_layout.md) | Surface, route and marker layers |
-| 7 | [Blender](hunter_ranch_blender.md) | Detailed first-hole mesh and source file |
-| 8 | [Export and coordinates](hunter_ranch_export_coordinates.md) | Calibrated mesh and marker handoff |
-| 9 | [Unreal](hunter_ranch_unreal.md) | Imported terrain and gameplay integration checklist |
-| Optional | [Landscape](hunter_ranch_landscape.md) | Alternative broad terrain representation |
-| 10 | [Environment](hunter_ranch_environment.md) | Scenery with measured performance cost |
-| 11 | [Full course](hunter_ranch_full_course.md) | Consistent 18-hole assembly |
-| Throughout | [Validation](hunter_ranch_validation.md) | Recorded evidence and completion gates |
-| As needed | [Troubleshooting](hunter_ranch_troubleshooting.md) | Diagnosis and recovery procedures |
-| Reference | [Resources](hunter_ranch_resources.md) | Official manuals, glossary and learning order |
 
 ## Workflow sequence
 

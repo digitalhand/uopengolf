@@ -12,8 +12,9 @@ class SHoleMinimap;
  * The HUD's hole map, bottom left: a header naming the lie with, in a course round, what it takes off the shot ("Rough
  * −8%" and "Spin −25%"), the map (SHoleMinimap), and a footer with the pin's elevation above or below the ball in feet
  * and inches. Left clicks on the header and footer are absorbed so
- * they never place the ball in the world behind them; other buttons pass through, as on the map. Hidden with the map
- * until the range has a picture.
+ * they never place the ball in the world behind them; other buttons pass through, as on the map. A corner button
+ * in the footer toggles the map's size. Hidden with the map until the range has a picture, and while the Test shots
+ * panel is open in the same corner.
  */
 class SHoleMapPanel : public SCompoundWidget
 {
@@ -32,6 +33,9 @@ private:
     static TSharedRef<SWidget> MakeBar(FName WidgetTag, float Height, const TSharedRef<SWidget>& Left, const TSharedRef<SWidget>& Right);
     TSharedRef<SWidget> MakeHeader();
     TSharedRef<SWidget> MakeFooter();
+    TSharedRef<SWidget> MakeResizeButton();
+    float GetMapScale() const { return bExpanded ? 1.5f : 1.0f; }
+    FText GetResizeAction() const;
     /** Rebuilds the header and footer text when what it shows has changed. */
     void Refresh();
 
@@ -39,6 +43,8 @@ private:
     TSharedPtr<SHoleMinimap> Map;
     FSlateRoundedBoxBrush PanelBrush{HudStyle::MapPanelColor(), HudStyle::TileRadius + 2.0f, HudStyle::MapEdgeColor(), 1.0f};
     FSlateRoundedBoxBrush ShadowBrush{HudStyle::MapShadowColor(), HudStyle::TileRadius + 3.0f};
+    FButtonStyle ResizeStyle;
+    bool bExpanded = false;
 
     FText Lie, LieCut, SpinCut, Elevation;
 };
