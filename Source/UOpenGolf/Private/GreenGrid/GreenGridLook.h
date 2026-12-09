@@ -26,12 +26,12 @@ namespace GreenGridLook
 
     /**
      * Line colours are a height map of the green, the same from any view: red on its lowest ground, yellow halfway up and
-     * green on its highest, blended smoothly between (in sRGB). The range is the green's own, from the lowest to the
-     * highest point the lines cross. Bright greens, so high lines still stand out on the turf.
+     * blue on its highest, blended smoothly between (in sRGB). The range is the green's own, from the lowest to the
+     * highest point the lines cross. A bright blue, so high lines stand out on the turf.
      */
     constexpr FColor LowColor(215, 30, 30);
     constexpr FColor MidColor(255, 225, 60);
-    constexpr FColor HighColor(90, 225, 110);
+    constexpr FColor HighColor(40, 130, 255);
     /**
      * Flat ground is white: below FlatGrade the line is all white, and it takes on its height colour fully by
      * FullColourGrade. Greens rarely pass 3 %.

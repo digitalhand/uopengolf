@@ -130,7 +130,7 @@ checked.
 - **Bottom left: hole map.** A view of the hole from above, tee at the bottom and flag at the top, with the
   ball as a white dot. Shading and contour lines show the ground's rise and fall. The view zooms in on the ball and
   the flag as you play, and holds still while the ball flies.
-  - **Header:** your lie (Tee, Fairway, Rough, Bunker, Green, Fringe and so on). In a course round:
+  - **Header:** your lie (Tee, Fairway, Rough, Bunker, Green, Fringe and so on). In Training and in a course round:
     - Beside the lie is what the lie takes off your ball speed with the selected club, for example **Rough −8%**.
     - On the right is what it takes off your spin, for example **Spin −25%**.
     - Both are blank where the lie costs nothing (see [Lie penalties](#lie-penalties)).
@@ -149,14 +149,14 @@ checked.
     - One line runs through the hole. Once your ball waits for its shot, the lines run along and across your putt.
     - The grid appears once your ball, or your view, is within 100 ft (about 33 yd) of the hole.
     - The lines' colours are a height map of the green: red on its lowest ground, orange and yellow partway up, and
-      green on its highest. White lines mark flat ground. The colours stay put whichever way you look or putt from,
-      so a putt from red towards green runs uphill and one from green towards red runs downhill.
+      blue on its highest. White lines mark flat ground. The colours stay put whichever way you look or putt from,
+      so a putt from red towards blue runs uphill and one from blue towards red runs downhill.
     - White dots run downhill along the lines. They barely move where the green is nearly flat and run faster the
       steeper it is. An edge without a dot is level.
 
     Under it, the heat map icon switches the **green heat map** on and off. It is drawn on the hole map only, never
     on the course:
-    - It fills the hole's green with the grid's height colours: red on its lowest ground, yellow halfway up and green
+    - It fills the hole's green with the grid's height colours: red on its lowest ground, yellow halfway up and blue
       on its highest. The map's own contour lines still show through.
     - It switches itself on once your ball stops within 150 yd of the pin, so a par 3 of 150 yd or less starts with it
       on, and off when your ball stops farther out. In between, a click on the icon turns it on or off, and your
@@ -305,7 +305,7 @@ scorecard. Its tees and cups are placed from map data (see [Course Designer](Cou
 
 #### Lie penalties
 
-In a course round, a shot from the rough or a bunker plays with less ball speed and spin than your launch monitor
+In Training and in a course round, a shot from the rough or a bunker plays with less ball speed and spin than your launch monitor
 measured. Your launch angle and direction stay as measured. The minimap header shows both cuts before you hit. They
 depend on the kind of club selected:
 
@@ -320,7 +320,8 @@ depend on the kind of club selected:
 - A greenside bunker shot is an explosion shot, so swing harder than you would for the same distance from grass.
 - These are provisional standard values. A course can set its own. Their sources and the estimated parts are in
   [Lie rules](../Plugins/OpenGolfCourse/Docs/Reference.md#lie-rules).
-- Training never applies them, and shot recordings keep the shot as your launch monitor measured it.
+- Training uses the standard values, and only for a ball you place: a ball on the tee costs nothing. Shot recordings
+  keep the shot as your launch monitor measured it.
 
 ### Changing clubs
 

@@ -136,7 +136,7 @@ public:
 
     /**
      * How the round penalises shots from the rough, sand and other lies. Empty plays the standard (the class default of
-     * UOpenGolfLieRules); courses can share one tuned asset or each have their own. Training never penalises a lie.
+     * UOpenGolfLieRules); courses can share one tuned asset or each have their own. Training plays the standard.
      */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Course|Lies")
     TObjectPtr<const UOpenGolfLieRules> LieRules;

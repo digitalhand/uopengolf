@@ -52,10 +52,14 @@ namespace GreenGridBuildTestDetail
     }
 
     /** Some channel well short of full: the colour is not white, nor washed towards it. */
+    /**
+     * Far from white in all channels together: every full height colour is, even the muted blend three quarters of the
+     * way from yellow to blue, while a colour paled towards the white of flat ground is not.
+     */
     bool HasNoWhite(const FLinearColor& Color)
     {
         const FColor C = SRGB(Color);
-        return FMath::Min3(C.R, C.G, C.B) < 120;
+        return 3 * 255 - (int32(C.R) + C.G + C.B) > 200;
     }
 } // namespace GreenGridBuildTestDetail
 
@@ -75,12 +79,14 @@ bool FGreenGridBuildTest::RunTest(const FString&)
 
     TestTrue(TEXT("The green's lowest ground is red"), SameColour(HeightColor(0.0, 0.02), Low) && SRGB(Low).R > 2 * SRGB(Low).G);
     TestTrue(TEXT("Halfway up is yellow"), SameColour(HeightColor(0.5, 0.02), Mid));
-    TestTrue(TEXT("The highest ground is green"), SameColour(HeightColor(1.0, 0.02), High) && SRGB(High).G > SRGB(High).R);
+    TestTrue(TEXT("The highest ground is blue"), SameColour(HeightColor(1.0, 0.02), High)
+        && SRGB(High).B > SRGB(High).R && SRGB(High).B > SRGB(High).G);
     const FColor Orange = SRGB(HeightColor(0.25, 0.02));
     TestTrue(TEXT("A quarter of the way up blends red and yellow"), Orange.R >= SRGB(Low).R && Orange.R <= SRGB(Mid).R
         && Orange.G > SRGB(Low).G + 40 && Orange.G < SRGB(Mid).G - 40);
-    const FColor YellowGreen = SRGB(HeightColor(0.75, 0.02));
-    TestTrue(TEXT("Three quarters up blends yellow and green"), YellowGreen.R < SRGB(Mid).R - 40 && YellowGreen.R > SRGB(High).R + 40);
+    const FColor YellowBlue = SRGB(HeightColor(0.75, 0.02));
+    TestTrue(TEXT("Three quarters up blends yellow and blue"), YellowBlue.R < SRGB(Mid).R - 40 && YellowBlue.R > SRGB(High).R + 40
+        && YellowBlue.B > SRGB(Mid).B + 40 && YellowBlue.B < SRGB(High).B - 40);
     TestTrue(TEXT("Heights beyond the range keep its end colours"),
         SameColour(HeightColor(-1.0, 0.02), Low) && SameColour(HeightColor(2.0, 0.02), High));
     bool bFlatWhite = true, bSlopeColoured = true;
@@ -172,7 +178,7 @@ bool FGreenGridBuildTest::RunTest(const FString&)
         Layout.HighCm > GroundZ + Grade * (GreenRadiusCm - Params.SpacingCm) && Layout.HighCm <= GroundZ + Grade * GreenRadiusCm + 1e-6);
     const double Relief = Layout.HighCm - Layout.LowCm;
     int32 Sloping = 0, Level = 0;
-    bool bHeightColours = true, bLevelWhite = true, bLowRed = false, bHighGreen = false;
+    bool bHeightColours = true, bLevelWhite = true, bLowRed = false, bHighBlue = false;
     TArray<TPair<double, FColor>> ByHeight;
     for (const GreenGrid::FStrip& Strip : Layout.Strips)
     {
@@ -186,7 +192,7 @@ bool FGreenGridBuildTest::RunTest(const FString&)
                 ++Sloping;
                 bHeightColours &= SameColour(Color, HeightColor(Height01, Grade));
                 bLowRed |= Height01 < 0.1 && SRGB(Color).R > 200 && SRGB(Color).G < 100;
-                bHighGreen |= Height01 > 0.95 && SRGB(Color).G > SRGB(Color).R + 100;
+                bHighBlue |= Height01 > 0.95 && SRGB(Color).B > SRGB(Color).R + 100 && SRGB(Color).B > SRGB(Color).G;
                 ByHeight.Emplace(Point.Z, SRGB(Color));
             }
             else if (Point.X < FlatBelowX - Params.GradeStepCm)
@@ -200,16 +206,16 @@ bool FGreenGridBuildTest::RunTest(const FString&)
     TestTrue(TEXT("Every line point on the slope has its height's colour"), bHeightColours);
     TestTrue(TEXT("The level end is white"), bLevelWhite);
     TestTrue(TEXT("The foot of the slope is red"), bLowRed);
-    TestTrue(TEXT("The top of the slope is green"), bHighGreen);
+    TestTrue(TEXT("The top of the slope is blue"), bHighBlue);
     ByHeight.Sort([](const TPair<double, FColor>& A, const TPair<double, FColor>& B) { return A.Key < B.Key; });
-    bool bRedToGreen = true;
+    bool bRedToBlue = true;
     for (int32 Index = 1; Index < ByHeight.Num(); ++Index)
     {
         const FColor Lower = ByHeight[Index - 1].Value, Higher = ByHeight[Index].Value;
         // A step of rounding in each channel of each.
-        bRedToGreen &= int32(Higher.G) - Higher.R >= int32(Lower.G) - Lower.R - 4;
+        bRedToBlue &= int32(Higher.G) - Higher.R >= int32(Lower.G) - Lower.R - 4;
     }
-    TestTrue(TEXT("Climbing the slope, the lines turn from red through yellow to green"), bRedToGreen);
+    TestTrue(TEXT("Climbing the slope, the lines turn from red through yellow to blue"), bRedToBlue);
     GreenGrid::FParams Turned = Params;
     Turned.Axis = FVector2D(0, 1);
     const GreenGrid::FLayout Square = Build(Turned);

@@ -165,9 +165,9 @@ public:
     bool IsBallOnTee() const;
 
     /**
-     * What the ball's lie takes off the next shot with the selected club, from the course's lie rules. Nothing on the tee,
-     * in the cup or in Training. The hole map shows it, and a launch-monitor shot plays it (the recorders keep the shot as
-     * measured).
+     * What the ball's lie takes off the next shot with the selected club, from the course's lie rules (the standard rules in
+     * Training). Nothing on the tee or in the cup. The hole map shows it, and a launch-monitor shot plays it (the
+     * recorders keep the shot as measured).
      */
     FOpenGolfLieCut GetLieCut() const;
 

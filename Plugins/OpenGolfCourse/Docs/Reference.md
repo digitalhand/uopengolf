@@ -209,8 +209,8 @@ Right to left, Helping · right to left, Tailwind and their mirror images.
 
 ### Lie rules
 
-`Play/OpenGolfLieRules.h` holds what a lie takes off a shot in course play. The game applies it to the launch
-monitor's measurement before the ball is launched; recorders keep the shot as measured. Training never applies it.
+`Play/OpenGolfLieRules.h` holds what a lie takes off a shot in course play and Training. The game applies it to the
+launch monitor's measurement before the ball is launched; recorders keep the shot as measured.
 
 - `FOpenGolfLieCut` is a ball-speed percentage and a spin percentage, each held to at most 90%.
 - `FOpenGolfLiePenalty` is one lie's cut for each `EOpenGolfClubGroup`: woods, irons and wedges. The putter is never

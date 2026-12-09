@@ -57,7 +57,7 @@ struct FGreenGridBuilt
 
 /**
  * The green grid: square lines over the current hole's green, coloured as a height map of it (GreenGrid::HeightColor):
- * red on its lowest ground, yellow halfway up and green on its highest, white where it is flat, the same from any view.
+ * red on its lowest ground, yellow halfway up and blue on its highest, white where it is flat, the same from any view.
  * White dots run down every sloping edge, faster where it is steeper. A line passes through the cup and the grid turns
  * with the ball's line to the cup. It is drawn only while the camera or the ball at address is within
  * GreenGridLook::ShowWithinCm (100 ft) of the cup, and neither part is in the hole map's scene capture.

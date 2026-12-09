@@ -154,7 +154,8 @@ edge vertices.
 default, which is the standard. Courses can share one tuned asset.
 
 - `AUOpenGolfGameMode::GetLieCut` is the one source for the penalty, used by the hole-map header and by the shot.
-  - It returns nothing in Training, on the tee box (`OpenGolfPlay::TeeBoxRadiusM`) or in the cup.
+  - It returns nothing on the tee box (`OpenGolfPlay::TeeBoxRadiusM`) or in the cup. Training, with no course, reads
+    the standard rules (`GetLieRules`).
   - Otherwise it reads the ball's surface, its distance to the cup, and the selected club's group
     (`CourseClubs::Group`).
 - `HandleShot` passes the measured launch through `OpenGolfPlay::ApplyLieCut` just before `Launch`. The recorders keep
@@ -227,7 +228,7 @@ The map (`SHoleMinimap`) shows part of the picture through the brush's UV region
   at the clicked distance. The target keeps that distance while the ball stays on the same lie, re-tees included.
   Otherwise it sits at the cup's distance.
 
-The panel's header names the lie. In a course round it also shows `GetLieCut`:
+The panel's header names the lie. It also shows `GetLieCut`:
 - the speed cut beside the lie (`HoleMapLieCut`);
 - the spin cut on the right (`HoleMapSpinCut`).
 
@@ -242,14 +243,14 @@ a 24 px button with an `SHudStatusGlyph` icon, faint (`HudStyle::MapToolColor`) 
 while on. Clicks between and below the tools reach the map. The tools are the green grid, then the green heat map.
 
 **Green grid.** `AGreenGrid` (`Private/GreenGrid/`) lays a 1 m grid over the current hole's green. Its lines are a
-height map of the green: red on its lowest ground, yellow halfway up, green on its highest, and white where it is flat.
+height map of the green: red on its lowest ground, yellow halfway up, blue on its highest, and white where it is flat.
 A white dot runs down every sloping edge.
 - **Layout.** `GreenGrid::Build` is pure. It takes the cup, a direction and two callbacks: whether a point is on the
   green, and the ground's height there.
   - It fills the grid outwards from the cup's node across points on the green, within 40 m and 4,000 points, so
     neighbouring greens stay bare. Lines stop at the green's edge.
   - Each line point takes its colour from its height within the green's range, from the lowest to the highest point
-    the lines cross (`GreenGrid::HeightColor`). The colour blends in sRGB from red through orange and yellow to green.
+    the lines cross (`GreenGrid::HeightColor`). The colour blends in sRGB from red through orange and yellow to blue.
     Where the ground is flatter than 0.75 % it pales towards white, and it is all white below 0.3 %. The colours belong
     to the green, so they are the same from any view and for any putt.
   - The line mesh carries them as vertex colours, linear and computed once per layout on the worker.

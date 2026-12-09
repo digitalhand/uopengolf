@@ -470,7 +470,8 @@ FOpenGolfLieCut AUOpenGolfGameMode::GetLieCut() const
 {
     const UGameInstance* GameInstance = GetGameInstance();
     const auto* LaunchMonitor = GameInstance ? GameInstance->GetSubsystem<UOpenLaunchMonitorSubsystem>() : nullptr;
-    if (!IsCourseRound() || !Ball || !LaunchMonitor || Ball->IsHoled() || IsBallOnTee())
+    // Training penalises a lie too, by the standard rules (GetLieRules without a course).
+    if (!Ball || !LaunchMonitor || Ball->IsHoled() || IsBallOnTee())
         return FOpenGolfLieCut();
     return GetLieRules().CutFor(Ball->GetResult().Surface, GetDistanceToCupM(), CourseClubs::Group(LaunchMonitor->GetClub()));
 }
