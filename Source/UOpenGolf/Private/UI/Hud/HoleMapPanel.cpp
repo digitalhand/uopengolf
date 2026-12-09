@@ -264,6 +264,12 @@ FReply SHoleMapPanel::OnMouseButtonDown(const FGeometry&, const FPointerEvent& E
     return Event.GetEffectingButton() == EKeys::LeftMouseButton ? FReply::Handled() : FReply::Unhandled();
 }
 
+FReply SHoleMapPanel::OnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+    // The second click of a double-click comes here, not to OnMouseButtonDown; the game would read it as a press.
+    return OnMouseButtonDown(Geometry, Event);
+}
+
 void SHoleMapPanel::Refresh()
 {
     using namespace HoleMapPanelDetail;

@@ -13,7 +13,7 @@ class SHoleMinimap;
 /**
  * The HUD's hole map, bottom left: a header naming the lie with, in a course round, what it takes off the shot ("Rough
  * −8%" and "Spin −25%"), the map (SHoleMinimap), and a footer with the pin's elevation above or below the ball in feet
- * and inches. Left clicks on the header and footer are absorbed so
+ * and inches. Left clicks and double-clicks on the header and footer are absorbed so
  * they never place the ball in the world behind them; other buttons pass through, as on the map. A corner button
  * in the footer toggles the map's size. Map tools sit in a column down the map's left edge, top first: small toggles
  * that dim when off (the green grid, then the green heat map). Hidden with the map until the range has a picture, and
@@ -29,6 +29,7 @@ public:
     void Construct(const FArguments& Args);
     virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
     virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+    virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 private:
     EVisibility GetPanelVisibility() const;

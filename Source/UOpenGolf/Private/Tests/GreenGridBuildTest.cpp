@@ -140,6 +140,30 @@ bool FGreenGridBuildTest::RunTest(const FString&)
     TestTrue(TEXT("Lines lie just above the ground"), bOnGround);
     TestTrue(TEXT("Lines stop at the green's edge"), bWithinRim);
     TestTrue(TEXT("The cup's line reaches the green's edge"), FarthestAlongCupRow >= RimAlong(Params.Cup, U) - 1.0);
+    // The rim a little short of a grid point that is off the green: 11.9 squares east of the first cup, where the line
+    // ends, and 11.9 west of the second, where it starts. Both still reach it.
+    for (const double CupX : {10.0, -10.0})
+    {
+        GreenGrid::FParams NearPoint = Params;
+        NearPoint.Cup = FVector2D(CupX, 0);
+        NearPoint.Axis = FVector2D(1, 0);
+        double East = 0, West = 0;
+        for (const GreenGrid::FStrip& Strip : Build(NearPoint).Strips)
+        {
+            if (!Strip.Direction.Equals(FVector2D(1, 0), 1e-9))
+                continue;
+            for (const FVector& Point : Strip.Points)
+            {
+                if (FMath::IsNearlyZero(Point.Y, 1e-6))
+                {
+                    East = FMath::Max(East, Point.X);
+                    West = FMath::Min(West, Point.X);
+                }
+            }
+        }
+        TestTrue(FString::Printf(TEXT("With the cup at x = %.0f, its line reaches the rim at both ends"), CupX),
+            East >= GreenRadiusCm - 1.0 && West <= -GreenRadiusCm + 1.0);
+    }
     // Colours: a height map from the flat west end, the lowest ground, up to the east rim. Points within a grade step of
     // the slope's foot are left out: their grades mix the two sides.
     const double Foot = GroundZ + Grade * FlatBelowX;

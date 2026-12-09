@@ -13,6 +13,7 @@
 #include "UI/Menu/CourseScorecard.h"
 #include "Course/RoundConditions.h"
 #include "UI/Hud/HudNavigation.h"
+#include "UI/Hud/HoleMinimap.h"
 #include "UI/Hud/FrameRateDisplay.h"
 #include "UI/Hud/TrainingControls.h"
 
@@ -499,9 +500,26 @@ void AUOpenGolfPlayerController::SetPlacingBall(bool bPlacing)
 
 void AUOpenGolfPlayerController::HandleLeftClick()
 {
+    PlaceBallAtPointer();
+}
+
+bool AUOpenGolfPlayerController::PlaceBallAtPointer()
+{
+    if (!bPlacingBall)
+        return false;
+    if (const TOptional<FVector2D> OnMap = GetMapPointer())
+        return PlaceBallOnMap(*OnMap);
     FVector2D ScreenPosition;
-    if (bPlacingBall && GetMousePosition(ScreenPosition.X, ScreenPosition.Y) && PlaceBallAtScreen(ScreenPosition))
-        SetPlacingBall(false);
+    if (!GetMousePosition(ScreenPosition.X, ScreenPosition.Y) || !PlaceBallAtScreen(ScreenPosition))
+        return false;
+    SetPlacingBall(false);
+    return true;
+}
+
+TOptional<FVector2D> AUOpenGolfPlayerController::GetMapPointer() const
+{
+    const TSharedPtr<SHoleMinimap> Map = HoleMap.Pin();
+    return Map ? Map->GetPointerWorld() : TOptional<FVector2D>();
 }
 
 bool AUOpenGolfPlayerController::PlaceBallAtScreen(const FVector2D& ScreenPosition)
@@ -515,9 +533,13 @@ bool AUOpenGolfPlayerController::GetBallPlacementPreview(FHitResult& Ground) con
 {
     const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
     const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
+    if (!IsPlacingBall() || !Ball || Ball->IsMoving() || !Mode->CanPlaceTrainingBall())
+        return false;
+    // Over the hole map, the ground at the point the map shows, as a click or A there places it; not the world behind it.
+    if (const TOptional<FVector2D> OnMap = GetMapPointer())
+        return FindMapPlacementGround(*Mode, *OnMap, Ground) && Mode->CanPlaceBallAt(Ground.ImpactPoint);
     FVector2D ScreenPosition;
-    return IsPlacingBall() && Ball && !Ball->IsMoving() && Mode->CanPlaceTrainingBall() &&
-        IsInViewportClient(GetWorld()->GetGameViewport()) && GetMousePosition(ScreenPosition.X, ScreenPosition.Y) &&
+    return IsInViewportClient(GetWorld()->GetGameViewport()) && GetMousePosition(ScreenPosition.X, ScreenPosition.Y) &&
         FindBallPlacementGround(*Mode, ScreenPosition, Ground) && Mode->CanPlaceBallAt(Ground.ImpactPoint);
 }
 
@@ -562,12 +584,6 @@ bool AUOpenGolfPlayerController::PlaceBallOnMap(const FVector2D& World)
         return false;
     SetPlacingBall(false);
     return true;
-}
-
-bool AUOpenGolfPlayerController::GetMapPlacementPreview(const FVector2D& World, FHitResult& Ground) const
-{
-    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    return bPlacingBall && Mode && FindMapPlacementGround(*Mode, World, Ground) && Mode->CanPlaceBallAt(Ground.ImpactPoint);
 }
 
 bool AUOpenGolfPlayerController::IsShortGameView() const

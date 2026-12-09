@@ -164,7 +164,8 @@ checked.
       not saved.
   - **Placing the ball:** while placing (**B** or the ball button), click any point on the map to put the ball on the
     ground there, even ground you cannot see from the camera. Over the map the pointer is a crosshair, with a faint
-    ball where it can go. A click where it cannot go (too steep, off the course, or too close to the hole) leaves you
+    ball where it can go, and the flag shows the distance from there. With a gamepad, move the pointer onto the map
+    and press **A**. A click where it cannot go (too steep, off the course, or too close to the hole) leaves you
     placing; right-click cancels. Outside placement, map clicks aim and never place the ball.
   - When the ball is off the map, an arrow on the edge points to it, and the map shrinks to fit short windows.
 - **Wind** (top centre): the wind speed and an arrow for the way it blows, turned with the

@@ -26,6 +26,8 @@ void SHoleMinimap::Construct(const FArguments& Args)
     SetAccessibleBehavior(EAccessibleBehavior::Custom, FText::FromString(TEXT("Hole map")));
 #endif
     Aerial.DrawAs = ESlateBrushDrawType::Image;
+    if (Controller.IsValid())
+        Controller->SetHoleMap(SharedThis(this));
 }
 
 const AUOpenGolfGameMode* SHoleMinimap::GetMode() const
@@ -78,9 +80,9 @@ void SHoleMinimap::UpdateHeatMap(const AUOpenGolfRange& Range, const AOpenFairwa
 void SHoleMinimap::UpdatePlacementPreview()
 {
     PlacementPreview.Reset();
+    // The controller's own preview, which with the pointer here is this map's point: the flag's label agrees with it.
     FHitResult Ground;
-    if (HoverUV && bHasView && Controller.IsValid() && Controller->IsPlacingBall()
-        && Controller->GetMapPlacementPreview(View.ToWorld(*HoverUV), Ground))
+    if (HoverUV && bHasView && Controller.IsValid() && Controller->GetBallPlacementPreview(Ground))
         PlacementPreview = FVector2D(Ground.ImpactPoint);
 }
 
@@ -230,6 +232,12 @@ FReply SHoleMinimap::OnMouseButtonDown(const FGeometry& Geometry, const FPointer
         Controller->AimToward(View.ToWorld(UV), View.Length / Size.Y);
     // Handled even when nothing changed, so a click on the map never reaches the world under it.
     return FReply::Handled();
+}
+
+FReply SHoleMinimap::OnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+    // Unhandled, the game viewport would read it as a press and place the ball in the world behind the map.
+    return OnMouseButtonDown(Geometry, Event);
 }
 
 FReply SHoleMinimap::OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)

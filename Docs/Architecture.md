@@ -306,7 +306,11 @@ on the course.
 - It traces for the ground from the hole map's sampled height there. The same test as a world click applies: through
   trees, at most about 45°, and `CanPlaceBallAt`.
 - It then places the ball with `PlaceBallAt` and ends placement. A spot the ball cannot take leaves placement on.
-- While hovering, `GetMapPlacementPreview` drives a faint ball under a crosshair.
+- The minimap registers with the controller (`SetHoleMap`). While the pointer is over it,
+  `GetBallPlacementPreview` and `PlaceBallAtPointer` use the map's point instead of the world behind the panel. So the
+  faint ball under the crosshair, the flag's distance label and the gamepad's **A** all match the map.
+- The map and its panel also take double-clicks. Slate sends a double-click's second click as its own event, and the
+  game viewport would read it as a press in the world.
 
 A shot result includes `TerminationReason` (`None`, `Rest`, or `SafetyStop`). A safety stop
 still ends motion and schedules a re-tee, but the HUD labels it interrupted and does not show

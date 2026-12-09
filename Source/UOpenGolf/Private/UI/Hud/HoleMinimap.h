@@ -24,8 +24,9 @@ class AUOpenGolfRange;
  * switches itself on as the ball comes to rest within 150 yd of the cup and off beyond (GreenHeatMap::FAutoSwitch), and
  * the panel's map tool turns it on and off in between. A left click at address aims from the ball toward the clicked
  * point and puts the target there; while placing the ball, it places the ball on the ground there instead, with a faint
- * ball under the pointer where it can go. Other buttons pass through to the game, so a right click still cancels ball
- * placement. Hidden (not drawn, not clickable) until the range has a picture, so there is no empty frame or tooltip
+ * ball under the pointer where it can go. The map registers with the controller (SetHoleMap), so while the pointer is
+ * over it the gamepad's A and the flag's distance label use the point it shows too. Other buttons pass through to the
+ * game, so a right click still cancels ball placement. Hidden (not drawn, not clickable) until the range has a picture, so there is no empty frame or tooltip
  * while it waits or under NullRHI.
  */
 class SHoleMinimap : public SLeafWidget
@@ -45,11 +46,19 @@ public:
     virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
         FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
     virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+    /** Slate sends the second click of a double-click here rather than to OnMouseButtonDown: it is a click all the same. */
+    virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
     virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
     virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
     /** The part of the hole shown now: clicks and marks use it. */
     const FHoleMapFrame& GetView() const { return View; }
+
+    /** The world XY under the pointer while it is over the map; unset while it is elsewhere. */
+    TOptional<FVector2D> GetPointerWorld() const
+    {
+        return HoverUV && bHasView ? TOptional<FVector2D>(View.ToWorld(*HoverUV)) : TOptional<FVector2D>();
+    }
 
     /** The heat map of the green is on: drawn once its picture is ready. Not saved. */
     bool IsHeatMapShown() const { return bHeatMapShown; }

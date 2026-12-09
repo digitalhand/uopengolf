@@ -170,6 +170,37 @@ namespace
                     // Within a couple of the map's pixels, the precision of a click.
                     Test.TestTrue(TEXT("A map click during placement puts the ball at the point the map shows"),
                         FVector2D::Distance(FVector2D(Mode->GetBall()->GetActorLocation()), Spot) < 2.0 * View.Length / MapSize.Y);
+
+                    // With the pointer over the map, the flag's distance preview and the gamepad's A (PlaceBallAtPointer)
+                    // use the point the map shows too, not the world behind the panel.
+                    Test.TestTrue(TEXT("Practice lie placed for the pointer"), Mode->PlaceBallAt(Lie));
+                    Player->SetPlacingBall(true);
+                    const FVector2D At = RenderedPlay::PointOn(*Map, SpotUV);
+                    FSlateApplication::Get().RoutePointerMoveEvent(RenderedPlay::PathAt(Window.ToSharedRef(), At),
+                        RenderedPlay::MouseAt(At, At, false, EKeys::Invalid), false);
+                    FHitResult Preview;
+                    Test.TestTrue(TEXT("Over the map, the placement preview is the point the map shows"), Player->GetBallPlacementPreview(Preview)
+                        && FVector2D::Distance(FVector2D(Preview.ImpactPoint), Spot) < 2.0 * View.Length / MapSize.Y);
+                    Test.TestTrue(TEXT("A over the map places the ball"), Player->PlaceBallAtPointer() && !Player->IsPlacingBall());
+                    Test.TestTrue(TEXT("A over the map puts the ball at the point the map shows"),
+                        FVector2D::Distance(FVector2D(Mode->GetBall()->GetActorLocation()), Spot) < 2.0 * View.Length / MapSize.Y);
+
+                    // Slate sends a double-click's second click as its own event; on the map or the panel's header it
+                    // stops there, where the game would read it as a press and place the ball in the world behind.
+                    Test.TestTrue(TEXT("Practice lie placed for a double-click"), Mode->PlaceBallAt(Lie));
+                    Player->SetPlacingBall(true);
+                    const TSharedPtr<SWidget> Header = RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapHeader"));
+                    if (Test.TestTrue(TEXT("The hole map has a header"), Header.IsValid()))
+                    {
+                        for (const FVector2D Point : {At, RenderedPlay::PointOn(*Header)})
+                        {
+                            const FReply Reply = FSlateApplication::Get().RoutePointerDoubleClickEvent(RenderedPlay::PathAt(Window.ToSharedRef(), Point),
+                                RenderedPlay::MouseAt(Point, Point, true, EKeys::LeftMouseButton));
+                            Test.TestTrue(TEXT("A double-click on the hole map panel stops there"), Reply.IsEventHandled());
+                        }
+                    }
+                    Test.TestTrue(TEXT("A double-click on the map places the ball at the point it shows"), !Player->IsPlacingBall()
+                        && FVector2D::Distance(FVector2D(Mode->GetBall()->GetActorLocation()), Spot) < 2.0 * View.Length / MapSize.Y);
                 }
                 Test.TestTrue(TEXT("Practice lie placed again"), Mode->PlaceBallAt(Lie));
                 PreviousYaw = Player->GetAimYaw();

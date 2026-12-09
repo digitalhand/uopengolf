@@ -163,8 +163,8 @@ GreenGrid::FLayout GreenGrid::Build(const FParams& Params, FIsGreen IsGreen, FHe
     Layout.Nodes = Heights.Num();
 
     // Lines: every row (along U) and column (along V) through a filled point, from one square before its first point
-    // to one square after its last. A sample counts while it is on the green and next to a filled point on its line, so
-    // lines stop at the green's edge, found between the last sample on it and the first off it.
+    // to one square after its last. A sample counts while it is on the green and within one square of a filled point on
+    // its line, so lines stop at the green's edge, found between the last sample on it and the first off it.
     const auto Filled = [&Heights](int32 X, int32 Y) { return Heights.Contains(FIntPoint(X, Y)); };
     TMap<int32, FIntPoint> Rows, Columns;
     for (const TPair<FIntPoint, double>& Node : Heights)
@@ -189,8 +189,17 @@ GreenGrid::FLayout GreenGrid::Build(const FParams& Params, FIsGreen IsGreen, FHe
         for (int32 Sample = (Extent.X - 1) * PerSquare; Sample <= (Extent.Y + 1) * PerSquare; ++Sample)
         {
             const double Along = double(Sample) / PerSquare;
-            const int32 Below = FMath::FloorToInt32(Along), Above = FMath::CeilToInt32(Along);
-            const bool bNear = bRow ? Filled(Below, Fixed) || Filled(Above, Fixed) : Filled(Fixed, Below) || Filled(Fixed, Above);
+            // The points within one square: the two either side of the sample or, on a grid point, it and its two
+            // neighbours. A point off the green is never filled, so its neighbour still finds the edge next to it.
+            int32 Below = FMath::FloorToInt32(Along), Above = FMath::CeilToInt32(Along);
+            if (Below == Above)
+            {
+                --Below;
+                ++Above;
+            }
+            bool bNear = false;
+            for (int32 Point = Below; Point <= Above && !bNear; ++Point)
+                bNear = bRow ? Filled(Point, Fixed) : Filled(Fixed, Point);
             const FVector2D Where = bRow ? At(Along, Fixed) : At(Fixed, Along);
             const bool bOn = bNear && IsGreen(Where);
             if (bOn)
