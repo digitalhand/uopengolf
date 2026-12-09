@@ -20,7 +20,9 @@ public:
         Close,
         Games,
         Expand,
-        Shrink
+        Shrink,
+        GreenGrid,
+        HeatMap
     };
 
     SLATE_BEGIN_ARGS(SHudStatusGlyph) : _Kind(EKind::Record), _Color(FLinearColor::White), _Filled(false) {}

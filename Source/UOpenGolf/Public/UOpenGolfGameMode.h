@@ -12,6 +12,7 @@
 
 class AOpenFairwayBall;
 class ATrainingSession;
+class AGreenGrid;
 class UGolfGimmieIndicator;
 class AUOpenGolfRange;
 class UGolfCourseDefinition;
@@ -49,6 +50,13 @@ public:
      * follows. Without a course (Training) it does nothing.
      */
     void SetRoundGimmie(int32 Feet);
+    /**
+     * The green grid on the current hole's green (AGreenGrid): on until the minimap's switch turns it off. Not saved; a
+     * new world starts with it on.
+     */
+    bool IsGreenGridShown() const { return bShowGreenGrid; }
+    void SetGreenGridShown(bool bShown);
+    AGreenGrid* GetGreenGrid() const { return GreenGrid; }
 
     UFUNCTION(BlueprintPure, Category = "UOpenGolf")
     AOpenFairwayBall* GetBall() const { return Ball; }
@@ -312,4 +320,7 @@ private:
     ELaunchMonitorClub ClubAtRest = ELaunchMonitorClub::Driver;
     UPROPERTY()
     TObjectPtr<UGolfGimmieIndicator> GimmieIndicator;
+    bool bShowGreenGrid = true;
+    UPROPERTY(Transient)
+    TObjectPtr<AGreenGrid> GreenGrid;
 };

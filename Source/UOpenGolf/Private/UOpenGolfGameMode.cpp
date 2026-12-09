@@ -2,6 +2,7 @@
 #include "UOpenGolfGameMode.h"
 #include "OpenGolfSettings.h"
 #include "GolfGimmieIndicator.h"
+#include "GreenGrid/GreenGrid.h"
 #include "GolfCourseDefinition.h"
 #include "Kismet/GameplayStatics.h"
 #include "Course/CourseClubs.h"
@@ -208,7 +209,11 @@ void AUOpenGolfGameMode::StartPlay()
         if (CloudRecorder) CloudRecorder->Retry();
         if (GimmieIndicator && Range)
             GimmieIndicator->UpdateIndicator(Range->Terrain, GetCupLocation(), SessionGimmieFeet,
-                PlayMode == EOpenGolfPlayMode::Hole && !ActiveHole().bPractice && !ActiveHole().bHoled); }),
+                PlayMode == EOpenGolfPlayMode::Hole && !ActiveHole().bPractice && !ActiveHole().bHoled);
+        // The hole's own cup, not a drill's moved one: the grid stays on the green while a target sits out on the range.
+        if (GreenGrid && Range && Range->HasActorBegunPlay())
+            GreenGrid->Update(Range->Terrain, Range->GetOriginalCup().Position, Range->GetTeeLocation(),
+                IsBallAtAddress() ? TOptional<FVector>(Ball->GetActorLocation()) : TOptional<FVector>(), bShowGreenGrid); }),
         0.1f, true);
 
     // Spawn the range before players start so the controller can find the ball.
@@ -763,6 +768,14 @@ void AUOpenGolfGameMode::SetRoundGimmie(int32 Feet)
     UE_LOG(LogUOpenGolfGameMode, Log, TEXT("Round Gimmie: %d ft."), RoundSetup.AppliedGimmieFeet());
 }
 
+void AUOpenGolfGameMode::SetGreenGridShown(bool bShown)
+{
+    bShowGreenGrid = bShown;
+    // At once, rather than at the next grid update.
+    if (GreenGrid)
+        GreenGrid->SetShown(bShown);
+}
+
 void AUOpenGolfGameMode::StartSessionDefaults()
 {
     // A course round plays the conditions picked in its setup; Training plays the Game settings.
@@ -785,5 +798,13 @@ void AUOpenGolfGameMode::StartSessionDefaults()
         GimmieIndicator = NewObject<UGolfGimmieIndicator>(Host, TEXT("GimmieRing"));
         Host->SetRootComponent(GimmieIndicator);
         GimmieIndicator->RegisterComponent();
+    }
+    if (!GreenGrid)
+    {
+        FActorSpawnParameters Params;
+        Params.ObjectFlags |= RF_Transient;
+        GreenGrid = GetWorld()->SpawnActor<AGreenGrid>(AGreenGrid::StaticClass(), FTransform::Identity, Params);
+        if (GreenGrid)
+            GreenGrid->SetShown(bShowGreenGrid);
     }
 }

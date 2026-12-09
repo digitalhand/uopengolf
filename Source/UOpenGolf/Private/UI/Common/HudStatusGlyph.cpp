@@ -61,6 +61,27 @@ void SHudStatusGlyph::Paint(EKind Kind, const FGeometry& Geometry, FSlateWindowE
         Pen.Line({{2, 9}, {7, 9}, {7, 14}});
         Pen.Line({{2, 14}, {7, 9}});
         break;
+    case EKind::GreenGrid:
+    {
+        // A square grid seen lying on the ground: its outline narrows into the distance, one cross line, two lines
+        // converging, and a dot running along the cross line.
+        static const FSlateRoundedBoxBrush Dot{FLinearColor::White, 1.6f};
+        Pen.Line({{4.5f, 3}, {11.5f, 3}, {14.5f, 13}, {1.5f, 13}, {4.5f, 3}});
+        Pen.Line({{3, 8}, {13, 8}});
+        Pen.Line({{6.8f, 3}, {5.8f, 13}});
+        Pen.Line({{9.2f, 3}, {10.2f, 13}});
+        Pen.Box(Dot, 9.8f, 6.4f, 3.2f, 3.2f);
+        break;
+    }
+    case EKind::HeatMap:
+    {
+        // A green's outline with two contour loops inside it, rising to a filled top off its centre.
+        static const FSlateRoundedBoxBrush Top{FLinearColor::White, 1.75f};
+        Pen.Line({{8, 1.5f}, {12.5f, 2.5f}, {14.5f, 6.5f}, {13.5f, 11.5f}, {9, 14.5f}, {4, 13.5f}, {1.5f, 9.5f}, {2.5f, 4.5f}, {8, 1.5f}});
+        Pen.Line({{8.5f, 4.5f}, {11.5f, 6}, {11, 10}, {7.5f, 11.5f}, {4.5f, 9.5f}, {5, 6}, {8.5f, 4.5f}});
+        Pen.Box(Top, 7, 6.5f, 3.5f, 3.5f);
+        break;
+    }
     case EKind::Games:
         Pen.Arc({8, 8}, 6.5f, 0, 360);
         Pen.Arc({8, 8}, 3.f, 0, 360);

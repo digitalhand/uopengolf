@@ -10,6 +10,7 @@ class ACameraActor;
 class AOpenFairwayBall;
 class AUOpenGolfGameMode;
 class SWidget;
+class SHoleMinimap;
 class SMainMenu;
 class UGolfCourseDefinition;
 class UInputAction;
@@ -127,8 +128,24 @@ public:
     /** Places the ball on the ground under a viewport position, in Training; false when no ground is there. */
     bool PlaceBallAtScreen(const FVector2D& ScreenPosition);
 
-    /** Finds where the ball would land at the current pointer, without placing it. */
+    /**
+     * While placing, places the ball where the pointer is and ends placing; false, still placing, where it cannot go.
+     * Over the hole map that is the ground at the point the map shows, not the world behind it. A left click on the
+     * world and the gamepad's A both place the ball here.
+     */
+    bool PlaceBallAtPointer();
+
+    /** Finds where the ball would land at the current pointer, without placing it: over the hole map, the map's point. */
     bool GetBallPlacementPreview(FHitResult& Ground) const;
+
+    /**
+     * While placing, places the ball on the ground under a world XY position picked on the hole map and ends placing;
+     * false, still placing, where it cannot go there.
+     */
+    bool PlaceBallOnMap(const FVector2D& World);
+
+    /** The HUD's hole map: while the pointer is over it, placing the ball uses the point it shows. */
+    void SetHoleMap(const TSharedRef<SHoleMinimap>& Map) { HoleMap = Map; }
 
     /** Lower, closer address view along the putt, for a short-game shot (OpenGolfPlay::IsShortGame) in Hole mode. */
     bool IsShortGameView() const;
@@ -223,6 +240,12 @@ private:
     void UpdateCupZoom(const AOpenFairwayBall& Ball, float DeltaTime, bool bSnap);
     void HandleLeftClick();
     bool FindBallPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& ScreenPosition, FHitResult& Ground) const;
+    /** Level enough ground for the ball under Point, through any trees. */
+    bool FindGroundBelow(const AUOpenGolfGameMode& Mode, const FVector& Point, FHitResult& Ground) const;
+    /** The ground under a hole map pick at World, traced from the map's sampled height there. */
+    bool FindMapPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& World, FHitResult& Ground) const;
+    /** The world XY the pointer is over on the hole map; unset while it is elsewhere. */
+    TOptional<FVector2D> GetMapPointer() const;
     /** A or D going down: one exact step, its sign the turn direction. */
     void StartTurn(const FInputActionValue& Value);
     /** While A or D is held, every frame: the direction PlayerTick turns the aim in. */
@@ -269,6 +292,7 @@ private:
     bool bCustomShotSelected = false;
     bool bReplayPanelOpen = false;
     bool bPlacingBall = false;
+    TWeakPtr<SHoleMinimap> HoleMap;
     // The hole map's target distance (cm), set by AimToward, and the lie it was set from.
     double AimTargetDistanceCm = 0.0;
     TOptional<FVector2D> AimTargetLie;

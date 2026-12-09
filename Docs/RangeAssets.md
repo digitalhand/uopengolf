@@ -184,7 +184,9 @@ that editor session). From the tee camera the 5 cm edges are thinner than a pixe
 TSR does not average them, so a still camera showed their far arcs as flickering dashes. In the vertex
 shader the material grows each edge, across the drawn line and away from the ground, to at least
 `MinPixels` (2) on screen; the pixel shader fades it to zero at both rows. `MinOpacityScale` (0.6)
-dims an edge drawn wider than it is. The fill and the putting-green gimme ring keep `M_ShotTrail`.
+dims an edge drawn wider than it is. Its colour is `Color` times the vertex colour: the rings pass none
+(white), and the green grid's lines carry their height colours that way. The fill and the putting-green
+gimme ring keep `M_ShotTrail`.
 `UTargetRingMesh` pads the ring mesh's bounds by 1 m so the grown edges are never culled as hidden
 behind the ground; with flat bounds a 150 yd target blinked on and off.
 `Assets/Scripts/ring_stability.py` measures the `UOpenGolf.Visual.TrainingTarget` sequences.

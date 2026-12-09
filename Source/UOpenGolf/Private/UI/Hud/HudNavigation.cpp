@@ -93,7 +93,8 @@ bool FHudNavigation::HandleKeyDownEvent(FSlateApplication& App,const FKeyEvent& 
     }
     if(Player->IsPlacingBall() && Key==EKeys::Gamepad_FaceButton_Bottom)
     {
-        float X,Y;if(Player->GetMousePosition(X,Y)&&Player->PlaceBallAtScreen(FVector2D(X,Y)))Player->SetPlacingBall(false);
+        // As a left click would: over the hole map, at the point it shows.
+        Player->PlaceBallAtPointer();
         LeaveHud(App);return true;
     }
     if(!bFocused)return false;

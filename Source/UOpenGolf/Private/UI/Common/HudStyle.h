@@ -92,6 +92,9 @@ namespace HudStyle
     /** Hole minimap: the pin and target chips, black so white text reads on turf and sand alike. */
     inline FLinearColor MapChipColor() { return FLinearColor::Black; }
 
+    /** Hole minimap: the faint chip behind each map tool on the map's left edge, enough for its icon to read on turf. */
+    inline FLinearColor MapToolColor() { return FLinearColor(0.0f, 0.0f, 0.0f, GolfSettings::Get().HighContrast ? 0.8f : 0.35f); }
+
     constexpr float TileRadius = 4.0f;
     constexpr float ToolbarButtonSize = 44.0f;
     /** No background until hovered. Every state is set: a default FSlateBrush would draw a white box. */
