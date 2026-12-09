@@ -237,6 +237,77 @@ and inches (`▲ 3"`, `▼ 5' 1"`, or Level). Elevations are measured on the hei
 reads level. Framing is set on the range actor (**UOpenGolf › Minimap**: end margin,
 minimum width, side offset, minimum view length).
 
+**Map tools.** Small toggles sit in a column on the map's left edge, top first (`SHoleMapPanel::MakeMapTool`). Each is
+a 24 px button with an `SHudStatusGlyph` icon, faint (`HudStyle::MapToolColor`) until hovered, and in the accent colour
+while on. Clicks between and below the tools reach the map. The tools are the green grid, then the green heat map.
+
+**Green grid.** `AGreenGrid` (`Private/GreenGrid/`) lays a 1 m grid over the current hole's green. Its lines are a
+height map of the green: red on its lowest ground, yellow halfway up, green on its highest, and white where it is flat.
+A white dot runs down every sloping edge.
+- **Layout.** `GreenGrid::Build` is pure. It takes the cup, a direction and two callbacks: whether a point is on the
+  green, and the ground's height there.
+  - It fills the grid outwards from the cup's node across points on the green, within 40 m and 4,000 points, so
+    neighbouring greens stay bare. Lines stop at the green's edge.
+  - Each line point takes its colour from its height within the green's range, from the lowest to the highest point
+    the lines cross (`GreenGrid::HeightColor`). The colour blends in sRGB from red through orange and yellow to green.
+    Where the ground is flatter than 0.75 % it pales towards white, and it is all white below 0.3 %. The colours belong
+    to the green, so they are the same from any view and for any putt.
+  - The line mesh carries them as vertex colours, linear and computed once per layout on the worker.
+    `M_TargetRingLine` multiplies its `Color` by the vertex colour; the grid sets `Color` to white.
+  - Every 1 m edge that falls at least 0.3 % gets one dot. The dot runs from the edge's high end to its low end and
+    starts again. Its speed rises with the edge's grade along a quadratic curve (`GreenGrid::DotSpeed`): from still at
+    0.3 % to full speed at 4 %.
+  - The look constants are in `GreenGrid/GreenGridLook.h`.
+- **Where.** The game mode updates the grid ten times a second with the hole's own cup (`GetOriginalCup`), so a
+  Training drill's target out on the range leaves it on the green. One line passes through the cup. While the ball
+  waits at address, the lines run along and across the putt. They turn again only when that line turns more than 3°,
+  so a ball that crosses to the other side of the cup keeps the lines as they are.
+- **Sampling.** A new green or line starts a layout:
+  - The game thread cuts the terrain definition down to the cup's surroundings (`MakeWindow`).
+  - A `UE::Tasks` worker samples `SurfaceAt` and `HeightAt` in that window, as the hole map does, and builds the meshes.
+  - The log line `Green grid published …` gives the worker's time and each game-thread step.
+  - A terrain without a definition gets no grid.
+- **Drawing.** Lines and dots are two procedural meshes with `M_TargetRingLine`, which keeps thin lines at least two
+  pixels wide. The dots use the same material, so they draw in the same pass and sort above the lines.
+  - The grid is drawn at full strength while the camera or the ball waiting at address is within 100 ft (30.5 m) of
+    the cup, and fades out over the next 10 ft. The ball counts because the camera stands back from it. The layout
+    still builds farther out, so it is ready on arrival.
+  - Dots face the camera and keep a minimum size on screen.
+  - Dots move on real time, so fast-forward does not hurry them.
+  - Neither mesh is in the hole map's scene capture.
+- **Switch.** The map tool calls `AUOpenGolfGameMode::SetGreenGridShown`. The grid is on in every new world and the
+  choice is not saved.
+- **Ground.** `GreenGrid::FTerrainGround` (`GreenGrid/GreenGround.h`) reads whether a point is on the green and its
+  height from a terrain definition window. The grid and the heat map both sample through it.
+
+**Green heat map.** The minimap fills the hole's green with the grid's height colours. It is HUD only: nothing is drawn
+on the course.
+- **Picture.** `GreenHeatMap::Build` (`GreenGrid/GreenHeatMap.h`) is pure, like `GreenGrid::Build`.
+  - It fills 25 cm cells outwards from the cup's cell across cells whose centres are on the green, within 40 m, so a
+    neighbouring green stays out.
+  - The cells line up with the hole map's up, so the picture draws as a plain box. Each takes
+    `GreenGrid::HeightColor` at full colour for its height within the green's range, with no white for flat ground.
+  - Cells off the green are clear but carry their nearest green cell's colour, so filtering and mips fade the edge
+    to clear rather than to black.
+- **Owner.** `FHoleMapHeatMap` (`UI/Hud/HoleMapHeatMap.h`) belongs to `SHoleMinimap`, which updates it every tick
+  while the heat map is shown.
+  - A new green, terrain or map direction cuts a terrain window and starts a `UE::Tasks` worker, which builds the
+    picture and its mips (`HoleMapCompositor::BuildMips`).
+  - The game thread then makes the texture (`HoleMapCompositor::MakeTexture`), and the log line `Green heat map: …`
+    gives the worker's time. A cup off the green, or a terrain without a definition, gets no picture.
+- **Drawing.** The minimap draws the picture at 70 % over the aerial picture, under the tee, pin, aim and ball marks.
+- **Switch.** `GreenHeatMap::FAutoSwitch` turns it on when the ball comes to rest within 150 yd of the hole's own cup
+  and off when it comes to rest beyond.
+  - A new cup starts from the ball's distance.
+  - In between, the map tool (`SHoleMinimap::SetHeatMapShown`) decides. The choice is not saved.
+
+**Placing from the map.** While placing the ball, a left click on the minimap calls
+`AUOpenGolfPlayerController::PlaceBallOnMap` with the clicked world point.
+- It traces for the ground from the hole map's sampled height there. The same test as a world click applies: through
+  trees, at most about 45°, and `CanPlaceBallAt`.
+- It then places the ball with `PlaceBallAt` and ends placement. A spot the ball cannot take leaves placement on.
+- While hovering, `GetMapPlacementPreview` drives a faint ball under a crosshair.
+
 A shot result includes `TerminationReason` (`None`, `Rest`, or `SafetyStop`). A safety stop
 still ends motion and schedules a re-tee, but the HUD labels it interrupted and does not show
 completed total/roll or invent a carry without landing. Recordings add the reason and use null

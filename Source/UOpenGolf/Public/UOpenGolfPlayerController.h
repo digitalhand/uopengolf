@@ -130,6 +130,15 @@ public:
     /** Finds where the ball would land at the current pointer, without placing it. */
     bool GetBallPlacementPreview(FHitResult& Ground) const;
 
+    /**
+     * While placing, places the ball on the ground under a world XY position picked on the hole map and ends placing;
+     * false, still placing, where it cannot go there.
+     */
+    bool PlaceBallOnMap(const FVector2D& World);
+
+    /** Where the ball would land for a hole map pick at World while placing, without placing it. */
+    bool GetMapPlacementPreview(const FVector2D& World, FHitResult& Ground) const;
+
     /** Lower, closer address view along the putt, for a short-game shot (OpenGolfPlay::IsShortGame) in Hole mode. */
     bool IsShortGameView() const;
 
@@ -223,6 +232,10 @@ private:
     void UpdateCupZoom(const AOpenFairwayBall& Ball, float DeltaTime, bool bSnap);
     void HandleLeftClick();
     bool FindBallPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& ScreenPosition, FHitResult& Ground) const;
+    /** Level enough ground for the ball under Point, through any trees. */
+    bool FindGroundBelow(const AUOpenGolfGameMode& Mode, const FVector& Point, FHitResult& Ground) const;
+    /** The ground under a hole map pick at World, traced from the map's sampled height there. */
+    bool FindMapPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& World, FHitResult& Ground) const;
     /** A or D going down: one exact step, its sign the turn direction. */
     void StartTurn(const FInputActionValue& Value);
     /** While A or D is held, every frame: the direction PlayerTick turns the aim in. */

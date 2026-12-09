@@ -12,6 +12,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
@@ -22,6 +23,10 @@ namespace HoleMapPanelDetail
     constexpr float FooterHeight = 30.0f;
     /** Between the lie and its speed penalty. */
     constexpr float LieCutGap = 6.0f;
+    /** Map tools: their size, their inset from the map's top left corner and the gap between them. */
+    constexpr float MapToolSize = 24.0f;
+    constexpr float MapToolInset = 6.0f;
+    constexpr float MapToolGap = 4.0f;
 
     void SetIfChanged(FText& Text, const FString& Value)
     {
@@ -37,6 +42,10 @@ void SHoleMapPanel::Construct(const FArguments& Args)
     SetVisibility(TAttribute<EVisibility>::CreateSP(this, &SHoleMapPanel::GetPanelVisibility));
     Map = SNew(SHoleMinimap).Controller(Controller);
     ResizeStyle = HudStyle::ToolbarButton().SetNormal(FSlateRoundedBoxBrush(HudStyle::MapPanelColor(), HudStyle::TileRadius));
+    // Faint over the picture until hovered, so the tools never compete with the map.
+    MapToolStyle = HudStyle::ToolbarButton()
+        .SetNormal(FSlateRoundedBoxBrush(HudStyle::MapToolColor(), HudStyle::TileRadius))
+        .SetHovered(FSlateRoundedBoxBrush(HudStyle::MapPanelColor(), HudStyle::TileRadius));
     Refresh();
 
     // clang-format off
@@ -54,7 +63,12 @@ void SHoleMapPanel::Construct(const FArguments& Args)
                     + SVerticalBox::Slot().AutoHeight()
                     [
                         SNew(SBox).HeightOverride_Lambda([this] { return FOptionalSize(SHoleMinimap::Height * GetMapScale()); })
-                        [ Map.ToSharedRef() ]
+                        [
+                            SNew(SOverlay)
+                            + SOverlay::Slot()[ Map.ToSharedRef() ]
+                            + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(HoleMapPanelDetail::MapToolInset)
+                            [ MakeMapTools() ]
+                        ]
                     ]
                     + SVerticalBox::Slot().AutoHeight()[ MakeFooter() ]
                 ]
@@ -137,6 +151,93 @@ TSharedRef<SWidget> SHoleMapPanel::MakeResizeButton()
     // clang-format on
 }
 
+TSharedRef<SWidget> SHoleMapPanel::MakeMapTools()
+{
+    // clang-format off
+    return SNew(SVerticalBox).Tag(TEXT("HoleMapTools")).Visibility(EVisibility::SelfHitTestInvisible)
+        + SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, HoleMapPanelDetail::MapToolGap)
+        [
+            MakeMapTool(TEXT("HoleMapGreenGrid"), SHudStatusGlyph::EKind::GreenGrid,
+                TAttribute<bool>::CreateSP(this, &SHoleMapPanel::IsGreenGridShown),
+                TAttribute<FText>::CreateSP(this, &SHoleMapPanel::GetGreenGridAction),
+                FSimpleDelegate::CreateSP(this, &SHoleMapPanel::ToggleGreenGrid))
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, HoleMapPanelDetail::MapToolGap)
+        [
+            MakeMapTool(TEXT("HoleMapHeatMap"), SHudStatusGlyph::EKind::HeatMap,
+                TAttribute<bool>::CreateSP(this, &SHoleMapPanel::IsHeatMapShown),
+                TAttribute<FText>::CreateSP(this, &SHoleMapPanel::GetHeatMapAction),
+                FSimpleDelegate::CreateSP(this, &SHoleMapPanel::ToggleHeatMap))
+        ];
+    // clang-format on
+}
+
+TSharedRef<SWidget> SHoleMapPanel::MakeMapTool(FName WidgetTag, SHudStatusGlyph::EKind Kind, const TAttribute<bool>& IsOn,
+    const TAttribute<FText>& Action, FSimpleDelegate OnClicked)
+{
+    // clang-format off
+    return SNew(SBox).WidthOverride(HoleMapPanelDetail::MapToolSize).HeightOverride(HoleMapPanelDetail::MapToolSize)
+        [
+            SNew(SButton).Tag(WidgetTag).ButtonStyle(&MapToolStyle).ContentPadding(FMargin(0)).IsFocusable(false)
+            .HAlign(HAlign_Center).VAlign(VAlign_Center)
+            .ToolTip(HudToolTip::Make(Action))
+#if WITH_ACCESSIBILITY
+            .AccessibleText(Action)
+#endif
+            .OnClicked_Lambda([OnClicked]
+            {
+                OnClicked.ExecuteIfBound();
+                return FReply::Handled();
+            })
+            [
+                SNew(SHudStatusGlyph).Visibility(EVisibility::HitTestInvisible).Kind(Kind)
+                .Color_Lambda([IsOn] { return IsOn.Get(false) ? HudStyle::AccentColor() : HudStyle::LabelColor().CopyWithNewOpacity(0.7f); })
+            ]
+        ];
+    // clang-format on
+}
+
+AUOpenGolfGameMode* SHoleMapPanel::GetMode() const
+{
+    const UWorld* World = Controller.IsValid() ? Controller->GetWorld() : nullptr;
+    return World ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
+}
+
+bool SHoleMapPanel::IsGreenGridShown() const
+{
+    const AUOpenGolfGameMode* Mode = GetMode();
+    return Mode && Mode->IsGreenGridShown();
+}
+
+FText SHoleMapPanel::GetGreenGridAction() const
+{
+    return IsGreenGridShown() ? NSLOCTEXT("HoleMap", "HideGreenGrid", "Hide green grid")
+        : NSLOCTEXT("HoleMap", "ShowGreenGrid", "Show green grid");
+}
+
+void SHoleMapPanel::ToggleGreenGrid()
+{
+    if (AUOpenGolfGameMode* Mode = GetMode())
+        Mode->SetGreenGridShown(!Mode->IsGreenGridShown());
+}
+
+bool SHoleMapPanel::IsHeatMapShown() const
+{
+    return Map.IsValid() && Map->IsHeatMapShown();
+}
+
+FText SHoleMapPanel::GetHeatMapAction() const
+{
+    return IsHeatMapShown() ? NSLOCTEXT("HoleMap", "HideHeatMap", "Hide green heat map")
+        : NSLOCTEXT("HoleMap", "ShowHeatMap", "Show green heat map");
+}
+
+void SHoleMapPanel::ToggleHeatMap()
+{
+    if (Map.IsValid())
+        Map->SetHeatMapShown(!Map->IsHeatMapShown());
+}
+
 FText SHoleMapPanel::GetResizeAction() const
 {
     return bExpanded ? NSLOCTEXT("HoleMap", "RestoreSize", "Restore minimap size")
@@ -166,8 +267,7 @@ FReply SHoleMapPanel::OnMouseButtonDown(const FGeometry&, const FPointerEvent& E
 void SHoleMapPanel::Refresh()
 {
     using namespace HoleMapPanelDetail;
-    const UWorld* World = Controller.IsValid() ? Controller->GetWorld() : nullptr;
-    const AUOpenGolfGameMode* Mode = World ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
+    const AUOpenGolfGameMode* Mode = GetMode();
     const AUOpenGolfRange* Range = Mode ? Mode->GetRange() : nullptr;
     const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
     if (!Range || !Ball)

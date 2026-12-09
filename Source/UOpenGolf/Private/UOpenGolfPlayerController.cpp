@@ -531,8 +531,43 @@ bool AUOpenGolfPlayerController::FindBallPlacementGround(const AUOpenGolfGameMod
     FHitResult Hit;
     if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Direction * PlaceReachCm, ECC_Visibility, Params))
         return false;
-    // Find the ground under the visible point, through any trees.
-    return Range->Terrain->GroundHitAt(Hit.ImpactPoint, Ground, AUOpenGolfBall::ContactChannel) && Ground.ImpactNormal.Z > 0.7;
+    return FindGroundBelow(Mode, Hit.ImpactPoint, Ground);
+}
+
+bool AUOpenGolfPlayerController::FindGroundBelow(const AUOpenGolfGameMode& Mode, const FVector& Point, FHitResult& Ground) const
+{
+    // Find the ground under the point, through any trees.
+    const AUOpenGolfRange* Range = Mode.GetRange();
+    return Range && IsValid(Range->Terrain) && Range->Terrain->GroundHitAt(Point, Ground, AUOpenGolfBall::ContactChannel)
+        && Ground.ImpactNormal.Z > 0.7;
+}
+
+bool AUOpenGolfPlayerController::FindMapPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& World, FHitResult& Ground) const
+{
+    // The ground query traces well above and below the point, so the map's sampled height only has to be close.
+    const AUOpenGolfRange* Range = Mode.GetRange();
+    const AOpenFairwayBall* Ball = Mode.GetBall();
+    if (!Range || !Ball)
+        return false;
+    const FHoleMapField& Heights = Range->GetHoleMapHeights();
+    const double Z = Heights.IsValid() ? Heights.At(World) : Ball->GetActorLocation().Z;
+    return FindGroundBelow(Mode, FVector(World, Z), Ground);
+}
+
+bool AUOpenGolfPlayerController::PlaceBallOnMap(const FVector2D& World)
+{
+    AUOpenGolfGameMode* Mode = GetRangeMode(*this);
+    FHitResult Ground;
+    if (!bPlacingBall || !Mode || !FindMapPlacementGround(*Mode, World, Ground) || !Mode->PlaceBallAt(Ground.ImpactPoint))
+        return false;
+    SetPlacingBall(false);
+    return true;
+}
+
+bool AUOpenGolfPlayerController::GetMapPlacementPreview(const FVector2D& World, FHitResult& Ground) const
+{
+    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
+    return bPlacingBall && Mode && FindMapPlacementGround(*Mode, World, Ground) && Mode->CanPlaceBallAt(Ground.ImpactPoint);
 }
 
 bool AUOpenGolfPlayerController::IsShortGameView() const

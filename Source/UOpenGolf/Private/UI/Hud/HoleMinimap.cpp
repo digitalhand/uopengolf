@@ -5,6 +5,7 @@
 #include "HoleMap/HoleMapLabels.h"
 #include "OpenFairwayBall.h"
 #include "OpenGolfSettings.h"
+#include "OpenGolfTerrain.h"
 #include "UI/Common/HudPen.h"
 #include "UI/Common/HudToolTip.h"
 #include "UI/Hud/HoleMapOverlay.h"
@@ -19,7 +20,8 @@ void SHoleMinimap::Construct(const FArguments& Args)
     SetTag(TEXT("HoleMinimap"));
     SetClipping(EWidgetClipping::ClipToBounds);
     SetVisibility(TAttribute<EVisibility>::CreateSP(this, &SHoleMinimap::GetMapVisibility));
-    SetToolTip(HudToolTip::Make(FText::FromString(TEXT("Click to aim from the ball"))));
+    SetToolTip(HudToolTip::Make(TAttribute<FText>::CreateSP(this, &SHoleMinimap::GetHint)));
+    SetCursor(TAttribute<TOptional<EMouseCursor::Type>>::CreateSP(this, &SHoleMinimap::GetMapCursor));
 #if WITH_ACCESSIBILITY
     SetAccessibleBehavior(EAccessibleBehavior::Custom, FText::FromString(TEXT("Hole map")));
 #endif
@@ -55,7 +57,43 @@ void SHoleMinimap::Tick(const FGeometry&, const double, const float DeltaTime)
     if (Aerial.GetResourceObject() != Picture)
         Aerial.SetResourceObject(Picture);
     if (Range && Mode->GetBall())
+    {
         UpdateView(*Range, *Mode->GetBall(), Mode->GetCupLocation(), DeltaTime);
+        UpdateHeatMap(*Range, *Mode->GetBall());
+    }
+    UpdatePlacementPreview();
+}
+
+void SHoleMinimap::UpdateHeatMap(const AUOpenGolfRange& Range, const AOpenFairwayBall& Ball)
+{
+    // The hole's own cup, not a drill's moved one, as for the green grid: the heat map stays on the hole's green.
+    const FVector Cup = Range.GetOriginalCup().Position;
+    // Measured at rest, so a shot switches it where it finishes rather than as it flies past.
+    if (!Ball.IsMoving())
+        bHeatMapShown = HeatMapAuto.Update(FVector::Dist2D(Ball.GetActorLocation(), Cup), FVector2D(Cup), bHeatMapShown);
+    if (bHeatMapShown)
+        HeatMap.Update(Range.Terrain.Get(), Cup, Capture.Up);
+}
+
+void SHoleMinimap::UpdatePlacementPreview()
+{
+    PlacementPreview.Reset();
+    FHitResult Ground;
+    if (HoverUV && bHasView && Controller.IsValid() && Controller->IsPlacingBall()
+        && Controller->GetMapPlacementPreview(View.ToWorld(*HoverUV), Ground))
+        PlacementPreview = FVector2D(Ground.ImpactPoint);
+}
+
+FText SHoleMinimap::GetHint() const
+{
+    return Controller.IsValid() && Controller->IsPlacingBall() ? NSLOCTEXT("HoleMap", "ClickToPlace", "Click to place the ball here")
+        : NSLOCTEXT("HoleMap", "ClickToAim", "Click to aim from the ball");
+}
+
+TOptional<EMouseCursor::Type> SHoleMinimap::GetMapCursor() const
+{
+    // As over the course while placing; otherwise the game's own pointer.
+    return Controller.IsValid() && Controller->IsPlacingBall() ? TOptional<EMouseCursor::Type>(EMouseCursor::Crosshairs) : TOptional<EMouseCursor::Type>();
 }
 
 void SHoleMinimap::UpdateView(const AUOpenGolfRange& Range, const AOpenFairwayBall& Ball, const FVector& Cup, float DeltaTime)
@@ -90,10 +128,22 @@ int32 SHoleMinimap::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const 
     const FVector2f Size = Geometry.GetLocalSize();
     const FLinearColor Ink = HudStyle::MapInkColor();
     const FLinearColor White = FLinearColor::White;
-    // Lines and their ink outlines on the two layers above the picture, chips above them, the ball dot on top.
-    const FHudPen Pen{Geometry, Out, Layer + 1};
-    const int32 ChipLayer = Layer + 3;
-    const int32 TopLayer = Layer + 5;
+    // The heat map just above the picture; lines and their ink outlines on the two layers above it, chips above them,
+    // the ball dot on top.
+    const int32 HeatMapLayer = Layer + 1;
+    const FHudPen Pen{Geometry, Out, Layer + 2};
+    const int32 ChipLayer = Layer + 4;
+    const int32 TopLayer = Layer + 6;
+
+    // The heat map's cells line up with the map, so its picture is a plain box from its far left corner.
+    if (const FSlateBrush* HeatMapBrush = bHeatMapShown ? HeatMap.GetBrush() : nullptr)
+    {
+        const FVector2f Corner = ToMap(HeatMap.GetCorner(), Size);
+        const FVector2D CmToMap(Size.X / (View.Length * FHoleMapFrame::Aspect), Size.Y / View.Length);
+        FSlateDrawElement::MakeBox(Out, HeatMapLayer,
+            Geometry.ToPaintGeometry(FVector2f(HeatMap.GetSizeCm() * CmToMap), FSlateLayoutTransform(Corner)), HeatMapBrush,
+            ESlateDrawEffect::None, FLinearColor(1, 1, 1, GreenGridLook::HeatMapOpacity));
+    }
 
     const FVector2f Tee = ToMap(FVector2D(Range->GetTeeLocation()), Size);
     Pen.OutlinedLine({Tee - FVector2f(6, 0), Tee + FVector2f(6, 0)}, Ink, 5, White, 2);
@@ -105,6 +155,14 @@ int32 SHoleMinimap::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const 
     const HoleMapOverlay::FChipLayout PinLayout = HoleMapOverlay::LayOutChip(PinChip);
     const FVector2f PinChipAt = HoleMapOverlay::PlaceChip(Pin + FVector2f(0, -10), 12, PinLayout.Size, Size);
     HoleMapOverlay::DrawChip(Out, Geometry, ChipLayer, ChipBrush, PinChipAt, PinChip, PinLayout);
+
+    // While placing, a faint ball where a click would put it.
+    if (PlacementPreview)
+    {
+        const FVector2f At = ToMap(*PlacementPreview, Size);
+        FSlateDrawElement::MakeBox(Out, TopLayer, Geometry.ToPaintGeometry(FVector2f(BallDotSize), FSlateLayoutTransform(At - FVector2f(BallDotSize * 0.5f))),
+            &BallDot, ESlateDrawEffect::None, FLinearColor(1, 1, 1, PlacementPreviewOpacity));
+    }
 
     const FVector2f Position = ToMap(FVector2D(Ball->GetActorLocation()), Size);
     const FVector2f Marker(FMath::Clamp(Position.X, EdgeInset, Size.X - EdgeInset), FMath::Clamp(Position.Y, EdgeInset, Size.Y - EdgeInset));
@@ -158,13 +216,31 @@ void SHoleMinimap::PaintAim(const FHudPen& Pen, int32 ChipLayer, const AUOpenGol
 
 FReply SHoleMinimap::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
 {
-    // Only the left button aims; the others reach the game, where a right click cancels ball placement.
+    // Only the left button aims or places; the others reach the game, where a right click cancels ball placement.
     if (Event.GetEffectingButton() != EKeys::LeftMouseButton || !bHasView || !Controller.IsValid())
         return FReply::Unhandled();
     const FVector2D Size = Geometry.GetLocalSize();
     const FVector2D UV = FVector2D(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Size;
+    // While placing, the ball goes on the ground at the clicked point; where it cannot go, placing carries on, as after
+    // a click on the sky.
+    if (Controller->IsPlacingBall())
+        Controller->PlaceBallOnMap(View.ToWorld(UV));
     // A click on the ball's own pixel has no direction.
-    Controller->AimToward(View.ToWorld(UV), View.Length / Size.Y);
-    // Handled even when the ball cannot aim now, so a click on the map never places the ball in the world under it.
+    else
+        Controller->AimToward(View.ToWorld(UV), View.Length / Size.Y);
+    // Handled even when nothing changed, so a click on the map never reaches the world under it.
     return FReply::Handled();
+}
+
+FReply SHoleMinimap::OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+    HoverUV = FVector2D(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / FVector2D(Geometry.GetLocalSize());
+    return FReply::Unhandled();
+}
+
+void SHoleMinimap::OnMouseLeave(const FPointerEvent& Event)
+{
+    SLeafWidget::OnMouseLeave(Event);
+    HoverUV.Reset();
+    PlacementPreview.Reset();
 }

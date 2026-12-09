@@ -77,7 +77,7 @@ release page instead.
 | **H** | Hit the selected test shot again |
 | **P** | Open or close the test-shot list |
 | **R** | In free Training, reset the ball to its tee or practice lie |
-| **B** | In free Training, place the ball, then click the ground where it should go (right-click or Escape cancels) |
+| **B** | In free Training, place the ball, then click the ground, or any point on the hole map, where it should go (right-click or Escape cancels) |
 | **W** | In Training, open or close the wind controls under the wind indicator (the same as clicking the indicator) |
 | **Ctrl + Shift + H** | Show or hide the FPS counter immediately left of the wind indicator. It starts hidden each time you launch the game. |
 | **Space** | While the ball rolls on the ground (not in the air): hold to play the roll four times faster, or tap to skip to where it stops. The ball stops in the same place either way, and the game is back at normal speed the moment it rests or drops into the cup. Nothing on screen marks it. A long roll off the green also skips on its own (see **Auto fast-forward** in [Settings](#settings)); Space works the same alongside it. In F6 mode Space presses the focused HUD button instead |
@@ -143,8 +143,30 @@ checked.
     and D, or the Left and Right arrows, turn the aim and keep the target's distance.
   - **Footer:** the elevation to the pin: how far above (▲) or below (▼) the ball it is, in feet and inches (for
     example `▲ 3"` or `▼ 5' 1"`), or Level.
-  - When the ball is off the map, an arrow on the edge points to it. Clicks on the map never place the ball, and the
-    map shrinks to fit short windows.
+  - **Left edge:** map tools, top first. The grid icon switches the **green grid** on and off. It is lit while the
+    grid is on, which it is whenever you start Training or a course; the choice lasts until you leave. The green grid
+    is a 1 m grid laid over the hole's green:
+    - One line runs through the hole. Once your ball waits for its shot, the lines run along and across your putt.
+    - The grid appears once your ball, or your view, is within 100 ft (about 33 yd) of the hole.
+    - The lines' colours are a height map of the green: red on its lowest ground, orange and yellow partway up, and
+      green on its highest. White lines mark flat ground. The colours stay put whichever way you look or putt from,
+      so a putt from red towards green runs uphill and one from green towards red runs downhill.
+    - White dots run downhill along the lines. They barely move where the green is nearly flat and run faster the
+      steeper it is. An edge without a dot is level.
+
+    Under it, the heat map icon switches the **green heat map** on and off. It is drawn on the hole map only, never
+    on the course:
+    - It fills the hole's green with the grid's height colours: red on its lowest ground, yellow halfway up and green
+      on its highest. The map's own contour lines still show through.
+    - It switches itself on once your ball stops within 150 yd of the pin, so a par 3 of 150 yd or less starts with it
+      on, and off when your ball stops farther out. In between, a click on the icon turns it on or off, and your
+      choice stands until the ball next stops on the other side of 150 yd or you move to another green. The choice is
+      not saved.
+  - **Placing the ball:** while placing (**B** or the ball button), click any point on the map to put the ball on the
+    ground there, even ground you cannot see from the camera. Over the map the pointer is a crosshair, with a faint
+    ball where it can go. A click where it cannot go (too steep, off the course, or too close to the hole) leaves you
+    placing; right-click cancels. Outside placement, map clicks aim and never place the ball.
+  - When the ball is off the map, an arrow on the edge points to it, and the map shrinks to fit short windows.
 - **Wind** (top centre): the wind speed and an arrow for the way it blows, turned with the
   camera. In Training, click it (or press **W**) to slide out the wind controls under it:
   - an **On/Off** switch; off is calm, and the speed is kept for when it is switched back on;

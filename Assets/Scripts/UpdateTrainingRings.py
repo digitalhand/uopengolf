@@ -11,6 +11,9 @@ Ground bands (Source/UOpenGolf/Private/Training/GroundBands.cpp) supply, per ver
   UV1 = (t, band width in cm): t is 0 on the band's inner row and 1 on its outer row
   UV2 = the radial unit direction in XY, away from the target's centre
 
+The drawn colour is the Color parameter times the vertex colour. Meshes without vertex colours (the rings) get white,
+so Color alone; the green grid (Source/UOpenGolf/Private/GreenGrid/) colours each line vertex by the green's height.
+
 Run with UnrealEditor-Cmd -ExecutePythonScript, or py "<path>" in the editor, before a drill has
 loaded the material in that editor session: rebuilding deletes its expressions.
 """
@@ -115,7 +118,11 @@ def build_material(material):
 
     color = node(material, u.MaterialExpressionVectorParameter, parameter_name='Color',
                  default_value=u.LinearColor(1, 1, 1, 1), group=GROUP, sort_priority=0)
-    assert MAT.connect_material_property(color, '', u.MaterialProperty.MP_EMISSIVE_COLOR)
+    vertex_color = node(material, u.MaterialExpressionVertexColor)
+    tinted = node(material, u.MaterialExpressionMultiply)
+    assert MAT.connect_material_expressions(color, '', tinted, 'A')
+    assert MAT.connect_material_expressions(vertex_color, '', tinted, 'B')
+    assert MAT.connect_material_property(tinted, '', u.MaterialProperty.MP_EMISSIVE_COLOR)
     opacity = scalar(material, 'Opacity', 0.9, 1)
     min_pixels = scalar(material, 'MinPixels', 2.0, 2)
     min_scale = scalar(material, 'MinOpacityScale', 0.6, 3)

@@ -58,7 +58,10 @@ namespace
     using HoleMapTestDetail::HeaderLie;
     using HoleMapTestDetail::HeaderText;
 
-    /** Clicks on the HUD's hole map: aiming at address, nothing during placement or flight, right clicks to the game. */
+    /**
+     * Clicks on the HUD's hole map: aiming at address, placing the ball during placement, nothing in flight, right clicks
+     * to the game; the heat map tool under the green grid's.
+     */
     class FClickHoleMap : public IAutomationLatentCommand
     {
     public:
@@ -126,6 +129,21 @@ namespace
                 Test.TestTrue(TEXT("The header shows the lie's speed and spin penalties"),
                     RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapLieCut")).IsValid() && RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapSpinCut")).IsValid());
                 Test.TestEqual(TEXT("The minimap starts at its original size"), MapSize, OriginalSize);
+                {
+                    const TSharedPtr<SWidget> GridTool = RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapGreenGrid"));
+                    const TSharedPtr<SWidget> HeatMapTool = RenderedPlay::WithTag(Window.ToSharedRef(), TEXT("HoleMapHeatMap"));
+                    if (!Test.TestTrue(TEXT("The minimap has green grid and heat map tools"), GridTool.IsValid() && HeatMapTool.IsValid()))
+                        return true;
+                    const FVector2D GridAt = RenderedPlay::PointOn(*GridTool), HeatMapAt = RenderedPlay::PointOn(*HeatMapTool);
+                    Test.TestTrue(TEXT("The heat map tool sits under the green grid tool"),
+                        HeatMapAt.Y > GridAt.Y && FMath::IsNearlyEqual(HeatMapAt.X, GridAt.X, 1.0) && Map->GetTickSpaceGeometry().IsUnderLocation(HeatMapAt));
+                    const SHoleMinimap& Minimap = static_cast<const SHoleMinimap&>(*Map);
+                    const bool bHeatMapWas = Minimap.IsHeatMapShown();
+                    RenderedPlay::Click(Window.ToSharedRef(), HeatMapAt);
+                    Test.TestEqual(TEXT("A click on the heat map tool switches the heat map"), Minimap.IsHeatMapShown(), !bHeatMapWas);
+                    RenderedPlay::Click(Window.ToSharedRef(), HeatMapAt);
+                    Test.TestEqual(TEXT("A second click switches it back"), Minimap.IsHeatMapShown(), bHeatMapWas);
+                }
                 OriginalDrawnSize = DrawnSize;
                 ToggleSize();
                 ++Stage;
@@ -139,11 +157,23 @@ namespace
                 Test.TestTrue(TEXT("Click turns range aim right"), Player->GetAimYaw() > 5);
                 const FVector Lie = Mode->GetRange()->GetTeeLocation() + FVector(6500, 1000, 0);
                 Test.TestTrue(TEXT("Practice lie placed"), Mode->PlaceBallAt(Lie));
+                {
+                    // While placing, a click on the map puts the ball on the ground at the point it shows: here halfway
+                    // from the lie to the cup, on the map as it is drawn now.
+                    Player->SetPlacingBall(true);
+                    const FHoleMapFrame View = StaticCastSharedPtr<SHoleMinimap>(Map)->GetView();
+                    const FVector2D Spot = FMath::Lerp(FVector2D(Lie), FVector2D(Mode->GetRange()->GetOriginalCup().Position), 0.5);
+                    const FVector2D SpotUV = View.ToUV(Spot);
+                    Test.TestTrue(TEXT("The spot is on the map"), SpotUV.ComponentwiseAllGreaterThan(FVector2D(.02)) && SpotUV.ComponentwiseAllLessThan(FVector2D(.98)));
+                    RenderedPlay::Click(Window.ToSharedRef(), RenderedPlay::PointOn(*Map, SpotUV));
+                    Test.TestFalse(TEXT("A map click during placement finishes placing"), Player->IsPlacingBall());
+                    // Within a couple of the map's pixels, the precision of a click.
+                    Test.TestTrue(TEXT("A map click during placement puts the ball at the point the map shows"),
+                        FVector2D::Distance(FVector2D(Mode->GetBall()->GetActorLocation()), Spot) < 2.0 * View.Length / MapSize.Y);
+                }
+                Test.TestTrue(TEXT("Practice lie placed again"), Mode->PlaceBallAt(Lie));
                 PreviousYaw = Player->GetAimYaw();
                 Player->SetPlacingBall(true);
-                Click();
-                Test.TestTrue(TEXT("Map cannot place ball or change aim during placement"),
-                    Player->IsPlacingBall() && Player->GetAimYaw() == PreviousYaw);
                 // Other buttons pass through the map to the game, where a right click cancels placing as anywhere else.
                 const FPointerEvent RightDown(0, AimPoint, AimPoint, TSet<FKey>{EKeys::RightMouseButton}, EKeys::RightMouseButton, 0.0f, FModifierKeysState());
                 const FPointerEvent RightUp(0, AimPoint, AimPoint, TSet<FKey>(), EKeys::RightMouseButton, 0.0f, FModifierKeysState());
