@@ -281,9 +281,9 @@ void AUOpenGolfBall::Tick(float DeltaSeconds)
     FUOpenGolfTrailRibbon& Ribbon = Ribbons[CurrentRibbon];
     // The simulation's steps added the samples; the ribbon's end follows the ball between them, and stays where it rests.
     if (IsMoving())
-        SetTrailHead(Ribbon, GetActorLocation());
+        SetTrailHead(Ribbon, TrailLocation(GetActorLocation()));
     else
-        AddTrailSample(Ribbon, GetActorLocation(), true);
+        AddTrailSample(Ribbon, TrailLocation(GetActorLocation()), true);
     if (GetBallState() != EOpenFairwayBallState::Flight)
     {
         const float T = FMath::Clamp(GetSpeed() / FMath::Max(TrailFadeSpeedMps, 0.1f), 0.0f, 1.0f);
@@ -308,7 +308,13 @@ void AUOpenGolfBall::OnSimulationStep(const FVector& SimulatedLocation)
 {
     Super::OnSimulationStep(SimulatedLocation);
     if (bTrailActive)
-        AddTrailSample(Ribbons[CurrentRibbon], SimulatedLocation, false);
+        AddTrailSample(Ribbons[CurrentRibbon], TrailLocation(SimulatedLocation), false);
+}
+
+FVector AUOpenGolfBall::TrailLocation(const FVector& BallLocation) const
+{
+    // The trail ends at the splash: it never follows the ball down through the water.
+    return IsInWater() ? GetWaterEntryLocation() : BallLocation;
 }
 
 void AUOpenGolfBall::UpdateTrailGeometry(FUOpenGolfTrailRibbon& Ribbon)

@@ -18,8 +18,8 @@ namespace TrainingScoring
     bool IsValidRadius(int32 Feet);
     FText RadiusText(int32 Feet);
 
-    /** A holed ball or one touching the stripe is a hit. A safety stop is a miss. */
-    bool IsHit(double DistanceCm, bool bHoled, bool bSafetyStop, double RadiusCm, double StripeWidthCm);
+    /** A holed ball or one touching the stripe is a hit. A lost ball (a safety stop, or one in the water) is a miss. */
+    bool IsHit(double DistanceCm, bool bHoled, bool bLost, double RadiusCm, double StripeWidthCm);
 
     /** Shots and hits at one target, with no limit on the number of shots. */
     struct FHitTally

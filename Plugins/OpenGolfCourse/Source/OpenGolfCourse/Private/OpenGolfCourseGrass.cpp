@@ -173,8 +173,8 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
             if (!Judge(FitBeyond(Edge, Clearance, Reach)))
                 return;
         }
-        // Boundary faces already hold the tee and every keep-off area as kinds of their own.
-        if (!bByKind && !Judge(FitBeyond(KeepOutDistance(Center), Clearance, Reach)))
+        // Boundary faces already hold the tee and every keep-off area as kinds of their own; water lies over the faces.
+        if (!Judge(FitBeyond(bByKind ? WaterDistance(Center) : KeepOutDistance(Center), Clearance, Reach)))
             return;
         double CollarDistance = 0;
         if (bVisualCollar)

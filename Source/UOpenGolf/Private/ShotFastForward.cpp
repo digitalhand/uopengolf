@@ -46,7 +46,8 @@ AOpenFairwayBall* UShotFastForward::GetBall() const
 bool UShotFastForward::CanFastForward() const
 {
     const AOpenFairwayBall* Ball = GetBall();
-    return Ball && Ball->GetBallState() == EOpenFairwayBallState::Rollout && !Ball->IsHoled() && !IsInterrupted();
+    // A ball sinking in water settles in a few seconds and the camera holds on the splash; there is nothing to skip.
+    return Ball && Ball->GetBallState() == EOpenFairwayBallState::Rollout && !Ball->IsHoled() && !Ball->IsInWater() && !IsInterrupted();
 }
 
 bool UShotFastForward::IsInterrupted() const

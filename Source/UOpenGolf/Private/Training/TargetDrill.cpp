@@ -82,9 +82,10 @@ void UTargetDrill::OnShotAtRest(ATrainingSession& Session, const FOpenFairwaySho
     LastScoredShot = Result.ShotNumber;
     // Scored against the pin the ball was hit at: a pending move has not happened yet.
     const double DistanceCm = FVector::Dist2D(RestLocation, Session.Mode()->GetCupLocation());
-    const bool bSafetyStop = Result.TerminationReason == EOpenFairwayShotTermination::SafetyStop;
+    // A ball sunk under the target's water is lost, however close it lies.
+    const bool bLost = Result.TerminationReason == EOpenFairwayShotTermination::SafetyStop || Result.bInWater;
     const double StripeWidthCm = UTargetRings::EdgeWidthCm(PinYards * TrainingScoring::CmPerYard);
-    bLastHit = TrainingScoring::IsHit(DistanceCm, Result.bHoled, bSafetyStop, GetRadiusCm(), StripeWidthCm);
+    bLastHit = TrainingScoring::IsHit(DistanceCm, Result.bHoled, bLost, GetRadiusCm(), StripeWidthCm);
     LastDistanceCm = Result.bHoled ? 0.0 : DistanceCm;
     bLastHoled = Result.bHoled;
     Score(bLastHit);

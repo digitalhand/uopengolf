@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfSurfaceBoundary.h"
+#include "OpenGolfWaterBody.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfOutline.h"
 #include "Components/SplineComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -121,6 +123,10 @@ FString AOpenGolfSurfaceBoundary::StateFingerprint(const UObject* WorldContext)
         if (IsValid(*It) && !It->IsActorBeingDestroyed())
             Entries.Add(FString::Printf(TEXT("%s|%s|%d|%s"), *It->GetFName().ToString(), *KindTag(It->SurfaceKind).ToString(),
                 It->FollowsStandard() ? 1 : 0, *It->OutlineFingerprint()));
+    // The ground under the turf carves the water bodies' beds, so their edits redraw it too.
+    for (TActorIterator<AOpenGolfWaterBody> It(const_cast<UWorld*>(World)); It; ++It)
+        if (IsValid(*It) && !It->IsActorBeingDestroyed())
+            Entries.Add(TEXT("Water|") + It->BedFingerprint());
     Entries.Sort();
     return Entries.IsEmpty() ? FString() : Hash(FString::Join(Entries, TEXT("\n")));
 }
@@ -184,17 +190,14 @@ void AOpenGolfSurfaceBoundary::OffsetOutline(float OffsetM)
     Modify();
     Outline->Modify();
     TArray<FVector> Points;
-    double Area = 0;
-    for (int32 I = 0; I < Count; ++I)
-        Points.Add(Outline->GetLocationAtSplinePoint(I, ESplineCoordinateSpace::World));
+    TArray<FVector2D> Plan;
     for (int32 I = 0; I < Count; ++I)
     {
-        const FVector& A = Points[I];
-        const FVector& B = Points[(I + 1) % Count];
-        Area += A.X * B.Y - B.X * A.Y;
+        Points.Add(Outline->GetLocationAtSplinePoint(I, ESplineCoordinateSpace::World));
+        Plan.Add(FVector2D(Points.Last()));
     }
     // Anticlockwise in plan, the inside is left of the direction of travel, so outward is to the right.
-    const double Outward = Area >= 0 ? 1 : -1;
+    const double Outward = OpenGolfOutline::SignedArea(Plan) >= 0 ? 1 : -1;
     TArray<FVector> Moved;
     for (int32 I = 0; I < Count; ++I)
     {

@@ -23,7 +23,7 @@ When you add a generator, use these helpers rather than writing names by hand.
 Asset names use the pattern `Prefix_AssetName_Descriptor_Variant`:
 
 - Each part is a PascalCase segment of letters and digits, separated by underscores.
-- Variants have two digits: `SM_Lake_01`, `DA_SavannaTree_Near_00`.
+- Variants have two digits: `SM_Fairway_Tile_0_0_02`, `DA_SavannaTree_Near_00`.
 - Leave download details out of names: resolution (`2K`), bit depth (`8bit`), file format (`JPG`) and LOD (`LOD0`).
 - Never use the words "Draft" or "Coastal". Coastal is the retired first range.
 - Never put spaces in a name.
@@ -102,7 +102,10 @@ name as it is:
   - Range ground: `Build_<GUID>/SM_Surface_<NN>`.
   - Vegetation runs: `Vegetation_<GUID>`.
   - Course ground: `<course>/Generated/Tiles/Tile_<x>_<y>_<GUID>/SM_<Surface>_Tile_<x>_<y>`.
-  - Lakes: `<course>/Generated/Water/Water_<GUID>/SM_Lake_<NN>`.
+  - Lakes are water bodies in the map, not generated assets. Courses built before them kept lake meshes in
+    `<course>/Generated/Water/Water_<GUID>/SM_Lake_<NN>`; `MigrateCourseWater.py` removes them.
+  - The water's look is built once into the course kit's `Water` folder by `course_water.build()`: `MI_GolfPond` (the
+    lakes' surface), `M_WaterDroplet` and `M_WaterRipple` (the splash's drops and rings), and `FXS_WaterSplash`.
 
   The GUID gives every build a new package. Undo then keeps working, and the build never overwrites a mesh that the
   map has loaded.
@@ -113,10 +116,9 @@ Layout of a downloadable course plugin:
 Plugins/HunterRanch/Content/
   Course/
     L_HunterRanch                  the course map
-    DA_HunterRanch                 course definition (ID, holes, tees, water)
-    DA_HunterRanch_Terrain         terrain definition (elevation, regions)
+    DA_HunterRanch                 course definition (ID, holes, tees, boundary)
+    DA_HunterRanch_Terrain         terrain definition (elevation, regions, water beds)
     Generated/Tiles/Tile_<x>_<y>_<GUID>/SM_<Surface>_Tile_<x>_<y>
-    Generated/Water/Water_<GUID>/SM_Lake_<NN>
   Vegetation/Trees/BP_Tree_IslandTree02, IslandTree02/{Materials,Meshes,Textures}
 ```
 
@@ -126,12 +128,14 @@ These rules are for a placed actor's label, the name shown in the Outliner.
 
 - **An actor that shows one asset** carries that asset's name or prefix:
   - Ground squares: `SM_Rough_Tile_0_-10`.
-  - Lakes: `SM_Lake_01`.
   - The range ground: `SM_Fairway_Ground`.
   - A placed tree: `BP_Tree_IslandTree02_Hole01`.
 - **Any other actor** is labelled by kind: `<Kind>_<Descriptor>`, or `<Kind>` alone when there is only one. Examples:
   - `Landscape_West`
   - `TerrainArea_HunterRanch`
+  - `Water_TrainingPond`, `Water_Lake01`: water bodies
+  - `Water_TrainingPond_Lake1`: a Water plugin lake its body made (`<Body>_Lake<N>`), attached to the body
+  - `WaterZone`: the level's one Water Zone
   - `RangeSettings`
   - `Environment_Daylight`
   - `PCG_SavannaTree_Near_00`

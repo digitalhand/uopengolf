@@ -273,6 +273,38 @@ struct OPENGOLFCOURSE_API FOpenGolfBoundaryFace
     TArray<FOpenGolfBoundaryLoop> Loops;
 };
 
+/**
+ * A lake bed carved into the ground under a water body (AOpenGolfWaterBody), in terrain metres. Inside the water's edge
+ * the ground eases from its own height at the edge down to DepthM below the surface, reached BankWidthM in; outside the
+ * edge nothing changes, so the banks (and the level fitted to them) stay as they were.
+ */
+USTRUCT(BlueprintType)
+struct OPENGOLFCOURSE_API FOpenGolfWaterBed
+{
+    GENERATED_BODY()
+    /** The water's edge. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water")
+    TArray<FVector2D> OutlineM;
+    /** Height of the water surface. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (Units = "m"))
+    double LevelM = 0.0;
+    /** Depth of the bed below the surface, away from the banks. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
+    double DepthM = 1.5;
+    /** Width of the bank, from the water's edge to the full depth: steepest at the edge, level where it meets the bed. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
+    double BankWidthM = 4.0;
+    /** The outline's plan bounds, for a quick miss; UpdateBounds fills it. */
+    UPROPERTY()
+    FBox2D BoundsM = FBox2D(ForceInit);
+
+    void UpdateBounds();
+    /** Ground at PointM, whose height without the bed is Ground, with the bed carved into it. */
+    double Carve(FVector2D PointM, double Ground) const;
+    /** Signed distance from the water's edge: negative inside. */
+    double SignedDistance(FVector2D PointM) const;
+};
+
 /** One scattered vegetation instance: world transform and a seed for mesh selection. */
 struct FOpenGolfScatterPoint
 {
@@ -305,6 +337,12 @@ public:
     TArray<FOpenGolfTerrainRegion> Regions;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain")
     TArray<FOpenGolfTerrainMound> Mounds;
+    /**
+     * Lake beds carved into the ground, one per water body in the level (AOpenGolfWaterBody::CollectBeds); the builders
+     * write them before building ground. Vegetation keeps off them.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain|Water")
+    TArray<FOpenGolfWaterBed> WaterBeds;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain", meta = (Units = "m"))
     FVector2D LevelTeeCenterM = FVector2D::ZeroVector;
     /** Half the tee box's sides in terrain axes: the ground is level across it and grass keeps off it. Zero disables both. */
@@ -383,10 +421,12 @@ public:
     /** Signed distance from the tee box: negative inside, infinite without one. */
     double TeeBoxDistance(FVector2D PointM) const;
     /**
-     * Signed distance from the ground vegetation keeps off: the tee box and the regions whose preset sets
-     * bKeepVegetationOff. Negative inside, infinite without any.
+     * Signed distance from the ground vegetation keeps off: the tee box, the regions whose preset sets
+     * bKeepVegetationOff, and the water beds. Negative inside, infinite without any.
      */
     double KeepOutDistance(FVector2D PointM) const;
+    /** Signed distance from the nearest water bed's edge: negative inside, infinite without any. */
+    double WaterDistance(FVector2D PointM) const;
     UFUNCTION(BlueprintPure, Category = "Terrain")
     double DistanceFromSurface(FVector2D PointM, EOpenFairwaySurface Surface) const;
     static bool Contains(const TArray<FVector2D>& Outline, FVector2D Point);

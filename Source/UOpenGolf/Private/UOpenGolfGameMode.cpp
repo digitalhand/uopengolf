@@ -122,8 +122,14 @@ void AUOpenGolfGameMode::ReadRoundSetup(const OpenGolfPlay::FOpenGolfRoundSetup*
 
 EGolfPenalty AUOpenGolfGameMode::GetRecentPenalty() const
 {
+    const float Seconds = GetPenaltySeconds();
+    return Seconds >= 0 && Seconds < PenaltyNoticeS ? LastPenalty : EGolfPenalty::None;
+}
+
+float AUOpenGolfGameMode::GetPenaltySeconds() const
+{
     const UWorld* World = GetWorld();
-    return World && LastPenaltyTime >= 0 && World->GetTimeSeconds() - LastPenaltyTime < PenaltyNoticeS ? LastPenalty : EGolfPenalty::None;
+    return World && LastPenaltyTime >= 0 ? static_cast<float>(World->GetTimeSeconds() - LastPenaltyTime) : -1.0f;
 }
 
 float AUOpenGolfGameMode::GetHoleLengthM() const
@@ -470,8 +476,11 @@ FOpenGolfLieCut AUOpenGolfGameMode::GetLieCut() const
 {
     const UGameInstance* GameInstance = GetGameInstance();
     const auto* LaunchMonitor = GameInstance ? GameInstance->GetSubsystem<UOpenLaunchMonitorSubsystem>() : nullptr;
-    // Training penalises a lie too, by the standard rules (GetLieRules without a course).
-    if (!Ball || !LaunchMonitor || Ball->IsHoled() || IsBallOnTee())
+    // Training penalises a lie too, by the standard rules (GetLieRules without a course), but only the lie the next shot
+    // is hit from: a ball placed for practice, waiting at its spot. Any other Training shot is hit from the tee, and a
+    // practice shot from where it was placed. A ball in the water is played again from its last lie.
+    const bool bTrainingLie = PlayMode != EOpenGolfPlayMode::Range || (ActiveHole().bPractice && bAddressReady);
+    if (!Ball || !LaunchMonitor || Ball->IsHoled() || Ball->IsInWater() || !bTrainingLie || IsBallOnTee())
         return FOpenGolfLieCut();
     return GetLieRules().CutFor(Ball->GetResult().Surface, GetDistanceToCupM(), CourseClubs::Group(LaunchMonitor->GetClub()));
 }
@@ -534,8 +543,10 @@ void AUOpenGolfGameMode::HandleBallAtRest(const FOpenFairwayShotResult& Result)
     {
         Recorder->OnBallAtRest(Result);
     }
+    // Training has no penalties: a ball in the water is only named, and tees up as usual.
     if (ActiveHole().bPractice)
     {
+        NoteHazard(Result);
         if (Result.bHoled) HoledTime = GetWorld()->GetTimeSeconds();
         if (GolfSettings::Get().AutoTee > 0)
             GetWorldTimerManager().SetTimer(ResetTimer, this, &ThisClass::ResetAfterShot, float(GolfSettings::Get().AutoTee), false);
@@ -547,7 +558,7 @@ void AUOpenGolfGameMode::HandleBallAtRest(const FOpenFairwayShotResult& Result)
         LastScoredShot = Result.ShotNumber;
         ++CardRevision;
         ActiveHole().RecordStroke(bShotFromGreen, Result.bHoled);
-        const EGolfPenalty Penalty = !Result.bHoled && Course && Ball ? Course->PenaltyAt(Ball->GetActorLocation()) : EGolfPenalty::None;
+        const EGolfPenalty Penalty = NoteHazard(Result);
         if (!Card.Players.IsEmpty() && Ball)
         {
             Card.RecordLie(GetHoleNumber(), PreviousLie, Ball->GetActorLocation(), GetCupLocation(),
@@ -557,8 +568,6 @@ void AUOpenGolfGameMode::HandleBallAtRest(const FOpenFairwayShotResult& Result)
         if (Penalty != EGolfPenalty::None)
         {
             // Stroke and distance: one penalty stroke, then play again from where the last shot was hit.
-            LastPenalty = Penalty;
-            LastPenaltyTime = GetWorld()->GetTimeSeconds();
             ActiveHole().RecordStroke(false, false);
             Ball->PlaceAt(PreviousLie);
             SelectClubForLie();
@@ -585,8 +594,20 @@ void AUOpenGolfGameMode::HandleBallAtRest(const FOpenFairwayShotResult& Result)
         return;
     }
     // Leave the ball where it stopped so the shot can be seen, then tee up for the next one.
+    NoteHazard(Result);
     if (GolfSettings::Get().AutoTee > 0)
         GetWorldTimerManager().SetTimer(ResetTimer, this, &ThisClass::ResetAfterShot, float(GolfSettings::Get().AutoTee), false);
+}
+
+EGolfPenalty AUOpenGolfGameMode::NoteHazard(const FOpenFairwayShotResult& Result)
+{
+    const EGolfPenalty Hazard = Ball ? OpenGolfPlay::PenaltyAt(GetWorld(), Course, Result, Ball->GetActorLocation()) : EGolfPenalty::None;
+    if (Hazard != EGolfPenalty::None)
+    {
+        LastPenalty = Hazard;
+        LastPenaltyTime = GetWorld()->GetTimeSeconds();
+    }
+    return Hazard;
 }
 
 void AUOpenGolfGameMode::FinishRound()
@@ -671,6 +692,13 @@ void AUOpenGolfGameMode::HandleShot(const FLaunchMonitorShot& Shot)
     if (IsGroupRound() && Ball->IsMoving())
     {
         Reject(TEXT("Wait for the ball to stop"));
+        return;
+    }
+    // A ball sinking in the water is in the hazard: hit now, it would be played off the lake bed and skip the penalty.
+    // Once it settles, stroke and distance puts it back at its last lie.
+    if (PlayMode != EOpenGolfPlayMode::Range && Ball->IsMoving() && Ball->IsInWater())
+    {
+        Reject(TEXT("Wait for the ball to settle in the water"));
         return;
     }
     if (PlayMode == EOpenGolfPlayMode::Range && Training)

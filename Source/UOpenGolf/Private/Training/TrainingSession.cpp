@@ -118,7 +118,8 @@ void ATrainingSession::RememberRest(const FOpenFairwayShotResult& Result)
 {
     if (ActiveDrill)
         ActiveDrill->OnShotAtRest(*this, Result, Mode()->GetBall()->GetActorLocation());
-    if (Result.TerminationReason == EOpenFairwayShotTermination::SafetyStop)
+    // A lost ball, stopped for safety or sunk in the water, leaves nothing on the range.
+    if (Result.TerminationReason == EOpenFairwayShotTermination::SafetyStop || Result.bInWater)
         return;
     const auto* Mesh = Cast<UStaticMeshComponent>(Mode()->GetBall()->GetRootComponent());
     if (!Mesh || !Mesh->GetStaticMesh())

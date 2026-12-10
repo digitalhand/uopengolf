@@ -10,6 +10,7 @@
 #include "ScopedTransaction.h"
 #include "OpenGolfTerrain.h"
 #include "OpenGolfAssetNames.h"
+#include "OpenGolfWaterBody.h"
 #include "OpenGolfCourse.h"
 #include "OpenFairwayPhysicalMaterial.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -19,6 +20,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Landscape.h"
 #include "LandscapeComponent.h"
 #include "LandscapeInfo.h"
@@ -351,6 +353,8 @@ bool UOpenGolfTerrainBuilder::BuildTerrain(AOpenGolfTerrainArea* Area, const FSt
     Area->GenerationId = NewId;
     Area->MarkPackageDirty();
     UE_LOG(LogTemp, Display, TEXT("OpenGolf terrain built: %d vertices, %d triangles, %d actors. Save the level to keep the result."), Points.Num(), Triangles.Num(), Area->GeneratedActors.Num());
+    // New ground meshes are the water's ground too.
+    AOpenGolfWaterBody::EnsureWaterZone(Area->GetWorld());
     return true;
 }
 
@@ -443,6 +447,8 @@ bool UOpenGolfTerrainBuilder::BuildBoundarySurfaces(AOpenGolfTerrainArea* Area, 
     Area->MarkPackageDirty();
     UE_LOG(LogTemp, Display, TEXT("OpenGolf boundary ground built in %s: %d kinds, %d vertices. Save the level to keep the result."),
         *Folder, Kinds.Num(), Ground.Points.Num());
+    // New ground meshes are the water's ground too.
+    AOpenGolfWaterBody::EnsureWaterZone(Area->GetWorld());
     return true;
 }
 
@@ -722,106 +728,46 @@ bool UOpenGolfTerrainBuilder::BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPo
     for (const auto& [Preset, Mesh] : Built)
         SpawnGround(Area, Mesh, Preset, Tag, true, OpenGolfAssetNames::SurfaceFolder(SurfaceName(Preset)));
     Area->MarkPackageDirty();
+    // New ground meshes are the water's ground too.
+    AOpenGolfWaterBody::EnsureWaterZone(Area->GetWorld());
     return true;
 }
 
-bool UOpenGolfTerrainBuilder::BuildWaterSurface(AOpenGolfTerrainArea* Area, const TArray<FVector2D>& OutlineM, UMaterialInterface* Material,
-    const FString& OutputFolder, const FString& Name, FString& Error)
+bool UOpenGolfTerrainBuilder::SyncWaterBeds(AOpenGolfTerrainArea* Area)
 {
-    FText NameProblem;
-    if (!IsValid(Area) || !Area->Definition || !Area->GetWorld() || Area->GetWorld()->IsGameWorld() || !Material ||
-        OutlineM.Num() < 3 || !FPackageName::IsValidLongPackageName(OutputFolder) || Name.IsEmpty() || !FName(*Name).IsValidObjectName(NameProblem))
-    {
-        Error = TEXT("Water needs an editor terrain area, a material, an outline and a valid content folder and name.");
+    if (!Area || !Area->Definition)
         return false;
-    }
-    const auto& D = *Area->Definition;
-    // Lidar ground models flatten lakes to one surface height; the median inside the outline ignores the banks.
-    TArray<FVector2D> Points;
-    TArray<FIndex2i> Edges;
-    for (int32 I = 0; I < OutlineM.Num(); ++I)
+    const TArray<FOpenGolfWaterBed> Beds = AOpenGolfWaterBody::CollectBeds(*Area);
+    auto Same = [](const FOpenGolfWaterBed& A, const FOpenGolfWaterBed& B)
     {
-        const FVector2D A = OutlineM[I], B = OutlineM[(I + 1) % OutlineM.Num()];
-        const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector2D::Distance(A, B) / 2));
-        for (int32 K = 0; K < Steps; ++K)
-            Points.Add(FMath::Lerp(A, B, static_cast<double>(K) / Steps));
-    }
-    for (int32 I = 0; I < Points.Num(); ++I)
-        Edges.Emplace(I, (I + 1) % Points.Num());
-    TArray<double> Heights;
-    const FBox2D Box(OutlineM);
-    for (double Y = Box.Min.Y + 2; Y < Box.Max.Y; Y += 4)
-        for (double X = Box.Min.X + 2; X < Box.Max.X; X += 4)
-            if (UOpenGolfTerrainDefinition::Contains(OutlineM, FVector2D(X, Y)) && UOpenGolfTerrainDefinition::DistanceToOutline(OutlineM, FVector2D(X, Y)) > 1)
-            {
-                Points.Emplace(X, Y);
-                Heights.Add(D.HeightAt(FVector2D(X, Y)));
-            }
-    if (Heights.IsEmpty())
+        if (A.OutlineM.Num() != B.OutlineM.Num() || !FMath::IsNearlyEqual(A.LevelM, B.LevelM, 1e-4) ||
+            !FMath::IsNearlyEqual(A.DepthM, B.DepthM, 1e-4) || !FMath::IsNearlyEqual(A.BankWidthM, B.BankWidthM, 1e-4))
+            return false;
+        for (int32 I = 0; I < A.OutlineM.Num(); ++I)
+            if (!A.OutlineM[I].Equals(B.OutlineM[I], 1e-4))
+                return false;
+        return true;
+    };
+    const TArray<FOpenGolfWaterBed>& Current = Area->Definition->WaterBeds;
+    bool bChanged = Current.Num() != Beds.Num();
+    for (int32 I = 0; !bChanged && I < Beds.Num(); ++I)
+        bChanged = !Same(Current[I], Beds[I]);
+    if (bChanged)
     {
-        Error = TEXT("The water outline is too small to find its surface height.");
-        return false;
+        Area->Definition->Modify();
+        Area->Definition->WaterBeds = Beds;
+        UE_LOG(LogTemp, Display, TEXT("%s: %d water bed(s) carved into the terrain."), *Area->GetActorNameOrLabel(), Beds.Num());
     }
-    Heights.Sort();
-    const float LevelCm = static_cast<float>((Heights[Heights.Num() / 2] + 0.05) * 100);
-    UE::Geometry::FDelaunay2 Delaunay;
-    Delaunay.bAutomaticallyFixEdgesToDuplicateVertices = true;
-    if (!Delaunay.Triangulate(Points, Edges))
+    // The water fills the ground as now carved.
+    if (UWorld* World = Area->GetWorld())
     {
-        Error = TEXT("Could not triangulate the water outline.");
-        return false;
-    }
-    FMeshDescription Description;
-    FStaticMeshAttributes Attributes(Description);
-    Attributes.Register();
-    Attributes.GetVertexInstanceUVs().SetNumChannels(1);
-    const FPolygonGroupID Group = Description.CreatePolygonGroup();
-    Attributes.GetPolygonGroupMaterialSlotNames()[Group] = TEXT("Water");
-    TMap<int32, FVertexID> Vertices;
-    for (FIndex3i T : Delaunay.GetTriangles())
-    {
-        if (!UOpenGolfTerrainDefinition::Contains(OutlineM, (Points[T.A] + Points[T.B] + Points[T.C]) / 3))
-            continue;
-        const FVector2D AB = Points[T.B] - Points[T.A], AC = Points[T.C] - Points[T.A];
-        if (AB.X * AC.Y - AB.Y * AC.X > 0)
-            Swap(T.B, T.C);
-        TArray<FVertexInstanceID> Corners;
-        for (int32 Index : {T.A, T.B, T.C})
+        for (TActorIterator<AOpenGolfWaterBody> It(World); It; ++It)
         {
-            FVertexID ID;
-            if (const FVertexID* Found = Vertices.Find(Index))
-                ID = *Found;
-            else
-            {
-                ID = Vertices.Add(Index, Description.CreateVertex());
-                Attributes.GetVertexPositions()[ID] = FVector3f(Points[Index].X * 100, Points[Index].Y * 100, LevelCm);
-            }
-            const FVertexInstanceID VI = Description.CreateVertexInstance(ID);
-            Attributes.GetVertexInstanceNormals()[VI] = FVector3f::UpVector;
-            Attributes.GetVertexInstanceTangents()[VI] = FVector3f::ForwardVector;
-            Attributes.GetVertexInstanceBinormalSigns()[VI] = 1;
-            Attributes.GetVertexInstanceUVs().Set(VI, 0, FVector2f(Points[Index] / 10));
-            Corners.Add(VI);
+            if (!IsValid(*It) || It->IsActorBeingDestroyed())
+                continue;
+            It->Modify();
+            It->RebuildWater();
         }
-        Description.CreatePolygon(Group, Corners);
     }
-    const FString PackageName = OutputFolder / OpenGolfAssetNames::WaterFolder(FGuid::NewGuid()) / OpenGolfAssetNames::FeatureMesh(Name);
-    UPackage* Package = CreatePackage(*PackageName);
-    auto* Mesh = NewObject<UStaticMesh>(Package, *FPackageName::GetLongPackageAssetName(PackageName), RF_Public | RF_Standalone);
-    Mesh->GetStaticMaterials().Add(FStaticMaterial(Material, TEXT("Water")));
-    UStaticMesh::FBuildMeshDescriptionsParams Params;
-    Params.bBuildSimpleCollision = false;
-    Mesh->BuildFromMeshDescriptions({&Description}, Params);
-    FStaticMeshCompilingManager::Get().FinishCompilation({Mesh});
-    if (Description.Triangles().Num() == 0 || !SaveAsset(Mesh))
-    {
-        Error = TEXT("Could not save the water mesh.");
-        return false;
-    }
-    const FName Tag(*(TEXT("Water_") + Name));
-    Area->Modify();
-    RemoveTagged(Area, Tag);
-    SpawnGround(Area, Mesh, nullptr, Tag, false, TEXT("Water"));
-    Area->MarkPackageDirty();
-    return true;
+    return bChanged;
 }

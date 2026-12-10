@@ -37,7 +37,7 @@ bool FTrainingScoringRingsTest::RunTest(const FString&)
             for (const double Distance : {50., Radius + Width / 2, Touch})
                 TestTrue(TEXT("Inside, on the stripe, and touching its outer edge all win"), IsHit(Distance, false, false, Radius, Width));
             TestFalse(TEXT("A 1 mm gap misses"), IsHit(Touch + .1, false, false, Radius, Width));
-            TestFalse(TEXT("A safety stop on the stripe misses"), IsHit(Touch, false, true, Radius, Width));
+            TestFalse(TEXT("A lost ball (safety stop or water) on the stripe misses"), IsHit(Touch, false, true, Radius, Width));
             TestTrue(TEXT("A holed shot wins"), IsHit(500, true, false, Radius, Width));
         }
     }

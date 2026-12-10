@@ -77,18 +77,6 @@ namespace OpenGolfAssetNames
         return FString::Printf(TEXT("SM_%s_Tile_%d_%d"), *Surface, Tile.X, Tile.Y);
     }
 
-    /** One build of a lake: Water_<GUID>. */
-    inline FString WaterFolder(const FGuid& Build)
-    {
-        return TEXT("Water_") + Build.ToString(EGuidFormats::Digits);
-    }
-
-    /** A static mesh named after a feature such as Lake_01: SM_Lake_01. */
-    inline FString FeatureMesh(const FString& Feature)
-    {
-        return TEXT("SM_") + Feature;
-    }
-
     /** Whole-area ground mesh number Index of a terrain build: SM_Surface_00. */
     inline FString SurfaceMesh(int32 Index)
     {
@@ -122,5 +110,14 @@ namespace OpenGolfAssetNames
     {
         const FString Clean = Segment(Descriptor);
         return Clean.IsEmpty() ? FString(Kind) : FString::Printf(TEXT("%s_%s"), Kind, *Clean);
+    }
+
+    /** Outliner folder of a level's water bodies. */
+    inline const TCHAR* WaterBodyFolder = TEXT("Water");
+
+    /** Label of a water body (AOpenGolfWaterBody): "training pond" -> Water_TrainingPond. */
+    inline FString WaterBodyLabel(const FString& Descriptor)
+    {
+        return KindLabel(TEXT("Water"), Descriptor);
     }
 }

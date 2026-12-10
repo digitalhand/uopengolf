@@ -87,9 +87,14 @@ class CourseNameTests(unittest.TestCase):
         self.assertEqual(n.tile_mesh("fairway", 12, 3), "SM_Fairway_Tile_12_3")
         self.assertEqual(n.problems(n.tile_mesh("Green", -1, 4)), [])
 
+    def test_water_bodies_are_labelled_by_kind(self):
+        self.assertEqual(n.water_body("training pond"), "Water_TrainingPond")
+        self.assertEqual(n.water_body("Lake_01"), "Water_Lake_01")
+        self.assertEqual(n.water_body(""), "Water")
+
     def test_lakes_are_numbered_with_two_digits(self):
-        self.assertEqual(n.lake(1), "Lake_01")
-        self.assertEqual(n.problems("SM_" + n.lake(1)), [])
+        self.assertEqual(n.lake(1), "Lake01")
+        self.assertEqual(n.water_body(n.lake(12)), "Water_Lake12")
 
 
 class ProblemTests(unittest.TestCase):

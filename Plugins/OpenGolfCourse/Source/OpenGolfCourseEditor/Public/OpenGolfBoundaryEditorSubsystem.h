@@ -12,6 +12,7 @@
 class AActor;
 class AOpenGolfSurfaceBoundary;
 class AOpenGolfTerrainArea;
+class AOpenGolfWaterBody;
 class SNotificationItem;
 class UWorld;
 struct FPropertyChangedEvent;
@@ -34,7 +35,8 @@ public:
 };
 
 /**
- * Keeps Training's turf in step with its spline boundaries (AOpenGolfSurfaceBoundary). Every finished edit (a moved,
+ * Keeps Training's turf in step with its spline boundaries (AOpenGolfSurfaceBoundary) and the lake beds its water bodies
+ * (AOpenGolfWaterBody) carve into the ground. Every finished edit (a moved,
  * turned or scaled boundary, a changed point, tangent or setting, a duplicate, paste or delete, an undo or redo, and
  * opening the map) asks for a check. Once no edit or transaction is under way, Play has stopped and the delay has
  * passed, the check compares the boundaries' state (AOpenGolfSurfaceBoundary::StateFingerprint) with the one the turf was
@@ -91,6 +93,9 @@ public:
 
 private:
     void OnBoundaryEdited(AOpenGolfSurfaceBoundary* Boundary);
+    void OnWaterEdited(AOpenGolfWaterBody* Water);
+    /** Any finished edit of an actor the turf is drawn from: a check after the delay. */
+    void OnTurfSourceEdited(const AActor* Actor);
     void OnActorAddedOrDeleted(AActor* Actor);
     void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& Event);
     void OnMapOpened(const FString& Filename, bool bAsTemplate);
@@ -101,7 +106,7 @@ private:
     void Notify(const FText& Text, int32 State, bool bDone);
 
     FTSTicker::FDelegateHandle TickHandle;
-    FDelegateHandle EditedHandle, AddedHandle, DeletedHandle, PropertyHandle, MapOpenedHandle, SavedHandle;
+    FDelegateHandle EditedHandle, WaterHandle, AddedHandle, DeletedHandle, PropertyHandle, MapOpenedHandle, SavedHandle;
     double DueTime = 0;
     bool bPending = false;
     bool bFullPending = false;

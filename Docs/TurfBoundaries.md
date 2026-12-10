@@ -205,6 +205,45 @@ py "<project>/Plugins/OpenGolfSavanna/Scripts/TrainingSplines.py" --auto    # wh
   in the terrain definition. Moving the tee box changes the turf only, not that ground. Move the levelled ground
   separately if you need to.
 
+## Water bodies
+
+A pond is a water body (`AOpenGolfWaterBody`): a closed spline like a boundary, in the Outliner folder `Water`,
+labelled `Water_<Descriptor>`. Training's is `Water_TrainingPond`. A water body is not a kind. The ground under it keeps
+its kind, and the body carves its bed into it.
+
+- **Create.** Place an `OpenGolfWaterBody` and shape its outline as you would a boundary's. Then press **Fit Level To
+  Banks** in its Details: the surface goes `FreeboardCm` (8 cm) under the lowest point of the bank.
+- **Reshape.** Edit the spline and the surface follows at once. The bed is carved into the terrain, and the turf
+  regenerates as after a boundary edit.
+  - The bed is `BedDepthCm` deep, reached `BankWidthCm` in from the edge.
+  - Press **Fit Level To Banks** again if the bank under the new outline is lower.
+- **The water fills its hole.** The outline is the penalty line and where the water starts. The water fills all the
+  ground below its level that joins up with it, so the water's edge is wherever the level meets the ground, not the
+  spline. Drawing the outline smaller than the hole still fills the whole hole.
+  - The fill never runs more than **Spill Limit** (`SpillLimitCm`, 10 m) past the outline. If it reaches that far, the
+    bank is too low somewhere: the log names the spot. Press **Fit Level To Banks**, raise the bank there, or widen the
+    limit.
+  - If no ground is below the level, there is no water, and the log says so. Carve the bed or lower the level.
+  - The water runs a metre on under the bank, so the terrain draws the shoreline.
+- **Unreal's Water plugin draws it.** Rebuilding the body fits a plugin lake to each stretch of water, labelled
+  `<Body>_Lake<N>` under the body, and sizes the level's one Water Zone to all its water. Don't edit the lakes: the
+  body remakes them. Their look is `MI_GolfPond`; a body's **Water Material** can replace it. See
+  [Water](Architecture.md#water) for who does what.
+- **In the water.** Only a ball in the water takes the penalty: one that plunged in, or came to rest with any part of
+  it under the surface, even past the outline. A ball at rest dry inside the outline, on the bank or a dry bed, is
+  played as it lies.
+- **Under the surface.** Any camera below the level, the editor viewport included, sees the plugin's underwater view:
+  haze that deepens with depth and the surface from below. The shot camera never follows the ball under.
+- **Waves follow the wind.** With no wind the water is flat and still; with wind, small waves run downwind.
+- **Keep the outline simple.** An outline that crosses itself logs a warning and fills wrongly; untangle its points.
+
+A full rebuild (`TrainingSplines.py`) carves the beds before it fills the water. On a course map, which has no
+boundaries to regenerate, run `Plugins/OpenGolfCourse/Scripts/RebuildWater.py --map <map>` after changing the ground: it
+refills every body, fits its lakes and zone, and saves the map. The plugin builds lake meshes only in the editor, so a
+map whose water was never rebuilt there plays its water's physics but draws none, and warns at play. Training's first pond was a plain
+spline actor, `S_Water`; `Plugins/OpenGolfSavanna/Scripts/MigrateTrainingWater.py` replaced it with
+`Water_TrainingPond`.
+
 ## Troubleshooting
 
 | Message or symptom | What to do |

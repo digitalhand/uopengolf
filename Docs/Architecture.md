@@ -110,10 +110,108 @@ course's map with `?Course=<definition name>` and the setup's options.
 picks a tee set and the holes; the GameMode keeps one world loaded for the round, plays the picked holes in ascending
 order (`HoleOrder`), moves the range's tee and cup to each (`AUOpenGolfRange::SetCourseHole`), opens each hole along its
 first aim point, and frames the hole map around the route. Each golfer’s score is stored under the course hole number.
-After the last picked hole the scorecard sums each nine played and the total against par. `InBoundsCm` and `Water` give the course's boundary and lakes: a ball at rest outside the boundary
-or in a lake costs one stroke and is replayed from where it was hit (`UGolfCourseDefinition::PenaltyAt`), and the HUD
-says why. A ball that carries a lake and lands beyond it plays on. A definition with an empty `Layout` plays as a
-single hole from the range's own tee and cup.
+After the last picked hole the scorecard sums each nine played and the total against par. `InBoundsCm` gives the
+course's boundary, and the level's water bodies its lakes (see [Water](#water)). A ball at rest outside the boundary or
+in the water costs one stroke and is replayed from where it was hit (`OpenGolfPlay::PenaltyAt`), and the HUD says why.
+A ball that carries a lake and lands beyond it plays on. A definition with an empty `Layout` plays as a single hole
+from the range's own tee and cup.
+
+### Water
+
+Water is a hybrid. Unreal's Water plugin draws it; our code decides where it is, what it does to the ball and what
+the rules make of it; Niagara splashes it.
+
+| Part | Who does it |
+| --- | --- |
+| Surface, shoreline, waves, the view from under it | Water plugin: one `AWaterBodyLake` per filled edge, in a `AWaterZone` |
+| Where the water is: the outline, level, fill and carved bed | `AOpenGolfWaterBody` (OpenGolfCourse) |
+| What it does to the ball: skip, plunge, wade, sink, current | `OpenFairway::Water` and `UOpenFairwayWaterSubsystem` (OpenFairwayPhysics) |
+| Rules: in the water, stroke-and-distance or the Training message | `OpenGolfPlay::PenaltyAt` |
+| Splash and rings | `FXS_WaterSplash` (Niagara), spawned by `UOpenGolfWaterEffects` |
+
+A pond or lake is one spline actor, `AOpenGolfWaterBody`. Its outline is the penalty line, the carved bed and where the
+water starts; the water itself fills the ground below its level, so nothing about it is kept twice.
+
+- **Outline and level.** A closed spline is the waterline, and the actor's height is the surface. **Fit Level To
+  Banks** puts the surface `FreeboardCm` (8 cm) under the lowest point of the bank. It measures the bank on the terrain
+  definition where there is one, and with a trace elsewhere.
+- **Fill.** `OpenGolfWaterFill::Flood` fills the hole once, with no fluid simulation, when the water is rebuilt.
+  - It floods a 50 cm grid of ground heights (the terrain definition's `HeightAt`, else a trace), starting from the
+    corners inside the outline that are below the level.
+  - It stops `SpillLimitCm` past the outline and reports a spill.
+  - It runs a metre (`ShoreSkirtCm`) on under the bank, then traces the edges with marching squares. Islands leave no
+    hole: the ground above the level hides the water there.
+  - Where nothing is known of the ground, the outline is the edge.
+  - The edges are saved with the level (`FilledEdges`), so a packaged game plays them as built.
+- **Surface (the plugin).** `RebuildWater` fits one plugin lake to each filled edge, labelled `<Body>_Lake<N>` in the
+  Outliner folder `Water` and attached to the body. It reuses the lakes it made before and removes the ones it no
+  longer needs.
+  - Each lake's spline is the edge at the level, anticlockwise, with linear points. It does not affect a Landscape
+    (`bAffectsLandscape` off): our bed carving shapes the ground, not the plugin's brushes.
+  - Its depth reaches the deepest ground, so its collision covers the whole bed.
+  - The surface material is `MI_GolfPond`, a child of the plugin's lake material tuned to an irrigation pond. The
+    underwater view uses the plugin's post process. A body can set either.
+  - `EnsureWaterZone` finds or spawns one `AWaterZone` for the level and sizes it to all the water plus 50 m
+    (`ZoneMarginCm`), so its ground texture stays sharp at the shore.
+  - The terrain builder gives every generated ground mesh a `UWaterTerrainComponent`, so the zone sees our terrain as
+    the ground under the water. That drives the plugin's shore blend and depth colour; Training's outer Landscape is
+    included as it is.
+- **Lakes are built in the editor.** The plugin makes a lake's mesh only in the editor, so lakes are generated there and
+  saved with the map. `SyncWaterBeds` rebuilds every body after carving; `RebuildWater.py --map <map>` rebuilds a
+  map's water and its zone. A body that has never been built still refills at `BeginPlay`, for physics only, and warns
+  that it has no lakes.
+- **Waves.** `UOpenGolfWaterWaves` follows the course wind. Under 0.5 m/s the lakes have no waves and their surface
+  ripple is nearly gone, so calm water is a mirror. With wind, each lake gets small Gerstner waves running downwind,
+  sized by fetch-limited growth over that lake (`FOpenGolfPondWaves::ForWind`), and the ripple grows to full at 9 m/s.
+- **Underwater view.** The plugin sweeps from each view on the `WaterView` trace channel (`Config/DefaultEngine.ini`).
+  The lakes' `WaterBodyCollision` profile blocks only that channel, so the ball, camera and ground traces never meet
+  the water.
+- **Physics.** In play the body registers one `FOpenFairwayWaterVolume` per filled edge with
+  `UOpenFairwayWaterSubsystem` (OpenFairwayPhysics), which knows nothing of courses or of the plugin: any actor can
+  register water. The edge runs on under the bank, but a ball there sits above the level, so the ground itself sets the
+  waterline.
+  - Every force follows how deep the ball is in: buoyancy and added mass the submerged cap's volume, drag the submerged
+    part of its cross-section. So a ball goes into the water smoothly rather than all at once.
+  - A ball that meets the water in flight under the critical angle (about 17° for a golf ball), and fast enough, skips.
+    Any other plunges, slows within about a metre and sinks at about 0.4 m/s at most, to the bed or `MaxDepthCm`.
+  - A rolling ball that reaches water wades: it keeps rolling on the ground while the water drags it and buoyancy
+    lightens it. It stops in the water, rolls out the far side of a puddle slower, or sinks once it is fully under.
+  - Drag acts on the ball's speed through the water, so a volume with a current (`FlowAtMps`) carries it. Creeks will
+    feed this from the plugin's rivers later.
+  - The plugin's buoyancy is not used: it needs a Chaos-simulated body, and the ball is integrated by our physics.
+  - The result's `bEnteredWater` says the ball met water during the shot. `bInWater` says it ended in the water:
+    sunk, or at rest with any part of it under the surface.
+- **Bed.** `UOpenGolfTerrainBuilder::SyncWaterBeds` copies each body's outline, level, `BedDepthCm` and `BankWidthCm`
+  into the terrain definition's `WaterBeds`, and `HeightAt` carves them.
+  - The bank falls away from the edge and levels out onto the bed.
+  - Everything built from the definition follows: Training's boundary surfaces, a course's squares, and where
+    vegetation keeps off.
+  - In the editor, editing a body regenerates Training's turf, as a boundary edit does.
+- **Rules.** `OpenGolfPlay::PenaltyAt` puts out of bounds first, then water. Only a ball in the water (`bInWater`)
+  takes the water penalty. A ball at rest dry inside the penalty line is played as it lies.
+  - Hole play adds a stroke and replays from the last spot.
+  - Training only names the hazard ("Water Hazard") and tees up as usual. A ball in the water never scores in a
+    target.
+- **Splash.** `UOpenGolfWaterEffects`, a world subsystem in game and play worlds, answers each entry faster than
+  1.5 m/s with `FXS_WaterSplash` at the surface under the ball. It sets the shape from the entry's speed
+  (`OpenGolfSplash::ShapeFor`, from measured sphere-impact splashes):
+  - a crown of drops and a Worthington jet for a plunge, or a forward spray for a skip;
+  - lit, glassy mesh drops (`M_WaterDroplet`) that stretch along their flight and vanish where they fall back through
+    the surface;
+  - a flat ring mesh whose material (`M_WaterRipple`) spreads three refracting ripples and fades them.
+  - The shot camera holds above the water, on the entry point, and the trace ends there.
+- **Building the look.** `course_water.build()` (OpenGolfCourse Scripts) makes `MI_GolfPond`, `M_WaterDroplet`,
+  `M_WaterRipple` and `FXS_WaterSplash`. Python cannot set Niagara module inputs, so the splash is assembled through
+  `UOpenGolfNiagaraAuthoring` (OpenGolfCourseEditor), a thin wrapper over the engine's Niagara external-edit utilities.
+  - The splash is rebuilt in place: deleting a Niagara system and making it again under the same name in one editor
+    session saves graph links that break when it next loads.
+  - Niagara spawns nothing where nothing can render, so headless tests check the splash's shape and a rendered run
+    (`ue.ps1 Test -Rendered`) checks the effect itself. `UOpenGolf.Visual.WaterPond` captures the pond still, in a
+    9 m/s wind, splashing, from above, from under and at the waterline.
+- **Authoring.** Place an `OpenGolfWaterBody`, draw its outline and press **Fit Level To Banks**. Label it
+  `Water_<Descriptor>`, in the Outliner folder `Water` ([Turf boundaries](TurfBoundaries.md#water-bodies)).
+  - An imported course gets one per surveyed lake, `Water_Lake01` and on (`course_water.lake_body`).
+  - `MigrateCourseWater.py` converts a course built before water bodies.
 
 ### Downloadable courses
 

@@ -4,6 +4,8 @@
 #include "CoreMinimal.h"
 #include "OpenFairwayTypes.generated.h"
 
+class AActor;
+
 /** A circular hole's surface frame, shared by course presentation and ball physics. World centimetres. */
 USTRUCT(BlueprintType)
 struct OPENFAIRWAYPHYSICS_API FOpenFairwayCup
@@ -197,4 +199,27 @@ struct OPENFAIRWAYPHYSICS_API FOpenFairwayShotResult
     /** "Run", "Release", "Check" or "Spinback": the landing response chosen at launch. */
     UPROPERTY(BlueprintReadOnly, Category = "OpenFairway")
     FString LandingBucket;
+
+    /**
+     * The ball is in the water: it plunged in, or it came to rest with any part of it under the surface. One that rolled
+     * through shallow water and out again is not, nor is a skip alone.
+     */
+    UPROPERTY(BlueprintReadOnly, Category = "OpenFairway|Water")
+    bool bInWater = false;
+
+    /** The ball went into water this shot, plunging or rolling in, whether or not it stayed. */
+    UPROPERTY(BlueprintReadOnly, Category = "OpenFairway|Water")
+    bool bEnteredWater = false;
+
+    /** Ball centre (world cm) where it went into the water: the splash, and where rules measure from. Set with bEnteredWater. */
+    UPROPERTY(BlueprintReadOnly, Category = "OpenFairway|Water")
+    FVector WaterEntryLocation = FVector::ZeroVector;
+
+    /** Times the ball skipped off water. */
+    UPROPERTY(BlueprintReadOnly, Category = "OpenFairway|Water")
+    int32 WaterSkips = 0;
+
+    /** The actor that placed the water it went into, if any. Set with bEnteredWater. */
+    UPROPERTY(BlueprintReadOnly, Category = "OpenFairway|Water")
+    TWeakObjectPtr<AActor> WaterBody;
 };

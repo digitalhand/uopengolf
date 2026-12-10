@@ -36,6 +36,10 @@ public:
         float ReferenceHeightM = OpenFairway::WindProfile::StandardReferenceHeightM,
         float RoughnessM = OpenFairway::WindProfile::OpenGrassRoughnessM);
 
+    /** The wind changed: its speed, direction, air or profile. */
+    DECLARE_MULTICAST_DELEGATE(FOnWindChanged);
+    FOnWindChanged OnWindChanged;
+
     /** World wind at the reference height, m/s. */
     const FVector& GetWindMps() const { return WindMps; }
     /** World wind at HeightM above the ground, m/s. */

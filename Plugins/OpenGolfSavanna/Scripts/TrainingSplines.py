@@ -8,8 +8,9 @@ and tangents, add or delete points, move, turn, scale, grow, shrink, duplicate o
 1. samples every outline to within 2 mm of its spline;
 2. redraws each collar and first cut that follows the map building standard (training_spline_layout.py) around its
    green or stretch of fairway; one edited by hand keeps its shape until its Reset To Standard button;
-3. cuts the detailed ground into one mesh per kind exactly along the outlines, tagged by kind (fairway, first_cut,
-   collar, green, teebox, bunker_fairway, bunker, rough), each with its turf material and physical surface
+3. carves the water bodies' lake beds (Outliner folder Water) into the ground, then cuts the detailed ground into one
+   mesh per kind exactly along the outlines, tagged by kind (fairway, first_cut, collar, green, teebox,
+   bunker_fairway, bunker, rough), each with its turf material and physical surface
    (UOpenGolfTerrainBuilder::BuildBoundarySurfaces), and updates the terrain regions and turf textures;
 4. places the turf blades on their kinds' faces and folds every blade along its kind's edge.
 
@@ -298,6 +299,17 @@ def place_rings(area, found, rings):
     return left
 
 
+def bed_boxes(definition):
+    """Each lake bed's plan bounds in terrain metres, as (x0, y0, x1, y1) like the layout's changed boxes."""
+    result = []
+    for bed in definition.water_beds:
+        points = [(p.x, p.y) for p in bed.outline_m]
+        if points:
+            xs, ys = zip(*points)
+            result.append((min(xs), min(ys), max(xs), max(ys)))
+    return result
+
+
 def build(area, previous=None):
     """Steps 1 to 3: faces, ground meshes, regions and rings. Returns the layout and the boundaries' state after it."""
     world = editor_world()
@@ -316,6 +328,13 @@ def build(area, previous=None):
         definition.set_editor_property('regions', original[0])
         definition.set_editor_property('boundary_faces', original[1])
         raise RuntimeError('The turf field does not match the new regions; nothing changed')
+    # The water bodies' lake beds are carved into the ground built next (AOpenGolfWaterBody); saved with the definition.
+    beds_before = bed_boxes(definition)
+    if ue.OpenGolfTerrainBuilder.sync_water_beds(area):
+        ue.log(f'Training water: {len(definition.water_beds)} lake bed(s) carved')
+        # The ground moved under the old and the new water, whether or not any boundary did: its grass is placed again.
+        if result.get('changed') is not None:
+            result['changed'] = list(result['changed']) + beds_before + bed_boxes(definition)
     if ue.OpenGolfTerrainBuilder.build_boundary_surfaces(area, GENERATED) is None:
         definition.set_editor_property('regions', original[0])
         definition.set_editor_property('boundary_faces', original[1])

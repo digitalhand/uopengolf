@@ -2,6 +2,7 @@
 #include "OpenGolfBoundaryEditorSubsystem.h"
 #include "OpenGolfSurfaceBoundary.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfWaterBody.h"
 #include "Components/SplineComponent.h"
 #include "Editor.h"
 #include "EngineUtils.h"
@@ -48,6 +49,7 @@ void UOpenGolfBoundaryEditorSubsystem::Initialize(FSubsystemCollectionBase& Coll
     Super::Initialize(Collection);
     TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UOpenGolfBoundaryEditorSubsystem::Tick), 0.1f);
     EditedHandle = AOpenGolfSurfaceBoundary::OnBoundaryEdited.AddUObject(this, &UOpenGolfBoundaryEditorSubsystem::OnBoundaryEdited);
+    WaterHandle = AOpenGolfWaterBody::OnWaterEdited.AddUObject(this, &UOpenGolfBoundaryEditorSubsystem::OnWaterEdited);
     if (GEngine)
     {
         AddedHandle = GEngine->OnLevelActorAdded().AddUObject(this, &UOpenGolfBoundaryEditorSubsystem::OnActorAddedOrDeleted);
@@ -64,6 +66,7 @@ void UOpenGolfBoundaryEditorSubsystem::Deinitialize()
 {
     FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
     AOpenGolfSurfaceBoundary::OnBoundaryEdited.Remove(EditedHandle);
+    AOpenGolfWaterBody::OnWaterEdited.Remove(WaterHandle);
     if (GEngine)
     {
         GEngine->OnLevelActorAdded().Remove(AddedHandle);
@@ -167,7 +170,17 @@ void UOpenGolfBoundaryEditorSubsystem::PostRedo(bool bSuccess)
 
 void UOpenGolfBoundaryEditorSubsystem::OnBoundaryEdited(AOpenGolfSurfaceBoundary* Boundary)
 {
-    if (OpenGolfBoundaryEditorDetail::AutomaticAllowed() && OpenGolfBoundaryEditorDetail::InEditorWorld(Boundary))
+    OnTurfSourceEdited(Boundary);
+}
+
+void UOpenGolfBoundaryEditorSubsystem::OnWaterEdited(AOpenGolfWaterBody* Water)
+{
+    OnTurfSourceEdited(Water);
+}
+
+void UOpenGolfBoundaryEditorSubsystem::OnTurfSourceEdited(const AActor* Actor)
+{
+    if (OpenGolfBoundaryEditorDetail::AutomaticAllowed() && OpenGolfBoundaryEditorDetail::InEditorWorld(Actor))
     {
         bPending = true;
         DueTime = FPlatformTime::Seconds() + GetDefault<UOpenGolfBoundarySettings>()->DelaySeconds;
@@ -176,18 +189,18 @@ void UOpenGolfBoundaryEditorSubsystem::OnBoundaryEdited(AOpenGolfSurfaceBoundary
 
 void UOpenGolfBoundaryEditorSubsystem::OnActorAddedOrDeleted(AActor* Actor)
 {
-    if (Cast<AOpenGolfSurfaceBoundary>(Actor))
-        OnBoundaryEdited(Cast<AOpenGolfSurfaceBoundary>(Actor));
+    if (Cast<AOpenGolfSurfaceBoundary>(Actor) || Cast<AOpenGolfWaterBody>(Actor))
+        OnTurfSourceEdited(Actor);
 }
 
 void UOpenGolfBoundaryEditorSubsystem::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& Event)
 {
-    // The boundary's own settings arrive through OnBoundaryEdited; this catches its spline's Details panel.
+    // The actors' own settings arrive through OnBoundaryEdited and OnWaterEdited; this catches their splines' Details panel.
     if (Event.ChangeType == EPropertyChangeType::Interactive)
         return;
     if (const auto* Spline = Cast<USplineComponent>(Object))
-        if (auto* Boundary = Cast<AOpenGolfSurfaceBoundary>(Spline->GetOwner()))
-            OnBoundaryEdited(Boundary);
+        if (const AActor* Owner = Spline->GetOwner(); Cast<AOpenGolfSurfaceBoundary>(Owner) || Cast<AOpenGolfWaterBody>(Owner))
+            OnTurfSourceEdited(Owner);
 }
 
 void UOpenGolfBoundaryEditorSubsystem::OnMapOpened(const FString& Filename, bool bAsTemplate)

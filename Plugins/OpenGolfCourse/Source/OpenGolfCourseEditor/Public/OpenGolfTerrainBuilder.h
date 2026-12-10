@@ -26,10 +26,14 @@ public:
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
     static bool BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPoint Tile, const FString& OutputFolder, FString& Error);
 
-    /** A flat, collision-free water surface over a lake outline, at the lake's ground height plus 5 cm. Name keys a rebuild. */
+    /**
+     * Writes the level's water beds (AOpenGolfWaterBody::CollectBeds) into Area's terrain definition, so the ground
+     * built next is carved under the water, then fills every water body in the level over the ground as carved. True
+     * when the beds changed: the definition is then modified, for the caller to save with the rest of its build. The
+     * water bodies are modified either way; save the level too.
+     */
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
-    static bool BuildWaterSurface(AOpenGolfTerrainArea* Area, const TArray<FVector2D>& OutlineM, UMaterialInterface* Material,
-        const FString& OutputFolder, const FString& Name, FString& Error);
+    static bool SyncWaterBeds(AOpenGolfTerrainArea* Area);
 
     // Saves new assets first. Existing generated actors are replaced only after a successful build.
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")

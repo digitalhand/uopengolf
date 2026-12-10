@@ -18,6 +18,10 @@ bool AOpenFairwayBall::StepPhysics(float Dt)
     {
         return StepCupCrossing(Dt);
     }
+    if (bInWater)
+    {
+        return StepUnderwater(Dt);
+    }
     if (ShotStep == 0 && BallState == EOpenFairwayBallState::Flight)
     {
         FGroundHit Ground;
@@ -70,6 +74,13 @@ bool AOpenFairwayBall::StepPhysics(float Dt)
         return false;
     }
 
+    const FVector3f Displacement = bWasOnGround ? Velocity * Dt : Next.Position - State.Position;
+    // Water first: a ball reaching it skips off or plunges in, and the rest of the step goes with it.
+    if (TryEnterWater(Start, Start + ToUnreal(Displacement) * CmPerM, PreviousVelocity, PreviousSpin))
+    {
+        return true;
+    }
+
     // Intersect the actual predicted segment before sweeping against the uncut green. This also catches
     // a complete crossing between two samples and keeps entry height/normal velocity on sloped greens.
     if (bWasOnGround && TryEnterCup(Start, Start + ToUnreal(Velocity * Dt) * CmPerM, PreviousVelocity, PreviousSpin, Dt))
@@ -114,7 +125,6 @@ bool AOpenFairwayBall::StepPhysics(float Dt)
         return false;
     };
     FHitResult Hit;
-    const FVector3f Displacement = bWasOnGround ? Velocity * Dt : Next.Position - State.Position;
     const bool bHit = MoveWithSweep(ToUnreal(Displacement) * CmPerM, Hit);
     if (bHit && !bWasOnGround && IsGroundNormal(ToCore(Hit.ImpactNormal)) && !IsObstacle(Hit.GetComponent()))
     {
@@ -161,6 +171,11 @@ bool AOpenFairwayBall::StepPhysics(float Dt)
     Result.ApexM = FMath::Max(Result.ApexM, static_cast<float>(SimLocation.Z - ShotStart.Z) / CmPerM);
     TracePhysics(DiagnosticTrace, Result.ElapsedS, Dt, bOnGround ? TEXT("Ground") : TEXT("Flight"),
         ToCoreSurface(CurrentSurface), {CorePosition(), Velocity, Omega}, FloorNormal);
+    // Rolling in shallow water: slowed and eased by it, and once all of it is under, it sinks.
+    if ((bOnGround || bWading) && UpdateWading(Dt))
+    {
+        return true;
+    }
     // Before the rest check: a ball that stops over the cup drops, it never rests there.
     if (BallState == EOpenFairwayBallState::Rollout && bOnGround && TryCaptureInCup(SimLocation, false))
     {

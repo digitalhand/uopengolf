@@ -212,6 +212,8 @@ def generated_tiles(root):
 
 
 def generated_water(root):
+    """Where courses built before water bodies kept their lake meshes (Water_<GUID>/SM_Lake_NN). Nothing is built here
+    now; MigrateCourseWater.py turns those lakes into water bodies and empties it."""
     return f"{root}/{GENERATED}/Water"
 
 
@@ -225,9 +227,17 @@ def tile_mesh(surface, x, y):
     return join("SM_", pascal(surface), TILE_FOLDER, x, y)
 
 
+WATER_BODY_FOLDER = "Water"
+
+
+def water_body(descriptor):
+    """Label of a water body actor: "training pond" -> Water_TrainingPond. Matches OpenGolfAssetNames::WaterBodyLabel."""
+    return kind_label("Water", descriptor)
+
+
 def lake(number):
-    """Name of the n-th lake (1-based): Lake_01. Its mesh and actor are SM_Lake_01."""
-    return f"Lake_{variant(number)}"
+    """Descriptor of the n-th lake (1-based): Lake01. Its water body is Water_Lake01 (water_body)."""
+    return f"Lake{variant(number)}"
 
 
 def problems(name, prefixes=PREFIXES):
