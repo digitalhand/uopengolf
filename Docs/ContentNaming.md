@@ -105,7 +105,8 @@ name as it is:
   - Lakes are water bodies in the map, not generated assets. Courses built before them kept lake meshes in
     `<course>/Generated/Water/Water_<GUID>/SM_Lake_<NN>`; `MigrateCourseWater.py` removes them.
   - The water's look is built once into the course kit's `Water` folder by `course_water.build()`: `MI_GolfPond` (the
-    lakes' surface), `M_WaterDroplet` and `M_WaterRipple` (the splash's drops and rings), and `FXS_WaterSplash`.
+    lakes' surface), `M_WaterDroplet`, `M_WaterSpray` and `M_WaterFoam` (the splash's drops, spray and mist, and
+    froth), and `FXS_WaterSplash`. The rings are the Water plugin's ripple simulation, not an asset of ours.
 
   The GUID gives every build a new package. Undo then keeps working, and the build never overwrites a mesh that the
   map has loaded.

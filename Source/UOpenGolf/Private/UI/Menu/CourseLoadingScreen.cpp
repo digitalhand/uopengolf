@@ -34,6 +34,8 @@ void SCourseLoadingScreen::Construct(const FArguments& Args)
         Shown = State->Get();
     bReducedMotion = GolfSettings::Get().ReducedMotion != 0;
     const FCourseLoadInfo& Info = Args._Info;
+    FirstHole = Info.FirstHole;
+    UpdatePreparingStatus();
     for (int32 Index = 0; Index <= CourseLoad::StageCount; ++Index)
     {
         StatusTexts.Add(CourseLoad::StatusText(static_cast<ECourseLoadStage>(Index), Info.FirstHole));
@@ -159,6 +161,7 @@ void SCourseLoadingScreen::Tick(const FGeometry& AllottedGeometry, const double 
     SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
     if (State)
         Shown = State->Get();
+    UpdatePreparingStatus();
     // The level's share fills at once when it has loaded (the marquee stood for it); later stages ease in.
     const float Target = CourseLoad::FractionBefore(Shown.Stage);
     const float Loaded = Shown.Stage == ECourseLoadStage::Map ? 0.0f : CourseLoad::FractionBefore(ECourseLoadStage::Hole);
@@ -174,8 +177,20 @@ TOptional<float> SCourseLoadingScreen::GetPercent() const
     return Fill;
 }
 
+void SCourseLoadingScreen::UpdatePreparingStatus()
+{
+    // The subsystem replaces the list only when it changes, so an identity check is enough.
+    if (Shown.Preparing.IsEmpty() || (Shown.Stage == PreparingStage && Shown.Preparing.IdenticalTo(PreparingFor)))
+        return;
+    PreparingStage = Shown.Stage;
+    PreparingFor = Shown.Preparing;
+    PreparingStatus = CourseLoad::StatusText(Shown.Stage, FirstHole, Shown.Preparing);
+}
+
 FText SCourseLoadingScreen::GetStatus() const
 {
+    if (!Shown.Preparing.IsEmpty())
+        return PreparingStatus;
     return StatusTexts[FMath::Clamp(static_cast<int32>(Shown.Stage), 0, CourseLoad::StageCount)];
 }
 

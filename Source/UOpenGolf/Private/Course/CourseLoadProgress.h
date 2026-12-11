@@ -39,12 +39,35 @@ namespace CourseLoad
     float FractionBefore(ECourseLoadStage Stage);
     /** The longest Stage may hold the screen once it is the current one (seconds); a stage that never settles moves on. */
     double StageTimeoutS(ECourseLoadStage Stage);
+    /** The stage's name without punctuation, such as "Loading the course"; HoleNumber names the hole being set up. */
+    FText StageName(ECourseLoadStage Stage, int32 HoleNumber);
     /** The status line, such as "Drawing the hole map…"; HoleNumber names the hole being set up. */
     FText StatusText(ECourseLoadStage Stage, int32 HoleNumber);
+    /**
+     * The status line with what the engine is still preparing, such as "Loading the course. Preparing Textures and
+     * Shaders."; in the shaders stage, which waits on just that, the list alone ("Preparing Shaders and Textures."). The
+     * plain status line when Preparing is empty or the load is done.
+     */
+    FText StatusText(ECourseLoadStage Stage, int32 HoleNumber, const FText& Preparing);
+    /** "A", "A and B", "A, B, and C". */
+    FText ListText(TConstArrayView<FText> Items);
+    /**
+     * The kinds of asset the engine is still preparing (compiling), listed as the status line shows them, such as
+     * "Textures, Shaders, and Static Meshes"; empty when there are none. KindsMask holds the kinds the last call found:
+     * while they stay the same Previous is returned as is, so the text is built only when the list changes. Game thread only.
+     */
+    FText EnginePreparing(uint64& KindsMask, const FText& Previous);
     /** "4 of 6" for the stage being worked on; empty once done. */
     FText StepText(ECourseLoadStage Stage);
     /** The launch monitor line under the bar, such as "Launch monitor connected". */
     FText MonitorText(ELaunchMonitorConnectionState State);
+    /**
+     * Hides the engine's text in the top-left corner (GAreScreenMessagesEnabled) until every hold is released, then
+     * puts back what was there before the first. Counted, because each game instance holds it (several play clients in
+     * the editor) and they go in any order. Game thread only.
+     */
+    void HoldScreenMessages();
+    void ReleaseScreenMessages();
 } // namespace CourseLoad
 
 /** What the screen shows about the course, resolved before it shows. */
@@ -65,6 +88,11 @@ struct FCourseLoadSnapshot
     ECourseLoadStage Stage = ECourseLoadStage::Map;
     ELaunchMonitorConnectionState Monitor = ELaunchMonitorConnectionState::Disconnected;
     float Opacity = 1.0f;
+    /**
+     * What the engine is still preparing, listed: "Textures, Shaders, and Static Meshes"; empty when nothing is. The
+     * status line names it, in place of the engine's own text in the corner of the screen.
+     */
+    FText Preparing;
 };
 
 /**

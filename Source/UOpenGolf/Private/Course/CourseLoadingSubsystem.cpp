@@ -31,6 +31,10 @@ namespace
 void UCourseLoadingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
+    // The engine's text in the top-left corner (asset preparation, map warnings, Blueprint print lines such as the Water
+    // plugin's ripple sim) is hidden while the game runs; the loading screen's status line says what is being prepared.
+    // The 'EnableAllScreenMessages' console command brings it back.
+    CourseLoad::HoldScreenMessages();
     PreLoadHandle = FCoreUObjectDelegates::PreLoadMapWithContext.AddUObject(this, &ThisClass::HandlePreLoadMap);
     PostLoadHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandlePostLoadMap);
     if (GEngine)
@@ -44,6 +48,8 @@ void UCourseLoadingSubsystem::Deinitialize()
     FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadHandle);
     if (GEngine)
         GEngine->OnTravelFailure().Remove(TravelFailureHandle);
+    // The editor's own viewports show it again once the last play client has gone.
+    CourseLoad::ReleaseScreenMessages();
     Super::Deinitialize();
 }
 
@@ -248,6 +254,8 @@ void UCourseLoadingSubsystem::Publish()
     FCourseLoadSnapshot Snapshot;
     Snapshot.Stage = Stage;
     Snapshot.Opacity = Opacity;
+    Preparing = CourseLoad::EnginePreparing(PreparingKinds, Preparing);
+    Snapshot.Preparing = Preparing;
     if (const UOpenLaunchMonitorSubsystem* Monitor = GetGameInstance()->GetSubsystem<UOpenLaunchMonitorSubsystem>())
         Snapshot.Monitor = Monitor->GetConnectionState();
     State->Set(Snapshot);
@@ -270,6 +278,8 @@ void UCourseLoadingSubsystem::Hide(bool bRemoveTicker)
     }
     State.Reset();
     Preview.Reset();
+    Preparing = FText::GetEmpty();
+    PreparingKinds = 0;
     Info = FCourseLoadInfo();
     Phase = EPhase::Idle;
     Stage = ECourseLoadStage::Done;

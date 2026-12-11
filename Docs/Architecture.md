@@ -118,8 +118,8 @@ from the range's own tee and cup.
 
 ### Water
 
-Water is a hybrid. Unreal's Water plugin draws it; our code decides where it is, what it does to the ball and what
-the rules make of it; Niagara splashes it.
+Water is a hybrid. Unreal's Water plugin draws it, and its ripple simulation rings it; our code decides where it is,
+what it does to the ball and what the rules make of it; Niagara splashes it.
 
 | Part | Who does it |
 | --- | --- |
@@ -127,7 +127,8 @@ the rules make of it; Niagara splashes it.
 | Where the water is: the outline, level, fill and carved bed | `AOpenGolfWaterBody` (OpenGolfCourse) |
 | What it does to the ball: skip, plunge, wade, sink, current | `OpenFairway::Water` and `UOpenFairwayWaterSubsystem` (OpenFairwayPhysics) |
 | Rules: in the water, stroke-and-distance or the Training message | `OpenGolfPlay::PenaltyAt` |
-| Splash and rings | `FXS_WaterSplash` (Niagara), spawned by `UOpenGolfWaterEffects` |
+| Splash | `FXS_WaterSplash` (Niagara), spawned by `UOpenGolfWaterEffects` |
+| Rings | Water plugin's ripple simulation (`BP_FluidSim_01`), placed and pushed by `UOpenGolfWaterEffects` |
 
 A pond or lake is one spline actor, `AOpenGolfWaterBody`. Its outline is the penalty line, the carved bed and where the
 water starts; the water itself fills the ground below its level, so nothing about it is kept twice.
@@ -193,21 +194,59 @@ water starts; the water itself fills the ground below its level, so nothing abou
   - Training only names the hazard ("Water Hazard") and tees up as usual. A ball in the water never scores in a
     target.
 - **Splash.** `UOpenGolfWaterEffects`, a world subsystem in game and play worlds, answers each entry faster than
-  1.5 m/s with `FXS_WaterSplash` at the surface under the ball. It sets the shape from the entry's speed
-  (`OpenGolfSplash::ShapeFor`, from measured sphere-impact splashes):
-  - a crown of drops and a Worthington jet for a plunge, or a forward spray for a skip;
-  - lit, glassy mesh drops (`M_WaterDroplet`) that stretch along their flight and vanish where they fall back through
-    the surface;
-  - a flat ring mesh whose material (`M_WaterRipple`) spreads three refracting ripples and fades them.
+  1.5 m/s with `FXS_WaterSplash` at the surface under the ball. It sets the shape from the entry's speed and angle
+  (`OpenGolfSplash::ShapeFor`, from measured sphere-impact splashes) and the course wind:
+  - for a plunge, a crown of lit, glassy mesh drops (`M_WaterDroplet`) and many fine spray streaks (`M_WaterSpray`),
+    leaning the way the ball travels, further for a flatter ball. Then the Worthington jet rises as a column from the
+    middle. Together the spray reads pale and white from the shot camera, as real spray does;
+  - for a fast plunge, a few faint mist puffs that drift with the wind;
+  - the froth (`M_WaterFoam`) left where the ball went in: films between bubbles that thin in patches and pop over a
+    few seconds, drifting at 3% of the wind, as the surface does;
+  - for a skip, a forward spray;
+  - every drop vanishes where it falls back through the surface.
   - The shot camera holds above the water, on the entry point, and the trace ends there.
+- **Rings.** The rings are the water's own, so they reflect and refract as the pond does and ride on its waves. When
+  play begins in a level with water bodies, `UOpenGolfWaterEffects` places the Water plugin's ripple simulation
+  (`BP_FluidSim_01`), which hands its surface to every water body's material. It is set up as `OpenGolfRippleSim`
+  has it:
+  - still, not following the player;
+  - a 16 m square at 1.6 cm a cell;
+  - stepped 45 times a second on a fixed step. The waves move a fixed share of a cell each step, so the step rate
+    sets their speed: about 0.36 m/s, as a ball-sized disturbance's do. They stay real time down to 22 fps;
+  - damped to fade over about five seconds, and idle six seconds after the last push (`IdleAfterS`), once they have.
+    The plugin counts that in rendered frames, so it is set again at each entry from the frame rate play runs at.
+
+  Each entry, even a ball rolling gently in, moves the square to itself if it is more than 3 m off. A move of more
+  than 6 m clears the old rings rather than wrapping them in. The entry then pushes the simulation through its
+  `Apply Fluid Force Impulse` function (`OpenGolfSplash::RippleFor`):
+  - the hole the ball opens, a few ball radii across;
+  - a weaker push downrange where an oblique or skipping ball carries the hole;
+  - the plugin's timed drop splashes, landing when and where `FXS_WaterSplash`'s crown and jet drops do
+    (`FlightS`, `RangeCm`). Their small rings break up the main ones.
+
+  The plugin allows three pushes at once (`r.Water.ShallowWaterMaxImpulseForces`). A plunge uses up to three: the hole
+  and its drops, and the trail when the ball comes in obliquely. A skip's two are gone before the plunge that follows it. The rings are not carried downwind with the surface drift, about 3%
+  of the wind: the ripple solver has no current (the froth and mist drift). The plugin's Shallow Water solver could
+  carry them, with creeks' currents.
+
+  The plugin's Blueprint is driven by reflection: its fields are named with spaces in the editor and without them in a
+  packaged game. `OpenGolfRippleSim::Bind` looks up the function and every field it sets once, when the simulation is
+  placed, and `UOpenGolf.Course.Water.Splash` runs the same lookup. If the class is missing or a field has changed, the
+  game logs it once (`LogOpenGolfWater`) and splashes without rings. An entry never places the simulation: placed then,
+  it would miss the hand-off to the water bodies, so a level whose water appears after play begins has no rings. The
+  packaged game's start check (`Assets/Scripts/check_package_start.py`) fails a build that logs either warning, or a
+  missing `FXS_WaterSplash`. `Config/DefaultGame.ini` cooks the simulation's Blueprints folder, because nothing
+  references it but this C++ path.
 - **Building the look.** `course_water.build()` (OpenGolfCourse Scripts) makes `MI_GolfPond`, `M_WaterDroplet`,
-  `M_WaterRipple` and `FXS_WaterSplash`. Python cannot set Niagara module inputs, so the splash is assembled through
+  `M_WaterSpray`, `M_WaterFoam` and `FXS_WaterSplash`; `course_water.retire()` deletes the old `M_WaterRipple` once
+  nothing uses it. Python cannot set Niagara module inputs, so the splash is assembled through
   `UOpenGolfNiagaraAuthoring` (OpenGolfCourseEditor), a thin wrapper over the engine's Niagara external-edit utilities.
   - The splash is rebuilt in place: deleting a Niagara system and making it again under the same name in one editor
     session saves graph links that break when it next loads.
   - Niagara spawns nothing where nothing can render, so headless tests check the splash's shape and a rendered run
-    (`ue.ps1 Test -Rendered`) checks the effect itself. `UOpenGolf.Visual.WaterPond` captures the pond still, in a
-    9 m/s wind, splashing, from above, from under and at the waterline.
+    (`ue.ps1 Test -Rendered`) checks the effect itself. `UOpenGolf.Visual.WaterPond` captures the pond still, a chip's
+    splash close up from 0.03 to 5 s, the same from about the shot camera's distance and on the waves of a 9 m/s
+    wind, then the pond from above, from under and at the waterline.
 - **Authoring.** Place an `OpenGolfWaterBody`, draw its outline and press **Fit Level To Banks**. Label it
   `Water_<Descriptor>`, in the Outliner folder `Water` ([Turf boundaries](TurfBoundaries.md#water-bodies)).
   - An imported course gets one per surveyed lake, `Water_Lake01` and on (`course_water.lake_body`).

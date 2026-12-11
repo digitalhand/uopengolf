@@ -2,6 +2,7 @@
 #include "Training/TrainingSession.h"
 #include "Training/DistanceLadder.h"
 #include "Training/DistancePractice.h"
+#include "Training/TrainingGolfBag.h"
 #include "Training/TrainingScoring.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -12,6 +13,19 @@
 ATrainingSession::ATrainingSession()
 {
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Training")));
+}
+
+void ATrainingSession::BeginPlay()
+{
+    Super::BeginPlay();
+    // Training's own prop: only Training has a session, so a course round on the range's map never shows the bag.
+    TrainingGolfBag::ShowAll(*GetWorld(), true);
+}
+
+void ATrainingSession::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    TrainingGolfBag::ShowAll(*GetWorld(), false);
+    Super::EndPlay(EndPlayReason);
 }
 
 TConstArrayView<TSubclassOf<UTrainingDrill>> ATrainingSession::Games()

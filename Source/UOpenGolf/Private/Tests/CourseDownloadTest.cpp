@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GolfCourseDefinition.h"
@@ -241,6 +242,7 @@ namespace
                 Controller->StartCourse(Course, Setup);
                 const UCourseLoadingSubsystem* Loading = Controller->GetGameInstance()->GetSubsystem<UCourseLoadingSubsystem>();
                 Test->TestTrue(TEXT("The loading screen covers the course load"), Loading && Loading->IsShowing());
+                Test->TestFalse(TEXT("The engine's corner text is hidden while the game runs"), GAreScreenMessagesEnabled);
                 bStarted = true;
                 return false;
             }

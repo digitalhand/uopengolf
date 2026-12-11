@@ -3,6 +3,7 @@
 #include "OpenGolfOutline.h"
 #include "OpenGolfTerrain.h"
 #include "OpenGolfWaterFill.h"
+#include "OpenGolfWaterLog.h"
 #include "OpenGolfWaterWaves.h"
 #include "OpenFairwayBall.h"
 #include "OpenFairway/Polygon.h"
@@ -20,7 +21,7 @@
 #include "WaterTerrainComponent.h"
 #include "WaterZoneActor.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogOpenGolfWater, Log, All);
+DEFINE_LOG_CATEGORY(LogOpenGolfWater);
 
 const FName AOpenGolfWaterBody::WaterTag(TEXT("OpenGolf.Water"));
 #if WITH_EDITOR

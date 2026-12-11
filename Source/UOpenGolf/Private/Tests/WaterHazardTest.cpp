@@ -180,9 +180,10 @@ bool FRangeWaterHazardTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// The pond seen from its bank: still, then a chip's splash close up as it rises, falls and rings out, then its whole shore from above, under it, at
-// the waterline, in a 9 m/s wind and close along its shore. Saved under
-// Saved/Screenshots/WaterPond for checking by eye.
+// The pond seen from its bank: still, then a chip's splash close up as it rises, falls and rings out; the same chip from
+// about as far as the shot camera holds, and once more on the waves of a 9 m/s wind; then its whole shore from above,
+// under it, at the waterline, in the wind and close along its shore. Saved under Saved/Screenshots/WaterPond for
+// checking by eye.
 class FCaptureWaterPond : public IAutomationLatentCommand
 {
 public:
@@ -260,22 +261,55 @@ public:
             }
             break;
         case 3:
-        case 4:
         {
-            // The crown and jet in flight, then the rings spreading as the drops fall back.
-            static const double Times[] = {0.12, 0.3, 0.55, 1.0};
-            const int32 Frame = SplashFrame;
-            if (GetCurrentRunTime() < EnteredAt + Times[Frame])
+            // The spray and crown leaving, the jet rising, the drops falling back and ringing the water, the froth
+            // fading and the rings spreading out.
+            static const double Times[] = {0.03, 0.08, 0.15, 0.3, 0.6, 1.0, 2.5, 5.0};
+            if (!CaptureSeries(TEXT("splash"), Times, UE_ARRAY_COUNT(Times), Capture))
                 return false;
-            Capture(*FString::Printf(TEXT("splash_%d"), Frame));
-            if (++SplashFrame < UE_ARRAY_COUNT(Times))
+            break;
+        }
+        case 4:
+            // The same chip again, seen from about as far as the shot camera holds.
+            if (const int32 Hit = ChipAgain(*Mode, *Ball); Hit <= 0)
+                return Hit < 0;
+            break;
+        case 5:
+            if (!Ball->IsInWater())
                 return false;
-            Stage = 4;
+            EnteredAt = GetCurrentRunTime();
+            AimAtEntry(*Ball, 1500, 260);
+            break;
+        case 6:
+        {
+            static const double Times[] = {0.15, 0.6, 2.5};
+            if (!CaptureSeries(TEXT("far"), Times, UE_ARRAY_COUNT(Times), Capture))
+                return false;
+            // Once more in a 9 m/s wind: the rings on the waves it raises.
+            UOpenGolfWaterWaves::PreviewWind(Pond.Get(), FVector2D(9, 0));
+            break;
+        }
+        case 7:
+            if (const int32 Hit = ChipAgain(*Mode, *Ball); Hit <= 0)
+                return Hit < 0;
+            break;
+        case 8:
+            if (!Ball->IsInWater())
+                return false;
+            EnteredAt = GetCurrentRunTime();
+            AimAtEntry(*Ball, 600, 120);
+            break;
+        case 9:
+        {
+            static const double Times[] = {0.6, 2.0};
+            if (!CaptureSeries(TEXT("wind9_splash"), Times, UE_ARRAY_COUNT(Times), Capture))
+                return false;
+            UOpenGolfWaterWaves::PreviewWind(Pond.Get(), FVector2D::ZeroVector);
             Camera->SetActorLocationAndRotation(Eye, (FVector(Target, Pond->GetLevelCm()) - Eye).Rotation());
             ReadyAt = GetCurrentRunTime() + 0.2;
             break;
         }
-        case 5:
+        case 10:
         {
             // High over the same bank, looking down on the whole shore.
             const FBox2D Bounds(Pond->GetOutlineCm());
@@ -286,10 +320,10 @@ public:
             ReadyAt = GetCurrentRunTime() + 1;
             break;
         }
-        case 6:
+        case 11:
             Capture(TEXT("above"));
             break;
-        case 7:
+        case 12:
         {
             // A metre under the surface over the deepest water, looking up across it toward the bank: the water's haze,
             // the underside of the surface (Snell's window overhead, a mirror past it) and light on the bed.
@@ -299,10 +333,10 @@ public:
             ReadyAt = GetCurrentRunTime() + 1;
             break;
         }
-        case 8:
+        case 13:
             Capture(TEXT("underwater"));
             break;
-        case 9:
+        case 14:
         {
             // Half in: the picture splits along the waterline.
             const FVector Waterline(Target, Pond->GetLevelCm() + 2);
@@ -311,20 +345,20 @@ public:
             ReadyAt = GetCurrentRunTime() + 1;
             break;
         }
-        case 10:
+        case 15:
             Capture(TEXT("waterline"));
             break;
-        case 11:
+        case 16:
             // Back on the bank with a 9 m/s wind across the pond: ripples and small waves running downwind.
             UOpenGolfWaterWaves::PreviewWind(Pond.Get(), FVector2D(9, 0));
             Camera->SetActorLocationAndRotation(Eye, (FVector(Target, Pond->GetLevelCm()) - Eye).Rotation());
             ReadyAt = GetCurrentRunTime() + 2;
             break;
-        case 12:
+        case 17:
             Capture(TEXT("wind9"));
             UOpenGolfWaterWaves::PreviewWind(Pond.Get(), FVector2D::ZeroVector);
             break;
-        case 13:
+        case 18:
         {
             // Close along the shore nearest the bank camera, where the water meets the ground.
             const TArray<FVector2D>& Edge = Pond->GetFilledEdges().IsEmpty() ? Pond->GetOutlineCm() : Pond->GetFilledEdges()[0].PointsCm;
@@ -338,7 +372,7 @@ public:
             ReadyAt = GetCurrentRunTime() + 1;
             break;
         }
-        case 14:
+        case 19:
             Capture(TEXT("shore"));
             break;
         default:
@@ -349,6 +383,39 @@ public:
     }
 
 private:
+    /** Captures Name_<n> at each of Times (s after the entry); true once the last is taken. */
+    bool CaptureSeries(const TCHAR* Name, const double* Times, int32 Count, TFunctionRef<void(const TCHAR*)> Capture)
+    {
+        if (GetCurrentRunTime() < EnteredAt + Times[SplashFrame])
+            return false;
+        Capture(*FString::Printf(TEXT("%s_%d"), Name, SplashFrame));
+        if (++SplashFrame < Count)
+            return false;
+        SplashFrame = 0;
+        return true;
+    }
+
+    /**
+     * Chips into the pond again from its bank once Training has teed the ball up after the last one (or it is clearly
+     * not going to): 1 once hit, 0 while waiting, -1 if the shot was refused.
+     */
+    int32 ChipAgain(AUOpenGolfGameMode& Mode, AOpenFairwayBall& Ball)
+    {
+        if (Ball.IsInWater() && GetCurrentRunTime() < EnteredAt + 12.0)
+            return 0;
+        const FVector2D From = WaterHazardTestDetail::PlaceOnBank(Ball, *Pond, Target, FVector2D(Mode.GetRange()->GetTeeLocation()), 1000);
+        return Test->TestTrue(TEXT("The chip is hit again"), Ball.Launch(WaterHazardTestDetail::LobTo(Ball, From, Target))) ? 1 : -1;
+    }
+
+    /** Puts the camera Back cm from the ball's entry, toward the bank camera, Up cm over the water, looking at it. */
+    void AimAtEntry(const AOpenFairwayBall& Ball, double Back, double Up)
+    {
+        const FVector Entry = Ball.GetWaterEntryLocation();
+        const FVector Toward = FVector(FVector2D(Eye) - FVector2D(Entry), 0).GetSafeNormal();
+        const FVector At = FVector(Entry.X, Entry.Y, Pond->GetLevelCm()) + Toward * Back + FVector(0, 0, Up);
+        Camera->SetActorLocationAndRotation(At, (FVector(Entry.X, Entry.Y, Pond->GetLevelCm() + 20) - At).Rotation());
+    }
+
     FAutomationTestBase* Test;
     TWeakObjectPtr<AOpenGolfWaterBody> Pond;
     TWeakObjectPtr<ACameraActor> Camera;
