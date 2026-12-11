@@ -19,6 +19,7 @@ reference shots is in [Accuracy](Accuracy.md); validation runs are in the
 - [Greens](#greens)
 - [Cup and hole-out](#cup-and-hole-out)
 - [Obstacles, canopy and walls](#obstacles-canopy-and-walls)
+- [Water](#water)
 - [The ball actor in Unreal](#the-ball-actor-in-unreal)
 - [Shot results](#shot-results)
 - [Tests](#tests)
@@ -413,6 +414,54 @@ The rules are in `OpenFairway/Obstacles.h`; the actor's statics of the same name
   and step so a repeated shot repeats.
 - `PredictShot` and the headless simulator have no obstacles or canopy.
 
+## Water
+
+The model is in `OpenFairway/Water.h`, in core frame and SI units, for still fresh water by default. It draws
+nothing: in the game, Unreal's Water plugin draws the water and this model moves the ball.
+
+- **Where water is.** Anything that holds water registers an `FOpenFairwayWaterVolume` with the world's
+  `UOpenFairwayWaterSubsystem` (`OpenFairwayWater.h`): a plan outline in world cm, its surface height `LevelCm`, a
+  fallback depth `MaxDepthCm`, its `FOpenFairwayWaterSettings`, the actor that placed it and, for moving water, its
+  current (`FlowAtMps`, m/s at a world point; unset is still). A course water body
+  registers one per body of water its fill found; their outlines may run on under the bank, where the ball's bottom is
+  above the level and so stays dry. Each step, after the safety
+  stops and before the cup, the ball asks the registry whether its move took its bottom (the centre less the radius)
+  down through a surface inside an outline (`FindEntry`, a bounding-box test first). With nothing registered the step
+  is unchanged. `ImmersionAt` gives how deep the ball's bottom is under a surface, for the steps below.
+- **Partial immersion.** Every force follows how deep the ball's lowest point is under the surface, `h` from 0 to
+  `2r`. Buoyancy and added mass take the submerged cap's volume, `πh²(3r − h)/3` (`SubmergedVolume`); drag takes the
+  submerged part of the cross-section, the circular segment `r²·acos((r − h)/r) − (r − h)·√(2rh − h²)`
+  (`SubmergedArea`). Both grow smoothly from nothing, so there is no jump as the ball goes in, and a ball fully under
+  gets exactly the whole-ball step.
+- **Current.** Drag acts on the ball's speed through the water, `v − flow`, so a sinking ball drifts with the current
+  and a ball resting in it is pushed. Skips use the ball's own velocity.
+- **Skip.** A ball skips when its entry is flatter than the critical angle and at least `SkipMinSpeedMps` (15 m/s).
+  The critical angle is Johnson and Reid's sphere ricochet limit, `18° / √(ρ_ball / ρ_water)`: about 16.9° for a golf
+  ball of density about 1130 kg/m³. A skip returns `SkipRestitution` (0.45) of the downward speed upward and keeps
+  `SkipSpeedRetention` (0.75) of the along-surface speed and of the spin; the ball flies on, and skips chain.
+- **Plunge.** Any other entry in flight goes under. The submerged step (`StepSubmerged`) moves the ball and the added mass of a
+  sphere (half the water it displaces) under its weight less buoyancy, then applies quadratic drag
+  (`DragCoefficient` 0.45) solved exactly over the step, which stays stable at any entry speed. Spin decays at
+  `SpinDecayPerS` (8 /s).
+  - A 30 m/s entry slows below 1 m/s within about 1.5 m.
+  - The ball sinks at about 0.40 m/s at most (`TerminalSinkSpeed`).
+  - Under water the actor sweeps on its trace channel and rests on the first ground it meets (a carved bed), at
+    `MaxDepthCm` below the surface, or after `MaxSubmergedS` (4 s).
+- **Wading.** A ball on the ground that rolls into water keeps rolling and is not plunged. Each step after the ground
+  step, `Wade` adds the water's drag on its submerged part and the buoyancy that eases it along a slope, and takes the
+  water's share of its spin; its velocity stays along the ground.
+  - It may stop in the water, roll out the far side of a puddle slower, or, once it is fully under, sink as a plunge
+    does.
+  - The entry still splashes and fires the events, at the edge.
+- **Results and events.** The result records `bEnteredWater` (the ball met water during the shot), `bInWater` (it
+  ended in the water: sunk, or at rest with any part under the surface), the entry point, the skips and the water's
+  owner (see
+  [Shot results](#shot-results)); carry and landing are measured at the entry, and `Surface` keeps the last lie on
+  ground. `OnBallEnteredWater` fires at every skip and at the plunge, as does the registry's `OnWaterEntered` for every
+  ball, which splashes and rules listen to.
+- The skip restitution and retention are tuned for play, not measured. `PredictShot` and the headless simulator have no
+  water.
+
 ## The ball actor in Unreal
 
 | Each 120 Hz step | How |
@@ -455,6 +504,9 @@ The rules are in `OpenFairway/Obstacles.h`; the actor's statics of the same name
 | `LandingBucket` | Run, Release, Check or Spinback |
 | `bLanded`, `bAtRest`, `bHoled` | Landed; at rest; dropped into a cup |
 | `TerminationReason` | `Rest`, or `SafetyStop` past `MaxShotSeconds` or out of the playable area |
+| `bEnteredWater`, `WaterEntryLocation`, `WaterBody` | Met water during the shot (a skip, a plunge or rolling in), where it first went in (ball centre, world cm) and whose water |
+| `bInWater` | Ended in the water: sunk to the bed, or at rest with any part of it under the surface. Only this one is a water penalty |
+| `WaterSkips` | Times the ball skipped off water |
 | `ElapsedS` | Simulated time since launch |
 
 Distances are measured along the shot's horizontal launch direction.
@@ -480,6 +532,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Assets/Scripts/ue.ps1 Test -
 | `UOpenGolf.Physics.Sand` | Sand landings rest, the plow, rolling into a bunker |
 | `UOpenGolf.Physics.CupCapture`, `CupContact` | The capture rules; lip crossings end, never gain energy and converge with smaller steps on flat and sloped cups |
 | `UOpenGolf.Physics.ObstacleResponse`, `CanopyResponse`, `SurfaceResolution`, `VisualRoll` | Obstacle and canopy response and tagging, the surface resolution order, the visual roll |
+| `UOpenGolf.Physics.Water.Entry`, `Skip`, `Sink`, `Immersion`, `Current`, `Wade`, `Ball` | The ball's density, the critical angle and the entry angle; flat fast entries skip, steep or slow ones plunge, and a low shot skips a few times before it sinks; the sink speed and the stopping distance; the submerged volume and section from dry to full, and the whole-ball step when fully under; a current carrying a sinking ball; wading slowing a rolling ball more the deeper it is; the ball actor plunging to a bed, rolling in at the edge, rolling through a puddle and out dry, skipping then sinking, and flying over water untouched |
 | `UOpenGolf.Physics.ShotLibrary`, `ClubLabelIndependence` | Replays the shot library into `Saved/ShotLibrary/results.csv` (every shot rests, stays finite and converges within 0.1 yd of a 960 Hz run); club labels cannot change a shot |
 | `UOpenGolf.Physics.ShotInterrupt` (game module) | A shot past its time limit ends as a safety stop; re-teeing mid-flight finishes the shot |
 | `UOpenGolf.Range.Shot`, `FlightParity`, `RecordedContactParity`, `FrameRates`, `RecordedShots`, `RolloutSurfaces`, `ObstacleContact`, `CupThirtyFoot`, `HolePlay`, `GreenContour` (game module) | The ball actor in the range and on the hole: live against headless, frame-rate independence, surfaces, obstacles and canopy, cups and contours |
@@ -528,6 +581,9 @@ ported ratios.
 - **Still empirical:** the restitution curve and its spin cut, the later-bounce cutoff and scale, the green and sand
   landing (retention and the landing bucket's bite), the rim's restitution and friction, and the struck drag. No roll
   reference is faster than 121 mph ball speed, and none was hit on rough or the other turf surfaces.
+- **Water** surface waves are only drawn: the ball meets a flat surface. Currents are modelled, but no course water
+  has one yet (creeks will). The skip's restitution and retention are tuned
+  for play.
 - **Wind** has no gusts, and in flight its height is measured from the launch ground, not the terrain below the ball.
 - **Not supported:** JSON ball profiles, surface zones and lie resolvers (use physical materials or tags), green grain
   and firmness.
@@ -585,6 +641,8 @@ Source/OpenFairwayPhysics/
   seventh edition (2008), Part I, Chapter 5: the 10 m standard wind height, and Davenport's terrain classes as adapted
   by Wieringa, whose "open" class has z0 = 0.03 m.
 - NASA Glenn, [Viscosity](https://www.grc.nasa.gov/www/BGH/viscosity.html): Sutherland's law.
+- W. Johnson and S. R. Reid, "Ricochet of spheres off water," *Journal of Mechanical Engineering Science* 17(2)
+  (1975), 71–81: the critical ricochet angle of a sphere, `18° / √(ρ_sphere / ρ_water)`.
 
 ## License
 

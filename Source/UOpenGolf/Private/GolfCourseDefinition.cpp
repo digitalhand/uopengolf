@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "GolfCourseDefinition.h"
+#include "OpenFairwayTypes.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfWaterBody.h"
 #include "Play/OpenGolfLieRules.h"
 
 const FPrimaryAssetType UGolfCourseDefinition::AssetType(TEXT("GolfCourse"));
@@ -14,12 +16,29 @@ const UOpenGolfLieRules& UGolfCourseDefinition::GetLieRules() const
 EGolfPenalty UGolfCourseDefinition::PenaltyAt(FVector BallLocation) const
 {
     const FVector2D Point(BallLocation);
-    if (InBoundsCm.Num() >= 3 && !UOpenGolfTerrainDefinition::Contains(InBoundsCm, Point))
+    return InBoundsCm.Num() >= 3 && !UOpenGolfTerrainDefinition::Contains(InBoundsCm, Point) ? EGolfPenalty::OutOfBounds
+        : EGolfPenalty::None;
+}
+
+EGolfPenalty OpenGolfPlay::PenaltyAt(const UWorld* World, const UGolfCourseDefinition* Course, const FOpenFairwayShotResult& Result,
+    FVector BallLocation)
+{
+    if (Result.bHoled)
+        return EGolfPenalty::None;
+    if (Course && Course->PenaltyAt(BallLocation) == EGolfPenalty::OutOfBounds)
         return EGolfPenalty::OutOfBounds;
-    for (const auto& Area : Water)
-        if (Area.OutlineCm.Num() >= 3 && UOpenGolfTerrainDefinition::Contains(Area.OutlineCm, Point))
-            return EGolfPenalty::Water;
-    return EGolfPenalty::None;
+    // Only a ball in the water: one at rest dry inside the penalty line is played as it lies.
+    return Result.bInWater ? EGolfPenalty::Water : EGolfPenalty::None;
+}
+
+FText OpenGolfPlay::HazardName(EGolfPenalty Hazard)
+{
+    switch (Hazard)
+    {
+    case EGolfPenalty::Water: return NSLOCTEXT("OpenGolfPlay", "WaterHazard", "Water Hazard");
+    case EGolfPenalty::OutOfBounds: return NSLOCTEXT("OpenGolfPlay", "OutOfBounds", "Out of Bounds");
+    default: return FText::GetEmpty();
+    }
 }
 
 const FGolfCourseTee* FGolfCourseHole::FindTee(FName SetName) const

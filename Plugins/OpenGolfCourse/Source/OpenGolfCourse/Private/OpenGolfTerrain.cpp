@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfTerrain.h"
 #include "OpenGolfBoundaryIndex.h"
+#include "Async/ParallelFor.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "OpenFairwayBall.h"
+#include "OpenFairway/Polygon.h"
 
 namespace
 {
@@ -86,6 +88,27 @@ namespace
         return (FMath::IsFinite(Preset->TrunkColliderRadiusM) && FMath::IsFinite(Preset->TrunkColliderHeightM) &&
                    Preset->TrunkColliderRadiusM >= 0.05f && Preset->TrunkColliderHeightM >= 0.5f);
     }
+
+    /** The point on the closed Outline nearest Point, with its distance (as OpenFairway::Polygon::DistanceToOutline). */
+    FVector2D NearestOnOutline(const TArray<FVector2D>& Outline, FVector2D Point, double& OutDistance)
+    {
+        FVector2D Nearest = Outline[0];
+        double NearestSq = TNumericLimits<double>::Max();
+        for (int32 I = 0; I < Outline.Num(); ++I)
+        {
+            const FVector2D A = Outline[I], Edge = Outline[(I + 1) % Outline.Num()] - A;
+            const double T = Edge.SizeSquared() > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, Edge) / Edge.SizeSquared(), 0.0, 1.0) : 0;
+            const FVector2D OnEdge = A + Edge * T;
+            const double DistanceSq = FVector2D::DistSquared(Point, OnEdge);
+            if (DistanceSq < NearestSq)
+            {
+                NearestSq = DistanceSq;
+                Nearest = OnEdge;
+            }
+        }
+        OutDistance = FMath::Sqrt(NearestSq);
+        return Nearest;
+    }
 } // namespace
 
 const FName AOpenGolfTerrainArea::GeneratedTag(TEXT("OpenGolf.Terrain.Generated"));
@@ -156,47 +179,17 @@ FName AOpenGolfTerrainArea::BoundaryGrassKind(const AActor& Actor)
 
 double UOpenGolfTerrainDefinition::DistanceToOutline(const TArray<FVector2D>& Outline, FVector2D Point)
 {
-    double Distance = TNumericLimits<double>::Max();
-    for (int32 I = 0; I < Outline.Num(); ++I)
-    {
-        const FVector2D A = Outline[I], Edge = Outline[(I + 1) % Outline.Num()] - A;
-        const double T = Edge.SizeSquared() > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, Edge) / Edge.SizeSquared(), 0.0, 1.0) : 0;
-        Distance = FMath::Min(Distance, (Point - A - Edge * T).Size());
-    }
-    return Distance;
+    return OpenFairway::Polygon::DistanceToOutline(Outline, Point);
 }
 
 double UOpenGolfTerrainDefinition::DistanceFromOutline(const TArray<FVector2D>& Outline, FVector2D Point)
 {
-    // The same edge distance as DistanceToOutline and the same crossing test as Contains, in one walk round the outline.
-    double Distance = TNumericLimits<double>::Max();
-    bool bInside = false;
-    for (int32 I = 0, J = Outline.Num() - 1; I < Outline.Num(); J = I++)
-    {
-        const FVector2D A = Outline[I], Edge = Outline[(I + 1) % Outline.Num()] - A;
-        const double T = Edge.SizeSquared() > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, Edge) / Edge.SizeSquared(), 0.0, 1.0) : 0;
-        Distance = FMath::Min(Distance, (Point - A - Edge * T).Size());
-        const FVector2D B = Outline[J];
-        if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < (B.X - A.X) * (Point.Y - A.Y) / (B.Y - A.Y) + A.X)
-            bInside = !bInside;
-    }
-    return Outline.Num() >= 3 && (Distance < 0.00001 || bInside) ? 0.0 : Distance;
+    return OpenFairway::Polygon::DistanceFromOutline(Outline, Point);
 }
 
 bool UOpenGolfTerrainDefinition::Contains(const TArray<FVector2D>& Outline, FVector2D Point)
 {
-    if (Outline.Num() < 3)
-        return false;
-    if (DistanceToOutline(Outline, Point) < 0.00001)
-        return true;
-    bool Inside = false;
-    for (int32 I = 0, J = Outline.Num() - 1; I < Outline.Num(); J = I++)
-    {
-        const FVector2D A = Outline[I], B = Outline[J];
-        if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < (B.X - A.X) * (Point.Y - A.Y) / (B.Y - A.Y) + A.X)
-            Inside = !Inside;
-    }
-    return Inside;
+    return OpenFairway::Polygon::Contains(Outline, Point);
 }
 
 bool UOpenGolfTerrainDefinition::ValidateElevation(FString& Error) const
@@ -298,6 +291,10 @@ double UOpenGolfTerrainDefinition::DistanceFromPlay(FVector2D PointM) const
     for (const auto& Region : Regions)
         if (Region.Surface && Region.Surface->Surface != EOpenFairwaySurface::Rough)
             Distance = FMath::Min(Distance, DistanceFromOutline(Region.OutlineM, PointM));
+    // Turf runs round a natural bank's water as round play, so the rough and its blades reach it from every side.
+    for (const FOpenGolfWaterBed& Bed : WaterBeds)
+        if (Bed.SurroundedByTurf())
+            Distance = FMath::Min(Distance, DistanceFromOutline(Bed.OutlineM, PointM));
     return Distance;
 }
 
@@ -447,7 +444,7 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
     return true;
 }
 
-double UOpenGolfTerrainDefinition::HeightAt(FVector2D PointM) const
+double UOpenGolfTerrainDefinition::HeightBeforeWaterBeds(FVector2D PointM) const
 {
     double Height = 0;
     for (const auto& Mound : Mounds)
@@ -479,6 +476,176 @@ double UOpenGolfTerrainDefinition::HeightAt(FVector2D PointM) const
     return Height;
 }
 
+double UOpenGolfTerrainDefinition::HeightAt(FVector2D PointM) const
+{
+    double Height = HeightBeforeWaterBeds(PointM);
+    for (const FOpenGolfWaterBed& Bed : WaterBeds)
+        Height = Bed.Carve(PointM, Height);
+    return Height;
+}
+
+void FOpenGolfWaterBed::UpdateBounds()
+{
+    BoundsM = OutlineM.Num() >= 3 ? FBox2D(OutlineM) : FBox2D(ForceInit);
+}
+
+double FOpenGolfWaterBed::Carve(FVector2D PointM, double Ground) const
+{
+    if (OutlineM.Num() < 3)
+        return Ground;
+    const double Reach = CrestReachM();
+    if (BoundsM.bIsValid && !BoundsM.ExpandBy(Reach).IsInsideOrOn(PointM))
+        return Ground;
+    const bool bInside = OpenFairway::Polygon::Contains(OutlineM, PointM);
+    if (Reach > 0)
+    {
+        // A natural bank's face takes its height at the water's edge from the nearest point of the edge, so it is the same
+        // all the way across.
+        double Edge = 0.0;
+        const FVector2D OnEdge = NearestOnOutline(OutlineM, PointM, Edge);
+        return NaturalBank(OnEdge, bInside ? -Edge : Edge, Ground);
+    }
+    if (!bInside)
+        return Ground;
+    const double Edge = OpenFairway::Polygon::DistanceToOutline(OutlineM, PointM);
+    const double Crest = Ground;
+    // Round a natural bank into the turf at its crest. A cut bank starts steep and eases to its foot.
+    double Top = Crest, Inside = Edge;
+    if (LipWidthM > 0)
+    {
+        const double Foot = FMath::Min(Crest, LevelM - LipFootM);
+        if (Edge < LipWidthM)
+        {
+            const double S = Edge / LipWidthM;
+            const double Drop = bNaturalBank ? FMath::SmoothStep(0.0, 1.0, S) : S * (2 - S);
+            return FMath::Lerp(Crest, Foot, Drop);
+        }
+        Top = Foot;
+        Inside = Edge - LipWidthM;
+    }
+    const double T = BankWidthM > 0 ? FMath::Clamp(Inside / BankWidthM, 0.0, 1.0) : 1.0;
+    // A pond's bank: it falls away from the edge (or the cut's foot), so the water deepens at once, and levels out
+    // onto the bed.
+    return FMath::Min(Crest, FMath::Lerp(Top, LevelM - DepthM, T * (2 - T)));
+}
+
+double FOpenGolfWaterBed::BankNoise(FVector2D PointM)
+{
+    // Two octaves of Perlin noise in plan (about 9 m and 3 m across).
+    const double Noise = 0.7 * FMath::PerlinNoise2D(PointM / 9.0 + FVector2D(17.3, 41.9)) +
+        0.3 * FMath::PerlinNoise2D(PointM / 3.0 + FVector2D(-63.1, 5.7));
+    return FMath::SmoothStep(0.0, 1.0, FMath::Clamp(0.5 + 0.75 * Noise, 0.0, 1.0));
+}
+
+double FOpenGolfWaterBed::BankCurvature() const
+{
+    if (!bNaturalBank || BankSlopeWidthM <= 0 || BankHeightM <= 0)
+        return 0.0;
+    // The parabola runs BankSlopeWidthM from the waterline, FaceFootM above its foot, to the top of a bank BankHeightM
+    // tall.
+    const double FootDepth = FMath::Min(FaceFootM, DepthM);
+    return FMath::Square((FMath::Sqrt(BankHeightM + FootDepth) - FMath::Sqrt(FootDepth)) / BankSlopeWidthM);
+}
+
+double FOpenGolfWaterBed::CrestReachM() const
+{
+    const double K = BankCurvature();
+    if (K <= 0)
+        return 0.0;
+    // Where the face, from its lowest edge, stands the tallest bank and its roll over the water.
+    const double FootDepth = FMath::Min(FaceFootM, DepthM);
+    return (FMath::Sqrt(FaceTallestM + LipRollM + FootDepth) - FMath::Sqrt(EdgeHeightMinM + FootDepth)) / FMath::Sqrt(K);
+}
+
+namespace
+{
+    /** Where a natural bank's face, of curvature K, has its foot: inside the edge, which it crosses EdgeHeight over the water. */
+    double FaceFoot(double K, double EdgeHeight, double FootDepth)
+    {
+        return -FMath::Sqrt((EdgeHeight + FootDepth) / K);
+    }
+} // namespace
+
+double FOpenGolfWaterBed::FaceFootInsetM() const
+{
+    const double K = BankCurvature();
+    return K > 0 ? -FaceFoot(K, FMath::Max(EdgeHeightMinM, EdgeHeightMaxM), FMath::Min(FaceFootM, DepthM)) : 0.0;
+}
+
+double FOpenGolfWaterBed::NaturalBank(FVector2D OnEdgeM, double XM, double Ground) const
+{
+    const double K = BankCurvature();
+    if (K <= 0 || XM >= CrestReachM())
+        return Ground;
+    const double FootDepth = FMath::Min(FaceFootM, DepthM);
+    const double EdgeHeight = FMath::Lerp(EdgeHeightMinM, FMath::Max(EdgeHeightMinM, EdgeHeightMaxM), BankNoise(OnEdgeM));
+    const double Foot = FaceFoot(K, EdgeHeight, FootDepth);
+    double Bank;
+    if (XM >= Foot)
+    {
+        // The face curves inward: level at its foot under the water, steeper the higher it stands.
+        Bank = LevelM - FootDepth + K * FMath::Square(XM - Foot);
+    }
+    else
+    {
+        // Past the foot the bank falls away again, as a pond's does, over a short rounded knee (a smooth maximum with
+        // 0 of width Knee), and levels out onto the bed BankWidthM further in.
+        constexpr double Knee = 0.05;
+        const double S = BankWidthM > 0 ? (Foot - XM) / BankWidthM * (1 + Knee) - Knee : 1.0;
+        const double T = FMath::Clamp(S >= Knee ? S : S <= -Knee ? 0.0 : FMath::Square(S + Knee) / (4 * Knee), 0.0, 1.0);
+        Bank = FMath::Lerp(LevelM - FootDepth, LevelM - DepthM, T * (2 - T));
+    }
+    // A smooth minimum rolls the face's top over into the turf.
+    const double Blend = FMath::Max(LipRollM - FMath::Abs(Ground - Bank), 0.0) / LipRollM;
+    const double Height = FMath::Min(Ground, Bank) - Blend * Blend * LipRollM * 0.25;
+    // Outside the edge the roll never takes the ground under the water.
+    return XM > 0 ? FMath::Max(Height, FMath::Min(Ground, LevelM)) : Height;
+}
+
+double FOpenGolfWaterBed::FaceTopM(FVector2D OnEdgeM, double Ground) const
+{
+    const double K = BankCurvature();
+    if (K <= 0)
+        return 0.0;
+    const double FootDepth = FMath::Min(FaceFootM, DepthM);
+    const double EdgeHeight = FMath::Lerp(EdgeHeightMinM, FMath::Max(EdgeHeightMinM, EdgeHeightMaxM), BankNoise(OnEdgeM));
+    const double Rise = Ground - LipRollM - LevelM + FootDepth;
+    if (Ground - LevelM <= EdgeHeight || Rise <= 0)
+        return 0.0;
+    return FMath::Min(FaceFoot(K, EdgeHeight, FootDepth) + FMath::Sqrt(Rise / K), CrestReachM());
+}
+
+double FOpenGolfWaterBed::SignedDistance(FVector2D PointM) const
+{
+    if (OutlineM.Num() < 3)
+        return TNumericLimits<double>::Max();
+    const double Edge = OpenFairway::Polygon::DistanceToOutline(OutlineM, PointM);
+    return OpenFairway::Polygon::Contains(OutlineM, PointM) ? -Edge : Edge;
+}
+
+double FOpenGolfWaterBed::ShoreWidthAt(FVector2D PointM) const
+{
+    if (!HasShore())
+        return 0.0;
+    const double Low = FMath::Min(ShoreMinWidthM, ShoreMaxWidthM);
+    const double High = FMath::Max(ShoreMinWidthM, ShoreMaxWidthM);
+    // The shore widens where a natural bank's edge stands tallest (NaturalBank), as the soil shows most there.
+    return FMath::Lerp(Low, High, BankNoise(PointM));
+}
+
+double FOpenGolfWaterBed::ShoreDistance(FVector2D PointM, double Ground) const
+{
+    if (OutlineM.Num() < 3)
+        return TNumericLimits<double>::Max();
+    if (CrestReachM() <= 0)
+        return SignedDistance(PointM) - ShoreWidthAt(PointM);
+    // A natural bank's soil runs up its face to the turf's roll.
+    double Edge = 0.0;
+    const FVector2D OnEdge = NearestOnOutline(OutlineM, PointM, Edge);
+    const double Signed = OpenFairway::Polygon::Contains(OutlineM, PointM) ? -Edge : Edge;
+    return Signed - FMath::Max(FaceTopM(OnEdge, Ground), 0.0) - ShoreWidthAt(PointM);
+}
+
 UOpenGolfTerrainDefinition* UOpenGolfTerrainDefinition::MakeWindow(const FBox2D& AreaM, double MarginM, UObject* Outer) const
 {
     auto* Window = NewObject<UOpenGolfTerrainDefinition>(Outer ? Outer : GetTransientPackage(), NAME_None, RF_Transient);
@@ -496,6 +663,9 @@ UOpenGolfTerrainDefinition* UOpenGolfTerrainDefinition::MakeWindow(const FBox2D&
     for (const FOpenGolfTerrainRegion& Region : Regions)
         if (!Region.OutlineM.IsEmpty() && FBox2D(Region.OutlineM).Intersect(Reach))
             Window->Regions.Add(Region);
+    for (const FOpenGolfWaterBed& Bed : WaterBeds)
+        if (Bed.OutlineM.Num() >= 3 && FBox2D(Bed.OutlineM).ExpandBy(Bed.CrestReachM()).Intersect(Reach))
+            Window->WaterBeds.Add(Bed);
     Window->ElevationSpacingM = ElevationSpacingM;
     if (ElevationSize.X >= 2 && ElevationSize.Y >= 2 && ElevationSpacingM > 0 && int64(ElevationSize.X) * ElevationSize.Y == ElevationM.Num())
     {
@@ -537,7 +707,7 @@ double UOpenGolfTerrainDefinition::TeeBoxDistance(FVector2D PointM) const
     return FVector2D::Max(Q, FVector2D::ZeroVector).Size() + FMath::Min(Q.GetMax(), 0.0);
 }
 
-double UOpenGolfTerrainDefinition::KeepOutDistance(FVector2D PointM) const
+double UOpenGolfTerrainDefinition::KeepOutDistance(FVector2D PointM, bool bWithNaturalBanks) const
 {
     double Distance = TeeBoxDistance(PointM);
     for (const auto& Region : Regions)
@@ -548,7 +718,80 @@ double UOpenGolfTerrainDefinition::KeepOutDistance(FVector2D PointM) const
             Distance = FMath::Min(Distance, Contains(Region.OutlineM, PointM) ? -Edge : Edge);
         }
     }
+    if (bWithNaturalBanks)
+        return FMath::Min(Distance, ShoreDistance(PointM));
+    for (const FOpenGolfWaterBed& Bed : WaterBeds)
+        if (!Bed.SurroundedByTurf())
+            Distance = FMath::Min(Distance, Bed.ShoreDistance(PointM, 0.0));
     return Distance;
+}
+
+double UOpenGolfTerrainDefinition::WaterDistance(FVector2D PointM) const
+{
+    double Distance = TNumericLimits<double>::Max();
+    for (const FOpenGolfWaterBed& Bed : WaterBeds)
+        Distance = FMath::Min(Distance, Bed.SignedDistance(PointM));
+    return Distance;
+}
+
+double UOpenGolfTerrainDefinition::ShoreDistance(FVector2D PointM) const
+{
+    // A natural bank's face reaches as far as the ground stands high.
+    const bool bFaces = WaterBeds.ContainsByPredicate([](const FOpenGolfWaterBed& Bed) { return Bed.CrestReachM() > 0; });
+    const double Ground = bFaces ? HeightBeforeWaterBeds(PointM) : 0.0;
+    double Distance = TNumericLimits<double>::Max();
+    for (const FOpenGolfWaterBed& Bed : WaterBeds)
+        Distance = FMath::Min(Distance, Bed.ShoreDistance(PointM, Ground));
+    return Distance;
+}
+
+TArray<float> UOpenGolfTerrainDefinition::ShoreField(FVector2D MinM, FVector2D MaxM, int32 Width, int32 Height) const
+{
+    TArray<float> Values;
+    if (Width <= 0 || Height <= 0 || int64(Width) * Height > 4096 * 4096)
+        return Values;
+    // Only the beds near the grid are measured; a far one cannot be the nearest within the shader's range.
+    const FBox2D Grid(MinM, MaxM);
+    TArray<const FOpenGolfWaterBed*> Near;
+    for (const FOpenGolfWaterBed& Bed : WaterBeds)
+        if (Bed.OutlineM.Num() >= 3 && Bed.BoundsM.bIsValid && Bed.BoundsM.ExpandBy(50.0).Intersect(Grid))
+            Near.Add(&Bed);
+    Values.SetNumUninitialized(int64(Width) * Height * 3);
+    const FVector2D Step((MaxM.X - MinM.X) / Width, (MaxM.Y - MinM.Y) / Height);
+    // Without a bed near the grid the level is the first bed's, or 0: nothing there is shore.
+    const double AnyLevel = Near.IsEmpty() ? (WaterBeds.IsEmpty() ? 0.0 : WaterBeds[0].LevelM) : Near[0]->LevelM;
+    const bool bFaces = Near.ContainsByPredicate([](const FOpenGolfWaterBed* Bed) { return Bed->CrestReachM() > 0; });
+    ParallelFor(Height, [&](int32 Row)
+    {
+        for (int32 Col = 0; Col < Width; ++Col)
+        {
+            const FVector2D Point = MinM + FVector2D((Col + 0.5) * Step.X, (Row + 0.5) * Step.Y);
+            double Shore = TNumericLimits<float>::Max(), Water = TNumericLimits<float>::Max(), Level = AnyLevel;
+            const double Ground = bFaces ? HeightBeforeWaterBeds(Point) : 0.0;
+            for (const FOpenGolfWaterBed* Bed : Near)
+            {
+                const double Edge = Bed->SignedDistance(Point);
+                if (Edge < Water)
+                    Level = Bed->LevelM;
+                Water = FMath::Min(Water, Edge);
+                Shore = FMath::Min(Shore, Bed->ShoreDistance(Point, Ground));
+            }
+            const int64 Index = (int64(Row) * Width + Col) * 3;
+            Values[Index] = float(Shore);
+            Values[Index + 1] = float(Water);
+            Values[Index + 2] = float(Level);
+        }
+    });
+    return Values;
+}
+
+FBox2D UOpenGolfTerrainDefinition::ShoreBounds() const
+{
+    FBox2D Bounds(ForceInit);
+    for (const FOpenGolfWaterBed& Bed : WaterBeds)
+        if ((Bed.HasShore() || Bed.CrestReachM() > 0) && Bed.OutlineM.Num() >= 3)
+            Bounds += FBox2D(Bed.OutlineM).ExpandBy(FMath::Max(Bed.ShoreMinWidthM, Bed.ShoreMaxWidthM) + Bed.CrestReachM());
+    return Bounds;
 }
 
 double UOpenGolfTerrainDefinition::DistanceFromSurface(FVector2D PointM, EOpenFairwaySurface Surface) const

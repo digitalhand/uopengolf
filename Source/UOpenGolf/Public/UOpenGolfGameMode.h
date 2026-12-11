@@ -95,8 +95,13 @@ public:
      * AOpenFairwayBall::WindFromDeg). False in Training, which keeps the player's own wind.
      */
     bool GetRoundWind(float& OutMph, float& OutWorldFromDeg) const;
-    /** The penalty taken in the last PenaltyNoticeS seconds, for the HUD to explain the replay; None otherwise. */
+    /**
+     * The hazard the last ball came to rest in, within the last PenaltyNoticeS seconds, for the HUD to explain it; None
+     * otherwise. A round takes a penalty stroke for it and replays; Training only says so and tees up as usual.
+     */
     EGolfPenalty GetRecentPenalty() const;
+    /** Seconds since the ball came to rest in a hazard; negative before the first. */
+    float GetPenaltySeconds() const;
     static constexpr float PenaltyNoticeS = 4.0f;
     /** Par for the round: the course's in a course round, the range's in Training. */
     int32 GetPar() const;
@@ -165,9 +170,9 @@ public:
     bool IsBallOnTee() const;
 
     /**
-     * What the ball's lie takes off the next shot with the selected club, from the course's lie rules. Nothing on the tee,
-     * in the cup or in Training. The hole map shows it, and a launch-monitor shot plays it (the recorders keep the shot as
-     * measured).
+     * What the ball's lie takes off the next shot with the selected club, from the course's lie rules (the standard rules in
+     * Training). Nothing on the tee or in the cup. The hole map shows it, and a launch-monitor shot plays it (the
+     * recorders keep the shot as measured).
      */
     FOpenGolfLieCut GetLieCut() const;
 
@@ -232,6 +237,8 @@ private:
 
     UFUNCTION()
     void HandleBallAtRest(const FOpenFairwayShotResult& Result);
+    /** The hazard (OpenGolfPlay::PenaltyAt) of the ball at rest after Result, noted for GetRecentPenalty. */
+    EGolfPenalty NoteHazard(const FOpenFairwayShotResult& Result);
 
     void ResetAfterShot();
     void ReadyForNextShot();

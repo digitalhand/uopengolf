@@ -9,7 +9,8 @@ Every other collar and first cut follows the map building standard (course_layou
   never below FRINGE_MIN_WIDTH_M, its corners rounded by FRINGE_ROUNDING_M;
 - the fairway stops FAIRWAY_FRINGE_GAP_M short of the collars and GAP_M short of every bunker;
 - each separate stretch of fairway gets a first cut training_turf.FIRST_CUT_WIDTH_M wide, which also fills the approach
-  strip up to the collar.
+  strip up to the collar;
+- the water outlines supplied for mown banks get a first cut POND_CUT_WIDTH_M wide.
 
 A collar or first cut drawn by hand replaces the standard one of the green or fairway it overlaps. Boundaries of one
 kind join into one shape. Where kinds overlap, the higher kind in PRIORITY wins. All boundaries are noded together and
@@ -63,6 +64,8 @@ REGION_KINDS = {'Fairway': ('fairway',), 'Fringe': ('collar', 'green'), 'Green':
 SLIVER_M2 = 0.05
 # Fitting a derived ring with spline handles keeps it this close (metres).
 FIT_TOLERANCE_M = 0.01
+# Width of a mown bank from the pond's edge.
+POND_CUT_WIDTH_M = FIRST_CUT_WIDTH_M
 # Where the faces changed by less than this, the grass is left alone (square metres).
 CHANGE_M2 = 1e-4
 
@@ -147,6 +150,12 @@ def shapes(data):
             cuts.append(cut)
             rings['FirstCut'].append((cut.centroid, cut))
     result['FirstCut'] = unary_union(cuts)
+    # The water's mown bank: first cut from the water's edge out, as round a course pond. The water itself stays rough
+    # ground, its bed and the cut at its edge carved into it.
+    water = [polygon(f'Water{index + 1}', points) for index, points in enumerate(data.get('water') or [])]
+    if water:
+        pond = unary_union(water)
+        result['FirstCut'] = unary_union([result['FirstCut'], pond.buffer(POND_CUT_WIDTH_M).difference(pond)])
     return {name: shape for name, shape in result.items() if shape is not None and not shape.is_empty}, rings
 
 

@@ -13,6 +13,8 @@ namespace OpenGolfCourse
     inline const TCHAR* FlagstickMeshPath = TEXT("/OpenGolfCourse/Flagstick/SM_Flagstick.SM_Flagstick");
     inline const TCHAR* FlagMaterialPath = TEXT("/OpenGolfCourse/Flagstick/MI_Flag_Red.MI_Flag_Red");
     inline const TCHAR* GolfBallMeshPath = TEXT("/OpenGolfCourse/Ball/SM_GolfBall.SM_GolfBall");
+    /** The stand golf bag (decoration), with its M_GolfBag instances; the range shows it beside the Training tee. */
+    inline const TCHAR* GolfBagMeshPath = TEXT("/OpenGolfCourse/GolfBag/SM_GolfBag.SM_GolfBag");
     /** The world's wind for vegetation materials; written by UOpenGolfWindSubsystem. */
     inline const TCHAR* WindParameterCollectionPath = TEXT("/OpenGolfCourse/Wind/MPC_Wind.MPC_Wind");
 

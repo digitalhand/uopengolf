@@ -60,7 +60,8 @@ void AOpenFairwayBall::AdoptExternalMove()
 void AOpenFairwayBall::AddTracerPoint(bool bForce)
 {
     const UWorld* World = GetWorld();
-    if (!bDrawTracer || !World)
+    // The path ends at the splash; the ball's sink is not part of it.
+    if (!bDrawTracer || !World || bInWater)
     {
         return;
     }

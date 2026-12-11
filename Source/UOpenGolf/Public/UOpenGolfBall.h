@@ -118,6 +118,8 @@ private:
     void AddTrailSample(FUOpenGolfTrailRibbon& Ribbon, const FVector& Location, bool bFinal);
     /** Ends the ribbon at the ball as shown this frame, between the simulation's samples. */
     void SetTrailHead(FUOpenGolfTrailRibbon& Ribbon, const FVector& Location);
+    /** Where the trail is at for a ball at BallLocation: the water entry once the ball is under the surface. */
+    FVector TrailLocation(const FVector& BallLocation) const;
     void MarkTrailChanged(FUOpenGolfTrailRibbon& Ribbon, int32 FirstChanged);
     /** Brings Smoothed and Display up to date with Points and the rounding settings. */
     void RefreshTrailPath(FUOpenGolfTrailRibbon& Ribbon);

@@ -19,9 +19,9 @@ namespace TrainingScoring
         return FText::Format(NSLOCTEXT("Training", "RadiusFeet", "{0} ft"), Feet);
     }
 
-    bool IsHit(double DistanceCm, bool bHoled, bool bSafetyStop, double RadiusCm, double StripeWidthCm)
+    bool IsHit(double DistanceCm, bool bHoled, bool bLost, double RadiusCm, double StripeWidthCm)
     {
-        if (bSafetyStop)
+        if (bLost)
             return false;
         const double BallRadiusCm = OpenFairway::GolfPhysics::Radius * 100.;
         // Allow for rounding when subtracting world positions at exact contact.

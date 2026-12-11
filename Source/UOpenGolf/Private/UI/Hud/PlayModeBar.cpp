@@ -36,8 +36,14 @@ namespace
     constexpr float TileWidth = 84.0f;
     constexpr float TileHeight = 48.0f;
     constexpr float TileGap = 2.0f;
-    /** The hole-out banner fades over this last part of the wait before the new hole. */
+    /** A banner (a hole out, a hazard) fades over the last part of the time it shows. */
     constexpr float BannerFadeSeconds = 1.0f;
+
+    /** What a hazard costs in a round. */
+    FText PenaltyDetail()
+    {
+        return NSLOCTEXT("PlayModeBar", "PenaltyDetail", "penalty stroke  ·  replay from the last spot");
+    }
 } // namespace
 
 void SPlayModeBar::Construct(const FArguments& Args)
@@ -189,6 +195,7 @@ void SPlayModeBar::Construct(const FArguments& Args)
                     + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 2, 0, 0)
                     [
                         SNew(STextBlock).Font(HudStyle::Font("Regular", 11)).ColorAndOpacity(HudStyle::LabelColor())
+                        .Visibility_Lambda([this] { return BannerDetail.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
                         .Text_Lambda([this] { return BannerDetail; })
                     ]
                 ]
@@ -301,6 +308,16 @@ void SPlayModeBar::Refresh()
     bGroupRound = Mode && Mode->IsGroupRound();
     const OpenGolfPlay::FOpenGolfRoundPlayer* Golfer = Mode ? Mode->GetActiveGolfer() : nullptr;
     ActiveGolfer = Golfer ? TOptional<OpenGolfPlay::FOpenGolfRoundPlayer>(*Golfer) : TOptional<OpenGolfPlay::FOpenGolfRoundPlayer>();
+    // A ball at rest in a hazard is named mid-screen while it is news. A round also says what it costs; Training's
+    // ranges and practice hole take no penalty and simply tee up again.
+    const EGolfPenalty Hazard = Mode ? Mode->GetRecentPenalty() : EGolfPenalty::None;
+    const bool bPenalised = Hazard != EGolfPenalty::None && bHoleMode && !Mode->GetHoleRound().bPractice;
+    if (Hazard != EGolfPenalty::None)
+    {
+        BannerOpacity = FMath::Clamp((AUOpenGolfGameMode::PenaltyNoticeS - Mode->GetPenaltySeconds()) / BannerFadeSeconds, 0.0f, 1.0f);
+        BannerTitle = OpenGolfPlay::HazardName(Hazard);
+        BannerDetail = bPenalised ? PenaltyDetail() : FText::GetEmpty();
+    }
     if (!bHoleMode || !Ball)
         return;
 
@@ -313,12 +330,8 @@ void SPlayModeBar::Refresh()
     if (Result.bOverCup && !Round.bHoled && !Ball->IsHoled())
         StatusText = FText::FromString(FString::Printf(TEXT("Over the cup at %s  ·  drops under %s"), *GolfSettings::Speed(Result.OverCupSpeedMps),
             *GolfSettings::Speed(Result.OverCupMaxSpeedMps)));
-    switch (Mode->GetRecentPenalty())
-    {
-    case EGolfPenalty::Water: StatusText = FText::FromString(TEXT("In the water  ·  penalty stroke  ·  replay from the last spot")); break;
-    case EGolfPenalty::OutOfBounds: StatusText = FText::FromString(TEXT("Out of bounds  ·  penalty stroke  ·  replay from the last spot")); break;
-    default: break;
-    }
+    if (bPenalised)
+        StatusText = FText::Format(NSLOCTEXT("PlayModeBar", "PenaltyStatus", "{0}  ·  {1}"), OpenGolfPlay::HazardName(Hazard), PenaltyDetail());
 
     const float HoledSeconds = Mode->GetHoledSeconds();
     if (Round.bHoled && HoledSeconds >= 0.0f)

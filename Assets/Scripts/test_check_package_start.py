@@ -49,6 +49,23 @@ class PackageStartLogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "uncooked content"):
             validate_start_log(self.path)
 
+    def test_rejects_uncooked_water_and_bag(self):
+        lines = {
+            "splash": "LogOpenGolfWater: Warning: /OpenGolfCourse/Water/FXS_WaterSplash.FXS_WaterSplash is missing: water "
+                      "entries will not splash. Build it with course_water.splash().",
+            "ripple sim": "LogOpenGolfWater: Warning: /Water/FluidSimulation/Blueprints/BP_FluidSim_01.BP_FluidSim_01_C is "
+                          "missing: water entries will splash without rings.",
+            "ripple fields": "LogOpenGolfWater: Warning: The ripple simulation is missing fields this sets "
+                             "(FluidForceImpulse.ForceRadius): water entries will splash without rings.",
+            "golf bag": "LogTrainingGolfBag: Warning: No golf bag mesh at /OpenGolfCourse/GolfBag/SM_GolfBag.SM_GolfBag; "
+                        "TrainingGolfBag shows none.",
+        }
+        for name, line in lines.items():
+            with self.subTest(name):
+                self.write(INIT + LOADED + line + "\n")
+                with self.assertRaisesRegex(ValueError, "uncooked content"):
+                    validate_start_log(self.path)
+
     def test_rejects_other_map(self):
         self.write(INIT + "LogLoad: Took 0.41 seconds to LoadMap(/Game/Other)\n")
         with self.assertRaises(ValueError):

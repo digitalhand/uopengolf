@@ -6,7 +6,7 @@
 
 /**
  * The hole map's heat map of one green, apart from any world: square cells over the green under the cup, each in the
- * green grid's height colour (GreenGrid::HeightColor) for the green's own height range, red low to green high, and
+ * green grid's height colour (GreenGrid::HeightColor) for the green's own height range, red low to blue high, and
  * clear off the green. The cells line up with the hole map, so the minimap draws the picture as a plain box. Pure and
  * thread-safe; the ground comes from the two callbacks, as for GreenGrid::Build. All positions are world cm.
  */

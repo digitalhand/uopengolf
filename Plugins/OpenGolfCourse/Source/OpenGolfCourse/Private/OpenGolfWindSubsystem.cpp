@@ -64,6 +64,7 @@ void UOpenGolfWindSubsystem::SetWind(const FVector& InWindMps, float InAirDensit
     ReferenceHeightM = Reference;
     RoughnessM = Roughness;
     WriteParameters();
+    OnWindChanged.Broadcast();
 }
 
 FVector UOpenGolfWindSubsystem::GetWindAtHeightMps(float HeightM) const

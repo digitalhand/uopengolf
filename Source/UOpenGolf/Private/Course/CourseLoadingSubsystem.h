@@ -25,6 +25,9 @@ struct FWorldContext;
  *
  * After the level loads, the screen stays up while the scene settles (ECourseLoadStage), each stage for at most its
  * CourseLoad::StageTimeoutS and all of them for at most CourseLoad::PostLoadCapS, then fades out.
+ *
+ * For as long as the game runs, the engine's own text in the top-left corner of the screen is hidden; what it would say
+ * about loading (the assets still being prepared) is part of the screen's status line instead.
  */
 UCLASS()
 class UCourseLoadingSubsystem : public UGameInstanceSubsystem
@@ -105,4 +108,7 @@ private:
     bool bMapLoading = false;
     /** The movie player holds a copy of the screen it has not shown yet; cleared when it has, or it would show for the next level. */
     bool bMovieSetUp = false;
+    /** What the engine is still preparing, as last published, and which of its asset kinds that lists (CourseLoad::EnginePreparing). */
+    FText Preparing;
+    uint64 PreparingKinds = 0;
 };

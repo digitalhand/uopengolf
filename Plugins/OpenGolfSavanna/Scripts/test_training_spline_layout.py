@@ -2,11 +2,13 @@
 """Training's spline boundaries as faces: the standard collar and first cut, overlap priority, exact shared edges,
 several boundaries of one kind, tee boxes, the changed areas and rejected outlines."""
 import unittest
+from types import SimpleNamespace
 
 from shapely import affinity
 from shapely.geometry import Point, Polygon, box
 
 from training_spline_layout import STANDARD, layout
+from training_shore import mown_bank_outlines
 from training_turf import FIRST_CUT_WIDTH_M
 
 DETAIL = [-20, -12, 20, 12]
@@ -71,6 +73,36 @@ class TrainingSplineLayoutTest(unittest.TestCase):
         self.assertTrue(any(f.contains(gap) for f in cut))
         self.assertEqual(len(result['rings']['FirstCut']), 1)
         self.assertEqual(len(result['rings']['Collar']), 1)
+
+    def test_water_gets_a_mown_bank_and_stays_rough(self):
+        pond = Point(14, -7).buffer(2, 32)
+        data = self.data()
+        data['water'] = [ring(pond)]
+        result = layout(data)
+        cut, rough = faces_of(result, 'first_cut'), faces_of(result, 'rough')
+        # From the water's edge out: first cut for POND_CUT_WIDTH_M (= the first cut's width), then rough.
+        for distance, faces in ((-.05, rough), (.05, cut), (FIRST_CUT_WIDTH_M - .05, cut), (FIRST_CUT_WIDTH_M + .05, rough)):
+            here = Point(14 + 2 + distance, -7)
+            self.assertTrue(any(f.contains(here) for f in faces), distance)
+        self.assertTrue(any(f.contains(Point(14, -7)) for f in rough))
+        # It is not a standard ring with a spline of its own, and the turf field's outlines are unchanged.
+        self.assertEqual(len(result['rings']['FirstCut']), 1)
+        self.assertEqual(result['spec'], layout(self.data())['spec'])
+
+    def test_natural_bank_keeps_adjacent_turf_when_another_pond_has_a_mown_ring(self):
+        def bed(x, natural):
+            return SimpleNamespace(natural_bank=natural,
+                                   outline_m=[Point(p) for p in ring(Point(x, -7).buffer(2))])
+
+        data = self.data()
+        beds = [bed(14, False), bed(-10, True)]
+        data['water'] = mown_bank_outlines(beds)
+        result = layout(data)
+        self.assertTrue(any(f.contains(Point(16.1, -7)) for f in faces_of(result, 'first_cut')))
+        self.assertTrue(any(f.contains(Point(-7.9, -7)) for f in faces_of(result, 'rough')))
+        # A rebuild reads the saved style again and leaves the same faces in place.
+        data['previous'] = result['faces']
+        self.assertEqual(layout(data)['changed'], [])
 
     def test_faces_tile_the_detailed_area_with_shared_points(self):
         result = layout(self.data())

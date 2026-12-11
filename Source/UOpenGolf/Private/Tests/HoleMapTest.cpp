@@ -248,8 +248,10 @@ namespace
                 RenderedPlay::SaveWindowPng(Test, Window.ToSharedRef(), TEXT("Minimap-address.png"));
                 AddressLie = HeaderLie(Window.ToSharedRef());
                 Test.TestFalse(TEXT("The header names the lie at address"), AddressLie.IsEmpty());
-                Test.TestTrue(TEXT("A Training lie shows no penalty"), HeaderText(Window.ToSharedRef(), TEXT("HoleMapLieCut")).IsEmpty()
-                    && HeaderText(Window.ToSharedRef(), TEXT("HoleMapSpinCut")).IsEmpty());
+                Test.TestEqual(TEXT("A Training lie shows its speed penalty"), HeaderText(Window.ToSharedRef(), TEXT("HoleMapLieCut")),
+                    OpenGolfPlay::LieCutLabel(Mode->GetLieCut()));
+                Test.TestEqual(TEXT("A Training lie shows its spin penalty"), HeaderText(Window.ToSharedRef(), TEXT("HoleMapSpinCut")),
+                    OpenGolfPlay::SpinCutLabel(Mode->GetLieCut()));
                 FOpenGolfPermissionTestAccess::Set(World);
                 Player->InjectReplayShot();
                 const float MovingYaw = Player->GetAimYaw();

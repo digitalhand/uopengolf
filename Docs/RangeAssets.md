@@ -79,6 +79,24 @@ use their own normals and a light sheen, so blades catch the light one by one. S
 The blade material shares the turf's mowing bands and palette and explicitly
 enables instanced static mesh support.
 
+### Golf bag
+
+Training stands a white stand bag beside the tee. It is a **TrainingGolfBag** actor in `L_SavannaRange` (Outliner
+folder `Range/Props`), so you can see it in the editor and move it like any other actor:
+
+1. Select **TrainingGolfBag** in the Outliner, or click the bag in the viewport.
+2. Move and turn it with the gizmo, then press **End** to drop it onto the ground.
+3. Save the map.
+
+**Stand Beside Tee** (Details → **Golf Bag**) puts it back at its default spot: 0.6 m ahead of the ball and 2.7 m right
+of the target line, outside the right tee marker, turned three-quarter to the tee camera, and resting on the ground
+under its base and both feet. To add a bag to another range map, drag **Training Golf Bag** in from **Place Actors**.
+
+In play, the bag shows only in Training: the Training session (`ATrainingSession`) shows it, and it hides itself
+otherwise, so a course round on the same map never shows it (`Source/UOpenGolf/Private/Training/TrainingGolfBag.cpp`).
+It is decoration only: it has no collision, so it never stops a ball or blocks the camera, and the hole map leaves it
+out.
+
 ## Validate wind and flag movement
 
 1. Select **RangeSettings** in the Outliner. In Details, expand **UOpenGolf → Wind**
@@ -153,6 +171,17 @@ The flagstick, ball, turf, grass and their materials belong to the
 [OpenGolfCourse plugin](../Plugins/OpenGolfCourse/README.md), which documents the CC0
 sources, conversions, checksums, the editable Blender sources and the rebuild steps. See
 [third-party notices](../THIRD_PARTY_NOTICES.md) for asset licenses and authors.
+
+The golf bag (`/OpenGolfCourse/GolfBag`: `SM_GolfBag`, `M_GolfBag`, `MI_GolfBag_*` and the `T_GolfBag_*` detail
+textures) is modelled for this project. Its editable `SM_GolfBag.blend`, textures and scripts live outside the
+repository in `~/Code/Blender/golfbag`, where `scripts/golf_bag_spec.py` holds its dimensions, its material slots and
+where it stands. To rebuild it:
+1. Run `~/Code/Blender/golfbag/scripts/PrepareGolfBag.py` in Blender. It writes the FBX and textures to
+   `Saved/AssetImport/Prepared`.
+2. Run `~/Code/Blender/golfbag/scripts/BuildGolfBag.py` through Unreal Python (`-ExecutePythonScript`, or `py <path>`
+   in the editor). It is not in this repository. It edits no map: the bag in `L_SavannaRange` picks up the rebuilt mesh.
+
+`TrainingGolfBag.h` mirrors the spec's placement numbers for **Stand Beside Tee**, so change them in both places.
 
 The game keeps only the tracer material. Run `Assets/Scripts/UpdateRangePresentation.py` through
 Unreal Python (`-ExecutePythonScript`, or `py` in the editor) to regenerate `M_ShotTrail`.

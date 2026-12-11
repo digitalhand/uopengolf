@@ -22,6 +22,7 @@ type. Its content mounts at `/OpenGolfCourse/`.
 | `Flagstick/SM_Flagstick`, `M_FlagstickPole` | Seven-foot, half-inch pole |
 | `Flagstick/M_FlagCloth`, `MI_Flag_Red` | Two-sided flag cloth material (`FlagColor`, `FlagRoughness`) and its red instance |
 | `Ball/SM_GolfBall`, `M_GolfBall`, `MF_BallMarking` | Dimpled ball (three LODs) with an alignment line and a logo dot |
+| `GolfBag/SM_GolfBag`, `M_GolfBag`, `MI_GolfBag_*` | Stand bag prop (three LODs, baked vertex-colour occlusion): white leather, black cuff, base and legs; one instance per material slot. Decoration only, with no collision |
 | `UOpenGolfFlagstickComponent` (C++) | The pole plus a simulated 20 x 14 inch cloth flag (`FOpenGolfFlagCloth`); no collision; `SetWind` flies it |
 | `Hole/UOpenGolfCupComponent` (C++) | A regulation 4.25 in cup drawn at the flag's foot; lifts the flagstick for a nearby ball. See [Cup](#cup) |
 | `Play/FOpenGolfHoleRound`, `Play/OpenGolfPlayRules.h`, `Play/OpenGolfWindSetting.h` (C++) | Strokes, putts and score names; play mode, aim bearing, aim steps and readout, short-game and placement rules; the wind the player sets on the HUD. See [Scoring and play rules](#scoring-and-play-rules) |
@@ -209,8 +210,8 @@ Right to left, Helping · right to left, Tailwind and their mirror images.
 
 ### Lie rules
 
-`Play/OpenGolfLieRules.h` holds what a lie takes off a shot in course play. The game applies it to the launch
-monitor's measurement before the ball is launched; recorders keep the shot as measured. Training never applies it.
+`Play/OpenGolfLieRules.h` holds what a lie takes off a shot in course play and Training. The game applies it to the
+launch monitor's measurement before the ball is launched; recorders keep the shot as measured.
 
 - `FOpenGolfLieCut` is a ball-speed percentage and a spin percentage, each held to at most 90%.
 - `FOpenGolfLiePenalty` is one lie's cut for each `EOpenGolfClubGroup`: woods, irons and wedges. The putter is never

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Lie penalties and the automatic club in a course round of the saved map: no penalty on the tee, the rough's penalty
-// on a launch-monitor shot, the putter and the greenside bunker, and nothing of either in Training.
+// on a launch-monitor shot, the putter and the greenside bunker; Training penalises the rough by the standard rules but
+// keeps the player's club.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Editor.h"
@@ -179,7 +180,7 @@ public:
     }
 
 private:
-    /** Training never penalises a lie or changes the club; then the player's club is put back. */
+    /** Training penalises a lie by the standard rules but never changes the club; then the player's club is put back. */
     void FinishInTraining(AUOpenGolfGameMode& Mode, AOpenFairwayBall& Ball, UOpenLaunchMonitorSubsystem& Monitor)
     {
         Ball.PlaceAt(Ball.GetActorLocation());
@@ -188,7 +189,11 @@ private:
         {
             Test->TestTrue(TEXT("A Training ball is placed in the rough"), Mode.PlaceBallAt(Rough));
             Monitor.SetClub(ELaunchMonitorClub::Iron7);
-            Test->TestTrue(TEXT("Training has no lie penalty"), Mode.GetLieCut().IsNone());
+            const FOpenGolfLieCut Expected = GetDefault<UOpenGolfLieRules>()->CutFor(EOpenFairwaySurface::Rough, Mode.GetDistanceToCupM(),
+                EOpenGolfClubGroup::Iron);
+            Test->TestFalse(TEXT("Training penalises the rough"), Mode.GetLieCut().IsNone());
+            Test->TestTrue(TEXT("Training reads the standard rough penalty for an iron"),
+                CourseLieTestDetail::SameCut(Mode.GetLieCut(), Expected));
             Mode.SelectClubForLie();
             Test->TestEqual(TEXT("Training keeps the player's club"), Monitor.GetClub(), ELaunchMonitorClub::Iron7);
             Mode.ResetBallToTee();

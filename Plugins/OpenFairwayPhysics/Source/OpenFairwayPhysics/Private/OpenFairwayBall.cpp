@@ -177,6 +177,10 @@ bool AOpenFairwayBall::Launch(const FOpenFairwayLaunch& LaunchData)
     CrossingCup.Reset();
     MeasuredCup.Reset();
     HoleDropElapsed = -1.0f;
+    bInWater = false;
+    bWading = false;
+    WaterHandle = INDEX_NONE;
+    SubmergedS = 0.0f;
     ShotStart = SimLocation;
 
     const int32 ShotNumber = Result.ShotNumber + 1;
@@ -213,6 +217,10 @@ void AOpenFairwayBall::PlaceAt(const FVector& Location)
     MeasuredCup.Reset();
     Result.bOverCup = false;
     HoleDropElapsed = -1.0f;
+    bInWater = false;
+    bWading = false;
+    WaterHandle = INDEX_NONE;
+    SubmergedS = 0.0f;
     Velocity = FVector3f::ZeroVector;
     Omega = FVector3f::ZeroVector;
     bOnGround = false;
@@ -302,6 +310,9 @@ void AOpenFairwayBall::EnterRest()
         Result.CarryM = FMath::Max(FVector3f::DotProduct(CoreOffset(), ShotDirection), 0.0f);
     }
     Result.bAtRest = true;
+    // Stopped with part of it under the surface: it lies in the water.
+    if (bWading)
+        Result.bInWater = true;
     // At rest the ball is shown exactly where the simulation stopped it.
     PresentAt(SimLocation);
     UpdateResult();

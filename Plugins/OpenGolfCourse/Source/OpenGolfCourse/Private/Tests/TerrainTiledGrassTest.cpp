@@ -201,6 +201,59 @@ bool FTerrainTiledGrassTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The grid turns with the terrain"), bFollowsTerrain);
 
     {
+        // A pond past the fairway with a bare shore 1 to 4 m wide: the grass that grew there keeps off the shore.
+        FOpenGolfWaterBed Bed;
+        Bed.OutlineM = {{-3, 9}, {3, 9}, {3, 14}, {-3, 14}};
+        Bed.ShoreMinWidthM = 1;
+        Bed.ShoreMaxWidthM = 4;
+        Bed.UpdateBounds();
+        int32 OnShoreBefore = 0;
+        for (const auto& Point : First)
+        {
+            const FVector2D Center = FVector2D(Point.Transform.GetLocation()) / 100;
+            OnShoreBefore += Bed.ShoreDistance(Center, 0.0) < 0 && Bed.SignedDistance(Center) > 0 ? 1 : 0;
+        }
+        D->WaterBeds = {Bed};
+        TArray<FOpenGolfScatterPoint> Shored;
+        TestTrue(TEXT("Fill beside a shore succeeds"), D->Scatter(*P, nullptr, FlatGround, Shored, Error));
+        bool bOffShore = true;
+        int32 NearShore = 0;
+        for (const auto& Point : Shored)
+        {
+            const double Shore = D->ShoreDistance(FVector2D(Point.Transform.GetLocation()) / 100);
+            bOffShore &= Shore >= P->BoundaryClearanceM - 1e-6;
+            NearShore += Shore < P->BoundaryClearanceM + 0.5 ? 1 : 0;
+        }
+        TestTrue(TEXT("Without the shore, grass grew where it lies"), OnShoreBefore > 0);
+        TestTrue(TEXT("No tile stands on the shore"), bOffShore);
+        TestTrue(TEXT("The grass still reaches the shore's edge"), NearShore > 0);
+        // A natural bank: the turf surrounds the water as it does play, right up to its crest (no clearance, as the
+        // Training rough), and the last blades stand a little longer, as the mower cannot reach them.
+        const float Clearance = P->BoundaryClearanceM;
+        P->BoundaryClearanceM = 0;
+        TArray<FOpenGolfScatterPoint> Hugging;
+        TestTrue(TEXT("Fill to a plain shore succeeds"), D->Scatter(*P, nullptr, FlatGround, Hugging, Error));
+        D->WaterBeds[0].bNaturalBank = true;
+        TArray<FOpenGolfScatterPoint> Natural;
+        TestTrue(TEXT("Fill round a natural bank succeeds"), D->Scatter(*P, nullptr, FlatGround, Natural, Error));
+        TestTrue(TEXT("The grass's band reaches round the water as round play"), Natural.Num() > Hugging.Num());
+        bool bLongAtCrest = false, bFullAway = true, bNeverShort = true, bOffNatural = true;
+        for (const auto& Point : Natural)
+        {
+            const double Shore = Bed.ShoreDistance(FVector2D(Point.Transform.GetLocation()) / 100, 0.0);
+            const double Height = Point.Transform.GetScale3D().Z;
+            bOffNatural &= Shore >= -1e-6;
+            bLongAtCrest |= Shore < 0.3 && Height > 1.05;
+            bFullAway &= Shore < 0.3 || FMath::IsNearlyEqual(Height, 1.0);
+            bNeverShort &= Height >= 1.0 - 1e-9 && Height <= 1.15 + 1e-9;
+        }
+        TestTrue(TEXT("No tile stands on a natural bank's shore"), bOffNatural);
+        TestTrue(TEXT("Natural bank blades stand longer at the crest"), bLongAtCrest && bFullAway && bNeverShort);
+        P->BoundaryClearanceM = Clearance;
+        D->WaterBeds.Reset();
+    }
+
+    {
         P->RoughEdgeTaperM = 1.2f;
         TArray<FOpenGolfScatterPoint> Tapered;
         TestTrue(TEXT("Tapered fill succeeds"), D->Scatter(*P, nullptr, FlatGround, Tapered, Error));

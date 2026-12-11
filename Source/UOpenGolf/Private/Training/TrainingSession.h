@@ -84,6 +84,11 @@ public:
     /** Shows the drill dialog, for example with a finished drill's result. */
     void OpenDrillDialog();
 
+protected:
+    /** Shows the map's golf bags (ATrainingGolfBag) while Training runs. */
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 private:
     bool CanStartDrill(const FDrillChoice& Choice) const;
     bool BeginDrill(const FDrillChoice& Choice);

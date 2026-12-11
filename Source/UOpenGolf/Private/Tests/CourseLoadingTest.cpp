@@ -3,6 +3,9 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Course/CourseLoadingSubsystem.h"
+#include "Course/CourseLoadProgress.h"
+#include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
 #include "Misc/AutomationTest.h"
 #include "OpenGolfSettings.h"
 #include "Tests/BundledCourse.h"
@@ -50,6 +53,26 @@ bool FCourseLoadingProgressTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The hole stage names the first hole"), CourseLoad::StatusText(ECourseLoadStage::Hole, 10).ToString(), FString(TEXT("Setting up hole 10…")));
     TestEqual(TEXT("The hole map stage"), CourseLoad::StatusText(ECourseLoadStage::HoleMap, 1).ToString(), FString(TEXT("Drawing the hole map…")));
 
+    // What the engine is still preparing joins the status line, in place of its own text in the corner.
+    const FText Textures = FText::FromString(TEXT("Textures"));
+    const FText Shaders = FText::FromString(TEXT("Shaders"));
+    const FText Meshes = FText::FromString(TEXT("Static Meshes"));
+    TestTrue(TEXT("An empty list reads nothing"), CourseLoad::ListText({}).IsEmpty());
+    TestEqual(TEXT("One kind"), CourseLoad::ListText({Textures}).ToString(), FString(TEXT("Textures")));
+    TestEqual(TEXT("Two kinds"), CourseLoad::ListText({Textures, Shaders}).ToString(), FString(TEXT("Textures and Shaders")));
+    const FText Three = CourseLoad::ListText({Textures, Shaders, Meshes});
+    TestEqual(TEXT("Three kinds"), Three.ToString(), FString(TEXT("Textures, Shaders, and Static Meshes")));
+    TestEqual(TEXT("The level load names what is being prepared"), CourseLoad::StatusText(ECourseLoadStage::Map, 1, Three).ToString(),
+        FString(TEXT("Loading the course. Preparing Textures, Shaders, and Static Meshes.")));
+    TestEqual(TEXT("The shaders stage is the list alone, not \"Preparing shaders\" twice"),
+        CourseLoad::StatusText(ECourseLoadStage::Shaders, 1, Three).ToString(), FString(TEXT("Preparing Textures, Shaders, and Static Meshes.")));
+    TestEqual(TEXT("The shaders stage with nothing listed names itself"), CourseLoad::StatusText(ECourseLoadStage::Shaders, 1, FText::GetEmpty()).ToString(),
+        FString(TEXT("Preparing shaders…")));
+    TestEqual(TEXT("Nothing being prepared leaves the stage alone"), CourseLoad::StatusText(ECourseLoadStage::Map, 1, FText::GetEmpty()).ToString(),
+        FString(TEXT("Loading the course…")));
+    TestEqual(TEXT("A finished load reads Ready whatever is pending"), CourseLoad::StatusText(ECourseLoadStage::Done, 1, Three).ToString(),
+        FString(TEXT("Ready")));
+
     for (int32 Index = static_cast<int32>(ECourseLoadStage::Hole); Index < CourseLoad::StageCount; ++Index)
     {
         const double Timeout = CourseLoad::StageTimeoutS(static_cast<ECourseLoadStage>(Index));
@@ -65,6 +88,21 @@ bool FCourseLoadingProgressTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Every launch monitor state reads differently"), MonitorLines.Num(), 5);
     TestEqual(TEXT("A disconnected monitor says so"), CourseLoad::MonitorText(ELaunchMonitorConnectionState::Disconnected).ToString(),
         FString(TEXT("Launch monitor not connected")));
+
+    // Every play client hides the corner text; whichever goes last puts back what was there before the first.
+    for (const bool bBefore : {true, false})
+    {
+        const bool bWas = GAreScreenMessagesEnabled;
+        GAreScreenMessagesEnabled = bBefore;
+        CourseLoad::HoldScreenMessages();
+        CourseLoad::HoldScreenMessages();
+        TestFalse(TEXT("Held, the corner text is hidden"), GAreScreenMessagesEnabled);
+        CourseLoad::ReleaseScreenMessages();
+        TestFalse(TEXT("It stays hidden while another client holds it"), GAreScreenMessagesEnabled);
+        CourseLoad::ReleaseScreenMessages();
+        TestEqual(TEXT("The last release puts back what was there"), GAreScreenMessagesEnabled, bBefore);
+        GAreScreenMessagesEnabled = bWas;
+    }
 
     // The course facts: the bundled course is a single hole played on the range's own tee and cup.
     if (const UGolfCourseDefinition* Course = BundledCourse::Load(); TestNotNull(TEXT("The bundled course loads"), Course))
@@ -101,6 +139,18 @@ bool FCourseLoadingWidgetTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The screen takes the published opacity"), Screen->GetRenderOpacity(), 0.4f);
     const TSharedPtr<SWidget> Card = RenderedPlay::WithTag(Screen, TEXT("CourseLoadingCard"));
     TestTrue(TEXT("A course without a preview shows no card"), Card && Card->GetVisibility() == EVisibility::Collapsed);
+
+    // What the engine is preparing joins the status line while it lasts.
+    FCourseLoadSnapshot Preparing = State->Get();
+    Preparing.Preparing = FText::FromString(TEXT("Textures and Shaders"));
+    State->Set(Preparing);
+    Screen->Tick(FGeometry(), 0.0, 0.016f);
+    TestEqual(TEXT("The status names what is being prepared"), TextOf(Screen, TEXT("CourseLoadingStatus")),
+        FString(TEXT("Drawing the hole map. Preparing Textures and Shaders.")));
+    Preparing.Preparing = FText::GetEmpty();
+    State->Set(Preparing);
+    Screen->Tick(FGeometry(), 0.0, 0.016f);
+    TestEqual(TEXT("Once prepared, the status names the stage alone"), TextOf(Screen, TEXT("CourseLoadingStatus")), FString(TEXT("Drawing the hole map…")));
 
     // The bar reaches the stage's share as the screen ticks, and fills once the load is done.
     Screen->Tick(FGeometry(), 0.0, 5.0f);

@@ -12,7 +12,8 @@
  *
  * Two copies show during one load: one in the game viewport, and one the movie player draws on its own thread while
  * the game thread is blocked loading the level. So after Construct, which resolves every font, color and text on the
- * game thread, it reads only State: no UObjects and no settings.
+ * game thread, it reads only State: no UObjects and no settings. The one text built later, the status line naming what
+ * the engine is preparing, is formatted from State alone.
  */
 class SCourseLoadingScreen : public SCompoundWidget
 {
@@ -41,8 +42,16 @@ public:
     FText GetMonitor() const;
 
 private:
+    /** Rebuilds PreparingStatus when the stage or what the engine is preparing has changed. */
+    void UpdatePreparingStatus();
+
     TSharedPtr<FCourseLoadState> State;
     FCourseLoadSnapshot Shown;
+    int32 FirstHole = 1;
+    /** The status line naming what the engine is preparing, and the stage and list it was built for. */
+    FText PreparingStatus;
+    ECourseLoadStage PreparingStage = ECourseLoadStage::Done;
+    FText PreparingFor;
     float Fill = 0.0f;
     bool bReducedMotion = false;
     FSlateBrush PreviewBrush;

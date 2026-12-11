@@ -150,11 +150,16 @@ public:
             Ball->GetShotResult(Result);
             Test->TestTrue(TEXT("Shot lands and rests naturally"), Result.bLanded && Result.bAtRest && Result.TerminationReason == EOpenFairwayShotTermination::Rest);
             // Wide shots finish in the rough; the long straight drive runs past the fairway's end onto the par-4 green
-            // complex or the rough beyond it.
+            // complex, the rough beyond it or the pond beside the green. A ball in water keeps its last lie as its surface.
             if (Aim != 0)
                 Test->TestEqual(TEXT("Surrounding ground plays as rough"), Result.Surface, EOpenFairwaySurface::Rough);
             else
-                Test->TestTrue(TEXT("The long drive ends past the fairway"), Result.Surface != EOpenFairwaySurface::Fairway);
+            {
+                Test->AddInfo(FString::Printf(TEXT("Long drive: %.1f m carry, %.1f m total, rests at %s on %s%s."), Result.CarryM, Result.TotalM,
+                    *Ball->GetActorLocation().ToCompactString(), *UEnum::GetValueAsString(Result.Surface),
+                    Result.bInWater ? *FString::Printf(TEXT(", in the water from %s"), *Result.WaterEntryLocation.ToCompactString()) : TEXT("")));
+                Test->TestTrue(TEXT("The long drive ends past the fairway"), Result.bInWater || Result.Surface != EOpenFairwaySurface::Fairway);
+            }
             const FVector FromTee = Ball->GetActorLocation() - Mode->GetRange()->GetTeeLocation();
             Test->TestTrue(TEXT("Shot finishes beyond the former range boundary"), Aim == 0 ? FromTee.X > 32000 : FMath::Abs(FromTee.Y) > 7000);
         }

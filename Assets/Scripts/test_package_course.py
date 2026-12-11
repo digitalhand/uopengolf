@@ -207,7 +207,7 @@ class BaseContentTests(unittest.TestCase):
         # build_course.py imports unreal, so its kit folders are read as text.
         build = (ROOT / "Plugins/OpenGolfCourse/Scripts/build_course.py").read_text(encoding="utf-8")
         self.assertIn('PRESET_FOLDER = "/OpenGolfCourse/', build)
-        self.assertIn('ue.load_asset(f"/OpenGolfCourse/{course_water.FOLDER}/', build)
+        self.assertIn("course_water.lake_body(", build)
 
 
 class ArgumentTests(unittest.TestCase):

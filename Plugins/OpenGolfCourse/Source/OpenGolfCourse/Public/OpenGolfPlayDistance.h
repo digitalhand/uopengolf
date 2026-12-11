@@ -6,7 +6,8 @@
 class UOpenGolfTerrainDefinition;
 
 /**
- * Distance from play (any region that is not rough) for many points in one area, up to a cap. It is built on the game
+ * Distance from play (any region that is not rough, and water the turf surrounds) for many points in one area, up to a
+ * cap. It is built on the game
  * thread from a copy of the regions that can matter in that area; At then reads only that copy, so any thread can use
  * it, and it skips a region whose bounds are no nearer than the best distance found so far.
  */

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfTerrainBoundaries.h"
 #include "OpenGolfBoundaryIndex.h"
+#include "OpenGolfOutline.h"
 #include "OpenGolfTerrain.h"
 #include "Algo/Reverse.h"
 #include "CompGeom/Delaunay2.h"
@@ -144,6 +145,30 @@ namespace OpenGolfTerrainBoundaries
             });
             return bNear;
         };
+        // A water bed with a cut or a natural bank's face at its edge: the bank there needs far finer ground than open rough.
+        const FBox2D Detail(Min, Max);
+        TArray<const FOpenGolfWaterBed*> Cuts;
+        for (const FOpenGolfWaterBed& Bed : D.WaterBeds)
+            if ((Bed.LipWidthM > 0 || Bed.CrestReachM() > 0) && Bed.OutlineM.Num() >= 3)
+                Cuts.Add(&Bed);
+        // A natural bank's face runs outside the outline; the fine ground reaches past it. Inside, it reaches the cut's
+        // foot, or the face's.
+        auto Outside = [](const FOpenGolfWaterBed& Bed) { return FMath::Max(ShoreBandOutsideM, Bed.CrestReachM()); };
+        auto Inside = [](const FOpenGolfWaterBed& Bed) { return Bed.CrestReachM() > 0 ? Bed.FaceFootInsetM() : Bed.LipWidthM; };
+        // Past a natural bank's face the fine grid reaches the bed, so the bowl is drawn as deep as it is.
+        auto Under = [](const FOpenGolfWaterBed& Bed) { return Bed.CrestReachM() > 0 ? FMath::Max(ShoreBandInsideM, Bed.BankWidthM) : ShoreBandInsideM; };
+        auto AtCut = [&](FVector2D Point)
+        {
+            for (const FOpenGolfWaterBed* Bed : Cuts)
+            {
+                if (Bed->BoundsM.bIsValid && !Bed->BoundsM.ExpandBy(Outside(*Bed)).IsInsideOrOn(Point))
+                    continue;
+                const double Edge = Bed->SignedDistance(Point);
+                if (Edge <= Outside(*Bed) && Edge >= -(Inside(*Bed) + Under(*Bed)))
+                    return true;
+            }
+            return false;
+        };
         // Open ground at the detail spacing, and regions with a finer spacing (a contoured green) at their own, as BuildTerrain.
         for (double Y = Min.Y + D.DetailSpacingM * 0.5; Y < Max.Y; Y += D.DetailSpacingM)
             for (double X = Min.X + D.DetailSpacingM * 0.5; X < Max.X; X += D.DetailSpacingM)
@@ -152,9 +177,41 @@ namespace OpenGolfTerrainBoundaries
                 bool bFine = false;
                 for (const auto& R : D.Regions)
                     bFine |= R.SpacingM < D.DetailSpacingM && D.Contains(R.OutlineM, P);
-                if (!bFine && !NearEdge(P))
+                if (!bFine && !NearEdge(P) && !AtCut(P))
                     AddPoint(P);
             }
+        for (const FOpenGolfWaterBed* Bed : Cuts)
+        {
+            // A natural bank has no first-cut face outlining its crest. Sample the crest and the bends below it, or rows
+            // across its whole face, from its foot to its reach, so the curve shows.
+            const bool bFace = Bed->CrestReachM() > 0;
+            const int32 Divisions = bFace ? FMath::CeilToInt((Inside(*Bed) + Bed->CrestReachM()) / FaceRowSpacingM) : Bed->bNaturalBank ? 4 : 2;
+            for (int32 IRow = Bed->bNaturalBank ? 0 : 1; IRow <= Divisions; ++IRow)
+            {
+                const double InsetM = bFace ? Inside(*Bed) - (Inside(*Bed) + Bed->CrestReachM()) * IRow / Divisions : Bed->LipWidthM * IRow / Divisions;
+                const TArray<FVector2D> Row = OpenGolfOutline::Offset(Bed->OutlineM, -InsetM);
+                for (int32 I = 0; I < Row.Num(); ++I)
+                {
+                    const FVector2D A = Row[I], B = Row[(I + 1) % Row.Num()];
+                    const int32 Steps = FMath::Max(1, FMath::CeilToInt((B - A).Size() / ShoreRowSpacingM));
+                    for (int32 S = 0; S < Steps; ++S)
+                        if (const FVector2D P = FMath::Lerp(A, B, double(S) / Steps); Detail.IsInside(P) && !NearEdge(P))
+                            AddPoint(P);
+                }
+            }
+            // ...and a fine grid over the bank on either side of it.
+            const FBox2D Band = FBox2D(Bed->OutlineM).ExpandBy(Outside(*Bed));
+            for (double Y = FMath::FloorToDouble(Band.Min.Y / ShoreGridM) * ShoreGridM + ShoreGridM * 0.5; Y < Band.Max.Y; Y += ShoreGridM)
+                for (double X = FMath::FloorToDouble(Band.Min.X / ShoreGridM) * ShoreGridM + ShoreGridM * 0.5; X < Band.Max.X; X += ShoreGridM)
+                {
+                    const FVector2D P(X, Y);
+                    const double Edge = Bed->SignedDistance(P);
+                    // Clear of the cut's rows or the face's, whose points already shape it.
+                    const bool bOnCut = Edge < Bed->CrestReachM() + ShoreGridM * 0.5 && Edge > -(Inside(*Bed) + ShoreGridM * 0.5);
+                    if (Detail.IsInside(P) && AtCut(P) && !bOnCut && !NearEdge(P))
+                        AddPoint(P);
+                }
+        }
         for (int32 RI = 0; RI < D.Regions.Num(); ++RI)
         {
             const auto& R = D.Regions[RI];

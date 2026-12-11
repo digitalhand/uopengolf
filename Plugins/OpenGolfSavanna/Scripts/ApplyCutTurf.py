@@ -25,6 +25,7 @@ import savanna_assets as s
 import turf_field as field
 import turf_palette as palette
 import turf_shading as shading
+import training_shore as shore
 
 MAP = '/Game/UOpenGolf/Maps/L_SavannaRange'
 GENERATED = '/Game/UOpenGolf/Terrain/Generated'  # With the range's other generated runs.
@@ -99,6 +100,8 @@ def rough_material(source):
                          'T': (rough_map, 'R'), 'W': (field.field_coverage(parent), '')},
                         ue.CustomMaterialOutputType.CMOT_FLOAT1)
     a.output(parent, roughness, ue.MaterialProperty.MP_ROUGHNESS)
+    # The water's bare shore lies over the turf (training_shore.py).
+    shore.keep_shore(parent)
     a.finish_material(parent)
     instance = duplicate(source,'CutTurf/Materials','MI_TurfRough')
     a.MAT.set_material_instance_parent(instance,parent)

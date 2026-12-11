@@ -7,8 +7,18 @@ import sys
 
 STARTUP_MAP = "/Game/UOpenGolf/Maps/L_SavannaRange"
 CRASH_MARKERS = ("Fatal error", "Assertion failed", "Unhandled Exception", "appError called")
-# Content the game loads only by a C++ path, which the cook silently drops (AUOpenGolfHUD::RefreshTheme logs this).
-MISSING_CONTENT_MARKERS = ("Wind indicator widget",)
+# Content the game loads only by a C++ path, which the cook silently drops. The startup map has Training's pond and golf
+# bag, so each of these is loaded, and its warning logged, while the start check runs:
+# - the wind HUD (AUOpenGolfHUD::RefreshTheme);
+# - FXS_WaterSplash and the Water plugin's ripple simulation (UOpenGolfWaterEffects), including a cooked simulation
+#   whose Blueprint fields no longer match the names the game sets;
+# - the Training golf bag's mesh (ATrainingGolfBag::LoadMesh).
+MISSING_CONTENT_MARKERS = (
+    "Wind indicator widget",
+    "water entries will not splash",
+    "water entries will splash without rings",
+    "No golf bag mesh at",
+)
 
 
 def validate_start_log(path, map_path=STARTUP_MAP, *, require_dlss=False):

@@ -96,6 +96,8 @@ namespace
     constexpr float ShortGameMinLookCm = 300.0f;
     // Clicks reach this far to place the ball.
     constexpr float PlaceReachCm = 100000.0f;
+    // The follow camera never goes nearer the water than this, so it never looks from below the surface.
+    constexpr float WaterCameraClearanceCm = 60.0f;
 
     // At rest and waiting for the next shot.
     bool IsBallOnTee(const AUOpenGolfGameMode& Mode, const AOpenFairwayBall&)
@@ -630,7 +632,8 @@ void AUOpenGolfPlayerController::UpdateShotCamera(float DeltaTime, bool bSnap)
     }
 
     bSnap = bSnap || GolfSettings::Get().ReducedMotion;
-    const FVector BallLocation = Ball->GetActorLocation();
+    // A ball in the water is watched where it went in, never followed down under the surface.
+    const FVector BallLocation = Ball->IsInWater() ? Ball->GetWaterEntryLocation() : Ball->GetActorLocation();
     // Both views sit behind the ball along the aim line.
     const FRotator Aim(0.0f, Ball->AimYawDeg, 0.0f);
     if (IsBallOnTee(*Mode, *Ball))
@@ -687,7 +690,9 @@ void AUOpenGolfPlayerController::UpdateShotCamera(float DeltaTime, bool bSnap)
     UpdateCupZoom(*Ball, DeltaTime, bSnap);
     const FVector Desired = BallLocation + Aim.RotateVector(FMath::Lerp(FollowOffset, CupZoomOffset, CupZoom));
     const float CameraSpeed = FMath::Lerp(FollowSpeed, CupCameraFollowSpeed, CupZoom);
-    const FVector Location = bSnap ? Desired : FMath::VInterpTo(ShotCamera->GetActorLocation(), Desired, DeltaTime, CameraSpeed);
+    FVector Location = bSnap ? Desired : FMath::VInterpTo(ShotCamera->GetActorLocation(), Desired, DeltaTime, CameraSpeed);
+    if (Ball->IsInWater())
+        Location.Z = FMath::Max(Location.Z, Ball->GetWaterLevelCm() + WaterCameraClearanceCm);
     // Aim at the ball so it stays in frame while the camera catches up, then tilt up to frame it low.
     FRotator DesiredRotation = (BallLocation - Location).Rotation();
     DesiredRotation.Pitch += FollowFramingPitch;

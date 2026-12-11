@@ -6,6 +6,7 @@
 #include "OpenFairway/Obstacles.h"
 #include "OpenFairway/ShotSimulator.h"
 #include "OpenFairwayTypes.h"
+#include "OpenFairwayWater.h"
 #include "OpenFairwayBall.generated.h"
 
 class UPhysicalMaterial;
@@ -15,6 +16,7 @@ struct FHitResult;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnOpenFairwayBallLanded, const FOpenFairwayShotResult&, Result);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnOpenFairwayBallAtRest, const FOpenFairwayShotResult&, Result);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnOpenFairwayBallHoled, const FOpenFairwayShotResult&, Result);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnOpenFairwayBallEnteredWater, const FOpenFairwayWaterEntry&, Entry);
 
 /**
  * A golf ball driven by the OpenFairway core. Chaos only answers queries: sphere sweeps and line traces find
@@ -87,6 +89,21 @@ public:
 
     /** Seconds a holed ball takes to sink into the cup. */
     static constexpr float HoleDropSeconds = 0.35f;
+
+    /**
+     * True from the moment the ball plunges into water (UOpenFairwayWaterSubsystem) until it is placed or launched
+     * again. It sinks under OpenFairway::Water until the bed stops it or it has sunk long enough, then rests there.
+     */
+    UFUNCTION(BlueprintPure, Category = "OpenFairway|Water")
+    bool IsInWater() const { return bInWater; }
+
+    /** Where the ball plunged in (world cm), at the surface; meaningful while IsInWater. */
+    UFUNCTION(BlueprintPure, Category = "OpenFairway|Water")
+    FVector GetWaterEntryLocation() const { return Result.WaterEntryLocation; }
+
+    /** Height (world Z, cm) of the water the ball is in; meaningful while IsInWater. */
+    UFUNCTION(BlueprintPure, Category = "OpenFairway|Water")
+    float GetWaterLevelCm() const { return static_cast<float>(WaterLevelCm); }
 
     /** Ball speed in m/s. */
     UFUNCTION(BlueprintPure, Category = "OpenFairway")
@@ -187,6 +204,13 @@ public:
     /** The moment a cup captures the ball; OnBallAtRest follows once it has sunk in. */
     UPROPERTY(BlueprintAssignable, Category = "OpenFairway|Cup")
     FOnOpenFairwayBallHoled OnBallHoled;
+
+    /**
+     * The ball reached water: it skipped off (Entry.bSkipped) and flies on, or it plunged in, sinks, and OnBallAtRest
+     * follows. UOpenFairwayWaterSubsystem::OnWaterEntered reports the same for every ball.
+     */
+    UPROPERTY(BlueprintAssignable, Category = "OpenFairway|Water")
+    FOnOpenFairwayBallEnteredWater OnBallEnteredWater;
 
     /** Flagstick radius; a holed ball settles beside the pole. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenFairway|Cup", meta = (ClampMin = "0"))
@@ -307,6 +331,20 @@ private:
     bool AdvanceCupCrossing(float Dt);
     void UpdateCupHeight();
     void StepHoleDrop(float DeltaSeconds);
+    /**
+     * When the move from Start to End gets the ball wet: a ball in the air is put at the surface and either skips off or
+     * plunges in (bInWater), and the rest of the step is spent (true); a rolling ball rolls on into it (bWading, false).
+     */
+    bool TryEnterWater(const FVector& Start, const FVector& End, const FVector3f& PreviousVelocity, const FVector3f& PreviousSpin);
+    /** One step under water in place of flight or roll; false once it rests on the bed or has sunk long enough. */
+    bool StepUnderwater(float Dt);
+    /**
+     * After a ground step: a ball rolling in shallow water feels the water's drag and buoyancy on the part of it that is
+     * under, and sinks (bInWater) once all of it is. True when it went under this step.
+     */
+    bool UpdateWading(float Dt);
+    /** The current (core frame, m/s) of the water the ball is in; still when there is none. */
+    FVector3f FlowHere() const;
     void ApplyVisualRoll(const FVector& FrameDelta);
     void SetSurface(EOpenFairwaySurface Surface);
     /** Moves the actor, the ball as shown, without touching the simulated position. */
@@ -367,6 +405,18 @@ private:
     float HoleDropElapsed = -1.0f;
     FVector HoleDropFrom = FVector::ZeroVector;
     FVector HoleDropTo = FVector::ZeroVector;
+
+    /** Plunged into water this shot: it sinks under WaterParams and never flies or rolls again until placed or launched. */
+    bool bInWater = false;
+    /** Rolling with part of it under water: the ground step goes on, with the water's drag and buoyancy. */
+    bool bWading = false;
+    /** The registry handle of the water it is in, for the water's current. */
+    int32 WaterHandle = INDEX_NONE;
+    float SubmergedS = 0.0f;
+    double WaterLevelCm = 0.0;
+    /** Lowest the ball sinks (world Z of its centre, cm) where no bed stops it first. */
+    double WaterFloorCm = 0.0;
+    OpenFairway::Water::FWaterParams WaterParams;
 
     FVector LastTracerPoint = FVector::ZeroVector;
     uint32 TracerBatchId = 0;

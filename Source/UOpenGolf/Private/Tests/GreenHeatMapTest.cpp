@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The hole map's heat map of a green on its own, without a world: a round green rising to the east, with a second green
 // nearby that it leaves out, and a map whose up is turned from the world's axes. Only the cup's green is filled, in the
-// green grid's height colours (red low, yellow halfway, green high), clear off it with the colours spread outwards so
+// green grid's height colours (red low, yellow halfway, blue high), clear off it with the colours spread outwards so
 // the edge fades to clear; row 0 is the map's far end. Then the switch that turns it on within 150 yd of the cup.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "GreenGrid/GreenHeatMap.h"
@@ -100,7 +100,7 @@ bool FGreenHeatMapTest::RunTest(const FString&)
     const FColor* East = Raster.AtWorld(FVector2D(GreenRadiusCm - 100, 0));
     TestTrue(TEXT("The low west side is red"), West && West->R > West->G + 40);
     TestTrue(TEXT("Halfway up is yellow"), Middle && Middle->R > 200 && Middle->G > 180 && Middle->B < 120);
-    TestTrue(TEXT("The high east side is green"), East && East->G > East->R + 40);
+    TestTrue(TEXT("The high east side is blue"), East && East->B > East->R + 40 && East->B > East->G);
 
     TestTrue(TEXT("Row 0 is the map's far end"), RowAt(Raster, P.Cup + P.Up * 800) < RowAt(Raster, P.Cup - P.Up * 800));
     const FVector2D Right(-P.Up.Y, P.Up.X);

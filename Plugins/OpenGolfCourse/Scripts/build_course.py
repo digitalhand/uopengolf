@@ -8,7 +8,8 @@ saves, the prepared layout it was built from is copied to Assets/Data/CourseDesi
 where the release workflows publish it beside the course pack; commit it with the map.
 
 Names follow Docs/ContentNaming.md (asset_naming.py): the map L_<Course>, the course definition DA_<Course>, the
-terrain DA_<Course>_Terrain, and the ground squares and lakes under Generated/ (SM_Rough_Tile_0_-10, SM_Lake_01).
+terrain DA_<Course>_Terrain, and the ground squares under Generated/ (SM_Rough_Tile_0_-10). Each lake is a water body
+(Water_Lake01, AOpenGolfWaterBody) whose bed is carved into the terrain before the squares are built.
 """
 import json
 import math
@@ -181,15 +182,14 @@ def build(source, root):
     area = actors.spawn_actor_from_class(ue.OpenGolfTerrainArea, ue.Vector())
     area.set_actor_label(f"TerrainArea_{course_name(layout)}")
     area.set_editor_property("definition", terrain)
+    for index, lake in enumerate(layout["water"], start=1):
+        course_water.lake_body([ue.Vector2D(*unreal_xy(p, 100)) for p in lake["outline_m"]], index)
+    ue.OpenGolfTerrainBuilder.sync_water_beds(area)
     tiles = [(col, row) for row in range(min_tile[1], max_tile[1]) for col in range(min_tile[0], max_tile[0])]
     with ue.ScopedSlowTask(len(tiles), "Building course ground") as task:
         for col, row in tiles:
             task.enter_progress_frame(1)
             require(ue.OpenGolfTerrainBuilder.build_course_tile(area, ue.IntPoint(col, row), names.generated_tiles(root)), f"Tile {col},{row}")
-    water_material = ue.load_asset(f"/OpenGolfCourse/{course_water.FOLDER}/{course_water.NAME}") or course_water.material()
-    for index, lake in enumerate(layout["water"], start=1):
-        require(ue.OpenGolfTerrainBuilder.build_water_surface(area, [ue.Vector2D(*unreal_xy(p)) for p in lake["outline_m"]], water_material,
-                                                               names.generated_water(root), names.lake(index)), f"Water {lake['id']}")
     controller = actors.spawn_actor_from_class(ue.UOpenGolfRange, position(layout["holes"][0]["tees_m"][next(iter(layout["holes"][0]["tees_m"]))]))
     controller.set_actor_label("RangeSettings")
     controller.set_editor_property("terrain", area)
@@ -210,12 +210,6 @@ def build(source, root):
     course.set_editor_property("length_m", sum(max(h["published_yards"].values()) for h in layout["holes"]) * 0.9144)
     course.set_editor_property("map", ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world())
     course.set_editor_property("InBoundsCm", [ue.Vector2D(*unreal_xy(p, 100)) for p in layout["boundary_m"]])
-    water = []
-    for lake in layout["water"]:
-        area_record = ue.GolfWaterArea()
-        area_record.set_editor_property("outline_cm", [ue.Vector2D(*unreal_xy(p, 100)) for p in lake["outline_m"]])
-        water.append(area_record)
-    course.set_editor_property("water", water)
     require(library.save_loaded_asset(terrain), "Saving terrain")
     require(library.save_loaded_asset(course), "Saving course")
     require(level.save_current_level(), "Saving map")

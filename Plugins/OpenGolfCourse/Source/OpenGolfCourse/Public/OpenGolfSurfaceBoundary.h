@@ -81,8 +81,9 @@ public:
     FString OutlineFingerprint() const;
 
     /**
-     * Every boundary in World, by actor: its kind, whether it follows the standard, and its outline. Generated turf
-     * matches its boundaries while the terrain area and definition hold this value (BoundaryStateFingerprint).
+     * Every boundary in World, by actor: its kind, whether it follows the standard, and its outline; and every water
+     * body's bed (AOpenGolfWaterBody::BedFingerprint), which the ground is carved with. Generated turf matches its
+     * boundaries while the terrain area and definition hold this value (BoundaryStateFingerprint).
      */
     UFUNCTION(BlueprintCallable, Category="Boundary", meta=(WorldContext="WorldContext"))
     static FString StateFingerprint(const UObject* WorldContext);

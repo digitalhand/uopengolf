@@ -112,9 +112,10 @@ It creates, named by [Content naming](../ContentNaming.md):
 - the terrain definition `DA_<Course>_Terrain`;
 - the ground squares, `Generated/Tiles/Tile_<x>_<y>_<GUID>/SM_<Surface>_Tile_<x>_<y>`, each actor labelled like its
   mesh and filed under `Terrain/<Surface>` in the Outliner;
-- a water surface for each lake, `Generated/Water/Water_<GUID>/SM_Lake_<NN>`, filed under `Water`;
+- a water body for each lake, `Water_Lake<NN>`, filed under `Water`, its level just under the lowest bank and its bed
+  carved into the terrain before the squares are built;
 - the range controller (`RangeSettings`) with daylight (`Environment_Daylight`) and flag;
-- the course definition `DA_<Course>` with every hole, tee set, cup, boundary and lake. Its name is the course's ID
+- the course definition `DA_<Course>` with every hole, tee set, cup and the boundary. Its name is the course's ID
   in menus, saved setups and downloads, so keep it once the course is published. The definition also gets the round setup's Course information: the site recipe's `location` and `designer`,
 and the elevation, which preparing the site measures as the median ground height inside the course boundary. Move an
 existing build out of the way first; the builder refuses a folder that already has assets. Record hand-placed actors
@@ -131,7 +132,7 @@ Open **Tools → Golf → Course Designer**, enter the course definition (for ex
 - Dragging a tee moves only the tee, not its tee pad. Either drag the pad's outline too, or save corrections, prepare
   the site again and build again.
 - **Play hole** starts Play on the selected hole and tee set.
-- **Save** saves the map, course and terrain, then removes ground squares and lakes that the saved map no longer uses.
+- **Save** saves the map, course and terrain, then removes ground squares that the saved map no longer uses.
 - **Save corrections** writes your changes into `corrections.json`, so the next build and the next import keep them.
 
 ## 6. Test
@@ -141,7 +142,12 @@ bash Assets/Scripts/ue.sh test --engine-root <engine> --filter UOpenGolf.Course.
 ```
 
 `HunterRanch.Round` checks every hole and plays a scored round from 1 to 18. `HunterRanch.Water` chips a ball into
-the lake and checks the penalty stroke and the replay.
+the lake, checks that it goes into the water, and checks the penalty stroke and the replay.
+
+A course built before water bodies drew each lake as a mesh. Convert it in the map, keeping your edits, with
+`MigrateCourseWater.py --map <map>`, then run it again with `--saved` to delete the unused folders. It reads the lakes
+from the course's committed layout and rebuilds the squares round them. Bake the blades again afterwards
+([Course turf](../CourseTurf.md#a-course-built-in-squares), step 5).
 
 ## 7. Package and publish
 
@@ -192,7 +198,7 @@ Rough farther out is out of play and mostly seen from a distance, so the coarser
 download and its memory smaller.
 
 Each surface of each square is one mesh with its own collision, so a square has one to five meshes. A rebuilt
-square or lake goes to a new folder (`Generated/Tiles/Tile_<x>_<y>_<GUID>` or `Generated/Water/Water_<GUID>`), and
+square goes to a new folder (`Generated/Tiles/Tile_<x>_<y>_<GUID>`), and
 **Save** removes the folders the map no longer uses. The `Tile_<x>_<y>` actor tag, not the label, tells a rebuild which
 actors to replace.
 

@@ -8,9 +8,11 @@ and tangents, add or delete points, move, turn, scale, grow, shrink, duplicate o
 1. samples every outline to within 2 mm of its spline;
 2. redraws each collar and first cut that follows the map building standard (training_spline_layout.py) around its
    green or stretch of fairway; one edited by hand keeps its shape until its Reset To Standard button;
-3. cuts the detailed ground into one mesh per kind exactly along the outlines, tagged by kind (fairway, first_cut,
-   collar, green, teebox, bunker_fairway, bunker, rough), each with its turf material and physical surface
-   (UOpenGolfTerrainBuilder::BuildBoundarySurfaces), and updates the terrain regions and turf textures;
+3. carves the water bodies' lake beds (Outliner folder Water) and adds first-cut rings to ponds with mown banks,
+   then cuts the detailed ground into one mesh per kind exactly along the outlines, tagged by kind (fairway,
+   first_cut, collar, green, teebox, bunker_fairway, bunker, rough), each with its turf material and physical surface
+   (UOpenGolfTerrainBuilder::BuildBoundarySurfaces), and updates the terrain regions and turf textures, the soil at
+   the water's edge among them (training_shore.py);
 4. places the turf blades on their kinds' faces and folds every blade along its kind's edge.
 
 Modes:
@@ -40,6 +42,7 @@ import unreal as ue
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import ApplyCutTurf as turf
+import training_shore
 import training_turf as training
 from training_spline_fit import fit_ring
 
@@ -238,7 +241,8 @@ def layout(area, found, previous):
     data = {'boundaries': drawn, 'tee': tee_rectangle(definition), 'detail': [low.x, low.y, high.x, high.y],
             'regions': [{'name': str(r.name), 'surface': turf.enum_name(r.surface.surface),
                          'outline': [(p.x, p.y) for p in r.outline_m]} for r in definition.regions],
-            'default_surface': turf.enum_name(definition.default_surface.surface), 'previous': previous}
+            'default_surface': turf.enum_name(definition.default_surface.surface), 'previous': previous,
+            'water': training_shore.mown_bank_outlines(definition.water_beds)}
     saved = HERE.parents[2] / 'Saved'
     with tempfile.TemporaryDirectory(dir=saved) as temporary:
         folder = Path(temporary)
@@ -298,6 +302,21 @@ def place_rings(area, found, rings):
     return left
 
 
+def bed_boxes(definition):
+    """Each lake bed's plan bounds with its bare shore in terrain metres, as (x0, y0, x1, y1) like the layout's changed
+    boxes. A natural bank's reach out to its slope and the rough band round it, which the turf grows in as round play."""
+    result = []
+    for bed in definition.water_beds:
+        points = [(p.x, p.y) for p in bed.outline_m]
+        if points:
+            xs, ys = zip(*points)
+            reach = max(bed.shore_min_width_m, bed.shore_max_width_m)
+            if bed.natural_bank:
+                reach = max(reach, bed.bank_slope_width_m, training.ROUGH_BAND_M)
+            result.append((min(xs) - reach, min(ys) - reach, max(xs) + reach, max(ys) + reach))
+    return result
+
+
 def build(area, previous=None):
     """Steps 1 to 3: faces, ground meshes, regions and rings. Returns the layout and the boundaries' state after it."""
     world = editor_world()
@@ -305,6 +324,15 @@ def build(area, previous=None):
         raise RuntimeError('A grass bake is pending. Wait for it to finish before regenerating.')
     definition = area.definition
     found = grouped()
+    # The water bodies' lake beds are carved into the ground built below (AOpenGolfWaterBody), and saved with the
+    # definition before the layout reads their bank styles.
+    beds_before = bed_boxes(definition)
+    beds_changed = ue.OpenGolfTerrainBuilder.sync_water_beds(area)
+    if beds_changed:
+        ue.log(f'Training water: {len(definition.water_beds)} lake bed(s) carved')
+        # The beds no longer match the ground built from them, so a run that stops before the ground is rebuilt is
+        # redone in full.
+        area.stamp_boundary_state('')
     result = layout(area, found, previous)
     original = (list(definition.regions), list(definition.boundary_faces))
     # From here until stamp() the turf is drawn from no known state, so a run that stops part way is redone in full.
@@ -316,6 +344,9 @@ def build(area, previous=None):
         definition.set_editor_property('regions', original[0])
         definition.set_editor_property('boundary_faces', original[1])
         raise RuntimeError('The turf field does not match the new regions; nothing changed')
+    # The ground moved under the old and the new water, whether or not any boundary did: its grass is placed again.
+    if beds_changed and result.get('changed') is not None:
+        result['changed'] = list(result['changed']) + beds_before + bed_boxes(definition)
     if ue.OpenGolfTerrainBuilder.build_boundary_surfaces(area, GENERATED) is None:
         definition.set_editor_property('regions', original[0])
         definition.set_editor_property('boundary_faces', original[1])
@@ -336,13 +367,17 @@ def build(area, previous=None):
 
 
 def save_surfaces(area):
-    """The turf field and rough mask from the new regions, and the terrain definition, saved."""
+    """The turf field, rough mask and water's bare shore from the new regions and beds, and the terrain definition,
+    saved."""
     import BuildSavannaRange as savanna
     definition = area.definition
     savanna.refresh_rough_mask(definition)
     with turf.s.course_helpers('/OpenGolfSavanna', turf.turf.CONTENT, turf.turf.OWNER):
         turf.import_field(definition)
         turf.shading.configure_field_all(area, turf.turf.SOURCE)
+        shore = training_shore.refresh(definition)
+        if shore:
+            ue.log(f'Training shore baked over {shore[2]:.1f} x {shore[3]:.1f} m')
     if not ue.EditorAssetLibrary.save_loaded_asset(definition):
         raise RuntimeError('Could not save Training terrain')
 

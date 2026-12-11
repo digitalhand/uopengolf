@@ -7,6 +7,7 @@
 class UOpenGolfLieRules;
 class UTexture2D;
 class UWorld;
+struct FOpenFairwayShotResult;
 
 /** Why a ball at rest is replayed with a penalty stroke. */
 UENUM()
@@ -15,15 +16,6 @@ enum class EGolfPenalty : uint8
     None,
     Water,
     OutOfBounds
-};
-
-USTRUCT(BlueprintType)
-struct UOPENGOLF_API FGolfWaterArea
-{
-    GENERATED_BODY()
-
-    UPROPERTY(EditAnywhere, Category = "Golf")
-    TArray<FVector2D> OutlineCm;
 };
 
 USTRUCT(BlueprintType)
@@ -109,11 +101,10 @@ public:
     UPROPERTY(EditDefaultsOnly, Category = "Course|Play")
     TArray<FVector2D> InBoundsCm;
 
-    /** Lakes; a ball at rest inside one is in the water. A ball that carries a lake and lands beyond it plays on. */
-    UPROPERTY(EditDefaultsOnly, Category = "Course|Play")
-    TArray<FGolfWaterArea> Water;
-
-    /** The penalty for a ball at rest at BallLocation, judged from above: out of bounds first, then water. */
+    /**
+     * The penalty for a ball at rest at BallLocation by the course boundary alone, judged from above: out of bounds or
+     * none. Water lies in the level, as water bodies (AOpenGolfWaterBody); play asks OpenGolfPlay::PenaltyAt for both.
+     */
     EGolfPenalty PenaltyAt(FVector BallLocation) const;
 
     /** Published yards for the round from set SetName, each hole's tee found as the round plays it (FindTee). */
@@ -136,7 +127,7 @@ public:
 
     /**
      * How the round penalises shots from the rough, sand and other lies. Empty plays the standard (the class default of
-     * UOpenGolfLieRules); courses can share one tuned asset or each have their own. Training never penalises a lie.
+     * UOpenGolfLieRules); courses can share one tuned asset or each have their own. Training plays the standard.
      */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Course|Lies")
     TObjectPtr<const UOpenGolfLieRules> LieRules;
@@ -144,3 +135,17 @@ public:
     /** The rules the round plays: LieRules, or the standard. */
     const UOpenGolfLieRules& GetLieRules() const;
 };
+
+namespace OpenGolfPlay
+{
+    /**
+     * Why the shot that came to rest at BallLocation is penalised, if it is: out of bounds by Course (which may be
+     * null, as in Training), then water. Only a ball at rest in the water is (Result.bInWater): one that lies dry
+     * inside a pond's penalty line is played as it lies, as the Rules of Golf allow. A holed ball never is.
+     */
+    UOPENGOLF_API EGolfPenalty PenaltyAt(const UWorld* World, const UGolfCourseDefinition* Course, const FOpenFairwayShotResult& Result,
+        FVector BallLocation);
+
+    /** What the HUD calls a hazard: "Water Hazard", "Out of Bounds"; empty for None. */
+    UOPENGOLF_API FText HazardName(EGolfPenalty Hazard);
+}

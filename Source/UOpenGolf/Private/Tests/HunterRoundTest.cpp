@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Hunter Ranch in Play: every hole's tees and cup sit on playable ground, a round runs 1 to 18,
-// and a ball that stops in the lake costs a penalty stroke and is replayed from where it was hit.
+// and a ball hit into the lake (a water body) costs a penalty stroke and is replayed from where it was hit.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Editor.h"
+#include "OpenFairway/Polygon.h"
 #include "TestMaps.h"
 #include "FileHelpers.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GolfCourseDefinition.h"
 #include "Misc/AutomationTest.h"
 #include "OpenFairwayBall.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfWaterBody.h"
 #include "OpenLaunchMonitorSubsystem.h"
 #include "Play/OpenGolfPlayRules.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -53,7 +56,8 @@ namespace HunterRoundTestDetail
         for (const FGolfCourseTee& Tee : Hole.Tees)
         {
             const FString TeeName = FString::Printf(TEXT("%s %s tee"), *Name, *Tee.SetName.ToString());
-            Test.TestEqual(TeeName + TEXT(" is dry and in bounds"), Course.PenaltyAt(Tee.PositionCm), EGolfPenalty::None);
+            Test.TestEqual(TeeName + TEXT(" is dry and in bounds"),
+                OpenGolfPlay::PenaltyAt(Mode.GetWorld(), &Course, FOpenFairwayShotResult(), Tee.PositionCm), EGolfPenalty::None);
             Test.TestTrue(TeeName + TEXT(" has ground"), Terrain.GroundAt(Tee.PositionCm, Ground, Normal));
             const FString Region = RegionAt(*Terrain.Definition, FVector2D(Tee.PositionCm) / 100);
             Test.TestTrue(FString::Printf(TEXT("%s is on a tee pad, not %s"), *TeeName, *Region), Region.StartsWith(TEXT("tee|")));
@@ -118,12 +122,21 @@ namespace HunterRoundTestDetail
         int32 Submitted = 0;
     };
 
-    /** A dry, level spot beside the lake and a point well inside it, straight across the lake's edge. */
-    bool FindLakeShot(const UGolfCourseDefinition& Course, const AOpenGolfTerrainArea& Terrain, FVector& From, FVector& Into)
+    /** A dry, level spot beside the lake (a water body) and a point well inside it, straight across the lake's edge. */
+    bool FindLakeShot(const UWorld& World, const UGolfCourseDefinition& Course, const AOpenGolfTerrainArea& Terrain, FVector& From,
+        FVector& Into)
     {
-        if (Course.Water.IsEmpty())
+        TActorIterator<AOpenGolfWaterBody> Body(&World);
+        if (!Body)
             return false;
-        const TArray<FVector2D>& Lake = Course.Water[0].OutlineCm;
+        const TArray<FVector2D> Lake = Body->GetOutlineCm();
+        // In bounds, and in or out of the lake's line.
+        const auto PenaltyAt = [&](FVector2D Point)
+        {
+            if (OpenGolfPlay::PenaltyAt(&World, &Course, FOpenFairwayShotResult(), FVector(Point, 0)) == EGolfPenalty::OutOfBounds)
+                return EGolfPenalty::OutOfBounds;
+            return OpenFairway::Polygon::Contains(Lake, Point) ? EGolfPenalty::Water : EGolfPenalty::None;
+        };
         FVector2D Centre = FVector2D::ZeroVector;
         for (const FVector2D& P : Lake)
             Centre += P / Lake.Num();
@@ -132,8 +145,8 @@ namespace HunterRoundTestDetail
             const FVector2D Out = (Edge - Centre).GetSafeNormal();
             const FVector Dry(Edge + Out * 400, 0), Wet(Edge - Out * 500, 0);
             FVector Ground, Normal;
-            if (Course.PenaltyAt(Dry) == EGolfPenalty::None && Course.PenaltyAt(Wet) == EGolfPenalty::Water &&
-                Course.PenaltyAt(FVector(Edge + Out * 1000, 0)) == EGolfPenalty::None &&
+            if (PenaltyAt(FVector2D(Dry)) == EGolfPenalty::None && PenaltyAt(FVector2D(Wet)) == EGolfPenalty::Water &&
+                PenaltyAt(Edge + Out * 1000) == EGolfPenalty::None &&
                 Terrain.GroundAt(Dry, Ground, Normal) && Normal.Z > 0.985)
             {
                 From = Ground;
@@ -164,7 +177,7 @@ namespace HunterRoundTestDetail
                 const auto* Course = LoadObject<UGolfCourseDefinition>(nullptr, CoursePath);
                 if (!Test->TestNotNull(TEXT("Course loads"), Course)) return true;
                 Mode->SetPlayMode(EOpenGolfPlayMode::Hole, Course);
-                if (!Test->TestTrue(TEXT("A dry spot beside the lake"), FindLakeShot(*Course, *Mode->GetRange()->Terrain, From, Into)))
+                if (!Test->TestTrue(TEXT("A dry spot beside the lake"), FindLakeShot(*World, *Course, *Mode->GetRange()->Terrain, From, Into)))
                     return true;
                 Ball->PlaceAt(From + FVector::UpVector * 2.15);
                 Ball->AimYawDeg = OpenGolfPlay::BearingDeg(From, Into, 0);
@@ -175,7 +188,7 @@ namespace HunterRoundTestDetail
             {
                 StrokesBefore = Mode->GetHoleRound().Strokes;
                 FOpenGolfPermissionTestAccess::Set(World);
-                // A soft chip that carries about 9 m and stops on the flat lake floor.
+                // A soft chip that carries about 9 m into the lake, where it sinks to the bed.
                 auto* Monitor = World->GetGameInstance()->GetSubsystem<UOpenLaunchMonitorSubsystem>();
                 Test->TestTrue(TEXT("The chip is accepted"), Monitor->InjectCustomShot(11.0f, 30.0f, 0.0f, 4000, 0.0f));
                 ShotNumber = Ball->GetShotNumber();
@@ -186,6 +199,7 @@ namespace HunterRoundTestDetail
             if (!Ball->GetShotResult(Result) || Result.ShotNumber != ShotNumber || !Result.bAtRest || Mode->GetRecentPenalty() == EGolfPenalty::None)
                 return false;
             Test->TestEqual(TEXT("The lake is the reason"), Mode->GetRecentPenalty(), EGolfPenalty::Water);
+            Test->TestTrue(TEXT("The chip went into the water"), Result.bInWater);
             Test->TestEqual(TEXT("The chip and one penalty stroke count"), Mode->GetHoleRound().Strokes, StrokesBefore + 2);
             Test->TestTrue(FString::Printf(TEXT("The ball is replayed from where it was hit (%.1f cm away)"),
                 FVector::Dist2D(Ball->GetActorLocation(), From)), FVector::Dist2D(Ball->GetActorLocation(), From) < 5);

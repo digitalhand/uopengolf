@@ -111,6 +111,73 @@ bool FBoundarySurfacesTest::RunTest(const FString& Parameters)
         }
     TestEqual(TEXT("Border vertices along the south edge"), Border, 7);
 
+    // A pond in the rough with a 15 cm cut at its edge: rows of points draw the cut's face, a fine grid the bank, and
+    // the faces still tile the area.
+    {
+        FOpenGolfWaterBed Pond;
+        Pond.OutlineM = Box(FVector2D(-11, -7.5), FVector2D(-9, -5.5));
+        Pond.LipWidthM = 0.15;
+        Pond.UpdateBounds();
+        D->WaterBeds = {Pond};
+        OpenGolfTerrainBoundaries::FGround Shored;
+        TestTrue(TEXT("Faces with a cut pond triangulate"), OpenGolfTerrainBoundaries::Triangulate(*D, Shored, Error));
+        int32 OnCut = 0, OnBank = 0;
+        double RoughArea = 0;
+        for (const FVector2D& Point : Shored.Points)
+        {
+            const double Edge = Pond.SignedDistance(Point);
+            OnCut += Edge < -0.05 && Edge > -0.2 ? 1 : 0;
+            OnBank += Edge > 0.2 && Edge < 1.0 ? 1 : 0;
+        }
+        for (int32 I = 0; I < Shored.Triangles.Num(); ++I)
+            if (D->BoundaryFaces[Shored.Faces[I]].Kind == TEXT("rough"))
+            {
+                const auto& T = Shored.Triangles[I];
+                RoughArea += Area({Shored.Points[T.A], Shored.Points[T.B], Shored.Points[T.C]});
+            }
+        // Two rows of 8 m at 10 cm, less the corners the outline's grid trims.
+        TestTrue(FString::Printf(TEXT("The cut's face has its rows (%d points)"), OnCut), OnCut >= 140);
+        TestTrue(FString::Printf(TEXT("The bank outside has its grid (%d points)"), OnBank), OnBank >= 60);
+        TestEqual(TEXT("And the rough's area is unchanged"), RoughArea, 24.0 * 16 - 16 * 10, 1e-6);
+        D->WaterBeds.Reset();
+    }
+
+    // The same pond with a natural bank's face: rows across the face every few centimetres, from its foot inside to its
+    // reach outside, so the curve shows.
+    {
+        FOpenGolfWaterBed Pond;
+        Pond.OutlineM = Box(FVector2D(-11, -7.5), FVector2D(-9, -5.5));
+        Pond.LevelM = -0.3;
+        Pond.bNaturalBank = true;
+        Pond.BankSlopeWidthM = 0.3;
+        Pond.BankHeightM = 0.3;
+        Pond.EdgeHeightMinM = 0.04;
+        Pond.EdgeHeightMaxM = 0.12;
+        Pond.UpdateBounds();
+        D->WaterBeds = {Pond};
+        OpenGolfTerrainBoundaries::FGround Faced;
+        TestTrue(TEXT("Faces with a natural bank's pond triangulate"), OpenGolfTerrainBoundaries::Triangulate(*D, Faced, Error));
+        int32 Outside = 0, Inside = 0;
+        double RoughArea = 0;
+        for (const FVector2D& Point : Faced.Points)
+        {
+            const double Edge = Pond.SignedDistance(Point);
+            Outside += Edge > 0.02 && Edge < 0.3 ? 1 : 0;
+            Inside += Edge < -0.02 && Edge > -0.2 ? 1 : 0;
+        }
+        for (int32 I = 0; I < Faced.Triangles.Num(); ++I)
+            if (D->BoundaryFaces[Faced.Faces[I]].Kind == TEXT("rough"))
+            {
+                const auto& T = Faced.Triangles[I];
+                RoughArea += Area({Faced.Points[T.A], Faced.Points[T.B], Faced.Points[T.C]});
+            }
+        // Rows 4 cm apart along an 8 m outline at 10 cm: six or more outside its edge and three or more inside.
+        TestTrue(FString::Printf(TEXT("The face has its rows outside (%d points)"), Outside), Outside >= 6 * 60);
+        TestTrue(FString::Printf(TEXT("And inside (%d points)"), Inside), Inside >= 3 * 50);
+        TestEqual(TEXT("And the rough's area is unchanged"), RoughArea, 24.0 * 16 - 16 * 10, 1e-6);
+        D->WaterBeds.Reset();
+    }
+
     // A gap between faces is refused, and so are two presets for one kind.
     D->BoundaryFaces.RemoveAt(3);
     TestFalse(TEXT("A gap is refused"), OpenGolfTerrainBoundaries::Triangulate(*D, Ground, Error));
