@@ -329,16 +329,15 @@ AActor* UOpenGolfWaterEffects::EnsureRippleSim()
     UWorld* World = GetWorld();
     if (!World || bRippleSimUnavailable)
         return nullptr;
-    using namespace OpenGolfRippleSim;
     if (!RippleSimClass)
     {
-        UClass* Class = LoadClass<AActor>(nullptr, ClassPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+        UClass* Class = LoadClass<AActor>(nullptr, OpenGolfRippleSim::ClassPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
         TArray<FString> Missing;
         if (!Class)
         {
-            UE_LOG(LogOpenGolfWater, Warning, TEXT("%s is missing: water entries will splash without rings."), ClassPath);
+            UE_LOG(LogOpenGolfWater, Warning, TEXT("%s is missing: water entries will splash without rings."), OpenGolfRippleSim::ClassPath);
         }
-        else if (!Bind(Class, RippleBinding, Missing))
+        else if (!OpenGolfRippleSim::Bind(Class, RippleBinding, Missing))
         {
             UE_LOG(LogOpenGolfWater, Warning, TEXT("The ripple simulation is missing fields this sets (%s): water entries will splash without rings."),
                 *FString::Join(Missing, TEXT(", ")));
@@ -361,15 +360,15 @@ AActor* UOpenGolfWaterEffects::EnsureRippleSim()
     if (!Sim)
         return nullptr;
     // Its construction script works out its step and reach from these, so they go in before it runs.
-    const FBinding& Bound = RippleBinding;
+    const OpenGolfRippleSim::FBinding& Bound = RippleBinding;
     SetBool(Bound[ESetting::FollowPlayer], Sim, false);
     SetBool(Bound[ESetting::FixedTimeStep], Sim, true);
-    SetNumber(Bound[ESetting::VirtualFPS], Sim, StepsPerS);
-    SetNumber(Bound[ESetting::SimulationWorldSize], Sim, WorldSizeCm);
-    SetNumber(Bound[ESetting::Resolution], Sim, Resolution);
-    SetNumber(Bound[ESetting::TravelSpeed], Sim, TravelSpeed);
-    SetNumber(Bound[ESetting::Damping], Sim, Damping);
-    SetNumber(Bound[ESetting::FramesUntilSimulationIdle], Sim, IdleFrames(1.0 / FApp::GetDeltaTime()));
+    SetNumber(Bound[ESetting::VirtualFPS], Sim, OpenGolfRippleSim::StepsPerS);
+    SetNumber(Bound[ESetting::SimulationWorldSize], Sim, OpenGolfRippleSim::WorldSizeCm);
+    SetNumber(Bound[ESetting::Resolution], Sim, OpenGolfRippleSim::Resolution);
+    SetNumber(Bound[ESetting::TravelSpeed], Sim, OpenGolfRippleSim::TravelSpeed);
+    SetNumber(Bound[ESetting::Damping], Sim, OpenGolfRippleSim::Damping);
+    SetNumber(Bound[ESetting::FramesUntilSimulationIdle], Sim, OpenGolfRippleSim::IdleFrames(1.0 / FApp::GetDeltaTime()));
     VectorIn(Bound[ESetting::GridCenter], Sim) = At;
     Sim->FinishSpawning(FTransform(At));
     RippleSim = Sim;
