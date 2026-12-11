@@ -254,8 +254,20 @@ def configure_training(instance):
         a.MAT.set_material_instance_scalar_parameter_value(instance, name, value)
 
 
+def configure_green_mottle(instance):
+    """The green's mixed-tone mottle (turf_palette.GREEN_MOTTLE), on any turf instance: the material's amounts are 0.
+    A course held back from it overrides the amounts on its own child instances (HoldGreenMottle.py)."""
+    for key, value in palette.GREEN_MOTTLE.items():
+        name = palette.green_mottle_parameter(key)
+        if key in palette.GREEN_MOTTLE_TINTS:
+            _set_vector(instance, name, (*value, 1))
+        else:
+            a.MAT.set_material_instance_scalar_parameter_value(instance, name, value)
+
+
 def configure(instance, profiles, settings):
     configure_training(instance)
+    configure_green_mottle(instance)
     for family, values in profiles.items():
         for name in field.SCALARS:
             if family != 'Fairway' and name in ('StripeContrast', 'StripePeriodCm'):

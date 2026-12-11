@@ -88,6 +88,77 @@ GRASS_COLOR_HLSL = ('float dryness=saturate(lerp(Far,Near,M)+(Noise-0.5)*Jit);'
                     'float3 c=lerp(A,D*DT,dryness)*T*lerp(1,O,S)*B;'
                     'return lerp(dot(c,float3(0.2126,0.7152,0.0722)).xxx,c,Sat);')
 
+# Mixed-tone greens (2026-12-10). The owner found the putting green one flat colour. The owner's reference screenshots
+# show real greens with tones mixed in at two scales: soft yellower-lighter and bluer-darker patches a few metres across,
+# and small yellow-green and dark green flecks. Their close-up averages #788A47, the green's calibrated target, so the
+# mottle keeps the green's mean colour and only adds variation. It multiplies the green's colour by:
+# - patches: two value-noise octaves (GREEN_PATCH_CELLS_CM), tinted towards Yellow (and lighter) or Blue (and darker);
+# - speckle: two finer octaves (GREEN_SPECKLE_CELLS_CM), shaped into sparse flecks, yellow-lighter or blue-darker.
+# The tints are normalised to unit luma, so hue and brightness are set apart, and both layers are symmetric around 1, so
+# the mean colour stays. Each octave fades to its neutral 0.5 as its cell shrinks under a pixel (turf_field.faded_noise),
+# so the flecks are gone before they could shimmer. Amounts of 0 give exactly the old green; they are the material's
+# defaults, and the values below are set per instance (turf_shading.configure), so a course can be held back
+# (course_turf.GREEN_MOTTLE_HELD). The tee is not touched: only the Green family draws the mottle.
+GREEN_PATCH_CELLS_CM = (420, 160)
+GREEN_SPECKLE_CELLS_CM = (6, 2.5)
+GREEN_MOTTLE_SEEDS = (21, 22, 23, 24)
+GREEN_PATCH_WEIGHTS = (.6, .4)
+GREEN_PATCH_STRETCH = 1.8
+GREEN_SPECKLE_WEIGHTS = (.55, .45)
+# Fleck shape on |speckle|, which runs 0..1: about a fifth of the surface is flecked, half yellow and half dark.
+GREEN_SPECKLE_EDGES = (.25, .55)
+# Starting values for the owner's review on Training. Tints are linear multipliers.
+GREEN_MOTTLE = {'PatchHue': .5, 'PatchBright': .10, 'Speckle': .35, 'SpeckleContrast': .18,
+                'Yellow': (1.10, 1.03, .82), 'Blue': (.91, 1.0, 1.18)}
+GREEN_MOTTLE_AMOUNTS = ('PatchHue', 'PatchBright', 'Speckle', 'SpeckleContrast')
+GREEN_MOTTLE_TINTS = ('Yellow', 'Blue')
+GREEN_MOTTLE_PREFIX = 'GreenMottle'
+
+
+def green_mottle_parameter(key):
+    """The material parameter name of a GREEN_MOTTLE setting."""
+    if key not in GREEN_MOTTLE:
+        raise KeyError(key)
+    return GREEN_MOTTLE_PREFIX + key
+
+
+def _f(value):
+    return f'{float(value):.6f}'
+
+
+# Pins: Pa, Pb (patch octaves), Sa, Sb (speckle octaves), the four amounts and the two tints. Runs after
+# FAMILY_PATCH_HLSL, which sets base and tex.
+GREEN_MOTTLE_HLSL = (
+    '\nfloat3 W=float3(0.2126,0.7152,0.0722);\n'
+    'float3 Yn=Yellow/max(dot(Yellow,W),0.001), Bn=Blue/max(dot(Blue,W),0.001);\n'
+    f'float ph=(saturate(0.5+({_f(GREEN_PATCH_WEIGHTS[0])}*Pa+{_f(GREEN_PATCH_WEIGHTS[1])}*Pb-0.5)'
+    f'*{_f(GREEN_PATCH_STRETCH)})-0.5)*2;\n'
+    'float3 mottle=lerp(1.0,ph>0?Yn:Bn,abs(ph)*PatchHue)*(1+ph*PatchBright);\n'
+    f'float sp=({_f(GREEN_SPECKLE_WEIGHTS[0])}*Sa+{_f(GREEN_SPECKLE_WEIGHTS[1])}*Sb-0.5)*2;\n'
+    f'float fleck=smoothstep({_f(GREEN_SPECKLE_EDGES[0])},{_f(GREEN_SPECKLE_EDGES[1])},abs(sp))*Speckle;\n'
+    'mottle*=lerp(1.0,sp>0?Yn*(1+SpeckleContrast):Bn*(1-SpeckleContrast),fleck);\n'
+    'base*=mottle; tex*=mottle;\n')
+
+
+def green_mottle(pa, pb, sa, sb, settings=None):
+    """NumPy reference of GREEN_MOTTLE_HLSL: the linear RGB multiplier for octave values in 0..1 (arrays of one
+    shape); the result has a trailing axis of 3."""
+    import numpy as np
+    s = {**GREEN_MOTTLE, **(settings or {})}
+    w = np.array([.2126, .7152, .0722])
+    yn = np.asarray(s['Yellow'], float) / max(float(np.dot(s['Yellow'], w)), .001)
+    bn = np.asarray(s['Blue'], float) / max(float(np.dot(s['Blue'], w)), .001)
+    pa, pb, sa, sb = (np.asarray(v, float)[..., None] for v in (pa, pb, sa, sb))
+    ph = (np.clip(.5 + (GREEN_PATCH_WEIGHTS[0] * pa + GREEN_PATCH_WEIGHTS[1] * pb - .5) * GREEN_PATCH_STRETCH, 0, 1)
+          - .5) * 2
+    mottle = (1 + (np.where(ph > 0, yn, bn) - 1) * np.abs(ph) * s['PatchHue']) * (1 + ph * s['PatchBright'])
+    sp = (GREEN_SPECKLE_WEIGHTS[0] * sa + GREEN_SPECKLE_WEIGHTS[1] * sb - .5) * 2
+    lo, hi = GREEN_SPECKLE_EDGES
+    t = np.clip((np.abs(sp) - lo) / (hi - lo), 0, 1)
+    fleck = t * t * (3 - 2 * t) * s['Speckle']
+    tint = np.where(sp > 0, yn * (1 + s['SpeckleContrast']), bn * (1 - s['SpeckleContrast']))
+    return mottle * (1 + (tint - 1) * fleck)
+
 
 def _rgb(hex_rgb):
     return tuple(int(hex_rgb[i:i + 2], 16) / 255 for i in (0, 2, 4))

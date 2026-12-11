@@ -238,7 +238,34 @@ def family_color(material, family, position, hue, bright, hex_families=tiling.HE
     elif family in TRAINING_TONE:
         inputs.update(Training=training_gate(material), TrainingTone=_training_tone(material, TRAINING_TONE[family]))
         code = palette.FAMILY_PATCH_HLSL + TONE_SAMPLE_HLSL
+        if family == 'Green':
+            # Mixed-tone greens (2026-12-10): the green alone draws the mottle; the tee keeps its own look.
+            inputs.update(green_mottle_inputs(material, position))
+            code = palette.FAMILY_PATCH_HLSL + palette.GREEN_MOTTLE_HLSL + TONE_SAMPLE_HLSL
     return a.custom(material, family + 'FieldColor', code, inputs, ue.CustomMaterialOutputType.CMOT_FLOAT3)
+
+
+def faded_noise(material, position, name, cell, seed):
+    """Value noise over world XY with cells cell cm wide, fading to its neutral 0.5 as a cell shrinks under a pixel,
+    so it cannot shimmer."""
+    code = terrain.value_noise(cell, seed=seed).replace(
+        'return lerp(lerp(v.x,v.y,f.x),lerp(v.z,v.w,f.x),f.y);',
+        f'float n=lerp(lerp(v.x,v.y,f.x),lerp(v.z,v.w,f.x),f.y);'
+        f'return lerp(n,0.5,smoothstep({cell * .25},{float(cell)},max(fwidth(P.x),fwidth(P.y))));')
+    return (a.custom(material, name, code, {'P': (position, '')}, ue.CustomMaterialOutputType.CMOT_FLOAT1), '')
+
+
+def green_mottle_inputs(material, position):
+    """The green's mottle pins (turf_palette.GREEN_MOTTLE_HLSL): its four octaves, and its amounts and tints as
+    parameters. The amounts default to 0, which draws the green exactly as before; turf_shading.configure sets them."""
+    cells = palette.GREEN_PATCH_CELLS_CM + palette.GREEN_SPECKLE_CELLS_CM
+    pins = {pin: faded_noise(material, position, 'GreenMottleNoise' + pin, cell, seed)
+            for pin, cell, seed in zip(('Pa', 'Pb', 'Sa', 'Sb'), cells, palette.GREEN_MOTTLE_SEEDS)}
+    pins.update({key: (a.scalar(material, palette.green_mottle_parameter(key), 0.0, 'Green'), '')
+                 for key in palette.GREEN_MOTTLE_AMOUNTS})
+    pins.update({key: (a.vector(material, palette.green_mottle_parameter(key), (1, 1, 1, 1), 'Green'), 'RGB')
+                 for key in palette.GREEN_MOTTLE_TINTS})
+    return pins
 
 
 def field_inputs(material, position):
@@ -279,12 +306,7 @@ def fixed_cut(material):
 def patches(material, position):
     """World-space patch weights shared by every family: hue (dry to lush) and brightness, each in 0..1."""
     def noise(name, cell, seed):
-        code = terrain.value_noise(cell, seed=seed).replace(
-            'return lerp(lerp(v.x,v.y,f.x),lerp(v.z,v.w,f.x),f.y);',
-            f'float n=lerp(lerp(v.x,v.y,f.x),lerp(v.z,v.w,f.x),f.y);'
-            f'return lerp(n,0.5,smoothstep({cell * .25},{float(cell)},max(fwidth(P.x),fwidth(P.y))));')
-        return (a.custom(material, name, code, {'P': (position, '')},
-                         ue.CustomMaterialOutputType.CMOT_FLOAT1), '')
+        return faded_noise(material, position, name, cell, seed)
     octaves = {pin: noise('TurfHueNoise' + pin, cell, 11 + i)
                for i, (pin, cell) in enumerate(zip(('A', 'B', 'Cn'), palette.HUE_CELLS_CM))}
     hue = a.custom(material, 'TurfFieldHue', palette.HUE_HLSL, octaves, ue.CustomMaterialOutputType.CMOT_FLOAT1)

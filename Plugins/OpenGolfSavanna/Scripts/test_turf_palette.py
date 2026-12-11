@@ -4,8 +4,11 @@ import re
 import unittest
 
 from turf_palette import (BRIGHT_HLSL, FAMILY_COLOR_HLSL, GRASS_COLOR_HLSL, HUE_AMOUNT, HUE_CELLS_CM, HUE_HLSL, MACRO_STRENGTH,
-                          FAIRWAY_LIGHTNESS, PALETTE, ROUGH_BLADE, ROUGH_GRASS, ROUGH_STYLE, ROUGH_UNDERLAY, blade_tints,
-                          hls, linear)
+                          FAIRWAY_LIGHTNESS, GREEN_MOTTLE, GREEN_MOTTLE_AMOUNTS, GREEN_MOTTLE_HLSL, GREEN_MOTTLE_SEEDS,
+                          GREEN_MOTTLE_TINTS, GREEN_PATCH_CELLS_CM, GREEN_PATCH_STRETCH, GREEN_PATCH_WEIGHTS,
+                          GREEN_SPECKLE_CELLS_CM, GREEN_SPECKLE_EDGES, GREEN_SPECKLE_WEIGHTS, PALETTE, ROUGH_BLADE,
+                          ROUGH_GRASS, ROUGH_STYLE, ROUGH_UNDERLAY, blade_tints, green_mottle, green_mottle_parameter, hls,
+                          linear)
 
 MAINTAINED = ('Fairway', 'FirstCut', 'Collar', 'Green', 'Tee')
 
@@ -156,6 +159,96 @@ class PaletteTest(unittest.TestCase):
         self.assertAlmostEqual(linear('808080')[0], .2158605, places=5)
         r, g, b = (int('6B7C39'[i:i + 2], 16) / 255 for i in (0, 2, 4))
         self.assertAlmostEqual(hls('6B7C39')[0], colorsys.rgb_to_hls(r, g, b)[0] * 360)
+
+
+class GreenMottleTest(unittest.TestCase):
+    """Mixed-tone greens (2026-12-10): soft few-metre patches and small flecks over the green's unchanged mean."""
+
+    @staticmethod
+    def octaves(count=200000, seed=1):
+        """Value noise like BuildTerrainAssets.value_noise (smoothly interpolated random lattice) at each octave's cell
+        size, sampled at random points."""
+        import numpy as np
+        rng = np.random.default_rng(seed)
+        x, y = rng.random(count) * 50000, rng.random(count) * 50000
+        result = []
+        for cell, lattice_seed in zip(GREEN_PATCH_CELLS_CM + GREEN_SPECKLE_CELLS_CM, GREEN_MOTTLE_SEEDS):
+            lattice = np.random.default_rng(lattice_seed).random((4097, 4097))
+            q = np.stack([x / cell, y / cell])
+            i = np.floor(q).astype(int) % 4096
+            f = q - np.floor(q)
+            f = f * f * (3 - 2 * f)
+            result.append((lattice[i[0], i[1]] * (1 - f[0]) + lattice[i[0] + 1, i[1]] * f[0]) * (1 - f[1])
+                          + (lattice[i[0], i[1] + 1] * (1 - f[0]) + lattice[i[0] + 1, i[1] + 1] * f[0]) * f[1])
+        return result
+
+    def test_settings_are_sane(self):
+        self.assertEqual(set(GREEN_MOTTLE), set(GREEN_MOTTLE_AMOUNTS) | set(GREEN_MOTTLE_TINTS))
+        for key in GREEN_MOTTLE_AMOUNTS:
+            self.assertTrue(0 <= GREEN_MOTTLE[key] <= 1, key)
+        # Patches span metres; flecks span centimetres.
+        self.assertGreater(min(GREEN_PATCH_CELLS_CM), 20 * max(GREEN_SPECKLE_CELLS_CM))
+        self.assertEqual(len(GREEN_MOTTLE_SEEDS), len(set(GREEN_MOTTLE_SEEDS)))
+        self.assertEqual(len(GREEN_MOTTLE_SEEDS), len(GREEN_PATCH_CELLS_CM) + len(GREEN_SPECKLE_CELLS_CM))
+        self.assertAlmostEqual(sum(GREEN_PATCH_WEIGHTS), 1.0)
+        self.assertAlmostEqual(sum(GREEN_SPECKLE_WEIGHTS), 1.0)
+        self.assertTrue(0 < GREEN_SPECKLE_EDGES[0] < GREEN_SPECKLE_EDGES[1] < 1)
+
+    def test_yellow_tint_is_yellower_and_blue_bluer(self):
+        yellow, blue = GREEN_MOTTLE['Yellow'], GREEN_MOTTLE['Blue']
+        self.assertGreater(yellow[0] / yellow[1], 1)
+        self.assertLess(yellow[2] / yellow[1], 1)
+        self.assertLess(blue[0] / blue[1], 1)
+        self.assertGreater(blue[2] / blue[1], 1)
+
+    def test_zero_amounts_draw_the_green_as_before(self):
+        import numpy as np
+        mottle = green_mottle(*self.octaves(20000), settings={key: 0 for key in GREEN_MOTTLE_AMOUNTS})
+        np.testing.assert_array_equal(mottle, np.ones_like(mottle))
+
+    def test_neutral_octaves_draw_the_green_as_before(self):
+        # Every octave fades to 0.5 as its cell shrinks under a pixel: far away the green is its old self.
+        import numpy as np
+        half = np.full(1000, .5)
+        np.testing.assert_allclose(green_mottle(half, half, half, half), np.ones((1000, 3)), atol=1e-12)
+
+    def test_the_green_keeps_its_mean_colour(self):
+        # The owner's close-up reference averages #788A47, the green's calibrated target: only variation is added.
+        import numpy as np
+        mottle = green_mottle(*self.octaves())
+        np.testing.assert_allclose(mottle.mean(axis=0), 1.0, atol=.015)
+        self.assertAlmostEqual(float((mottle @ np.array([.2126, .7152, .0722])).mean()), 1.0, delta=.005)
+
+    def test_tones_vary_like_the_reference(self):
+        # The close-up reference's luma spans about +-10% (p10..p90) around its mean; the mottle supplies most of that
+        # before the green's own texture grain.
+        import numpy as np
+        octaves = self.octaves()
+        luma = green_mottle(*octaves) @ np.array([.2126, .7152, .0722])
+        low, high = np.percentile(luma, [10, 90])
+        self.assertTrue(.88 <= low <= .95, low)
+        self.assertTrue(1.05 <= high <= 1.12, high)
+        # Lighter patches are yellower: the blue-to-green ratio falls as luma rises.
+        mottle = green_mottle(*octaves)
+        ratio = mottle[:, 2] / mottle[:, 1]
+        self.assertLess(np.corrcoef(luma, ratio)[0, 1], -.5)
+        # About a fifth of the surface is flecked.
+        sp = (GREEN_SPECKLE_WEIGHTS[0] * octaves[2] + GREEN_SPECKLE_WEIGHTS[1] * octaves[3] - .5) * 2
+        self.assertTrue(.1 <= float((np.abs(sp) > sum(GREEN_SPECKLE_EDGES) / 2).mean()) <= .35)
+
+    def test_shader_uses_the_reference_constants(self):
+        for value in (*GREEN_PATCH_WEIGHTS, GREEN_PATCH_STRETCH, *GREEN_SPECKLE_WEIGHTS, *GREEN_SPECKLE_EDGES):
+            self.assertIn(f'{float(value):.6f}', GREEN_MOTTLE_HLSL)
+        pins = set(re.findall(r'\b[A-Z][A-Za-z]*\b', GREEN_MOTTLE_HLSL))
+        self.assertLessEqual({'Pa', 'Pb', 'Sa', 'Sb', *GREEN_MOTTLE}, pins)
+        # It changes the green's base and texture alike, and returns nothing: the tone code after it does.
+        self.assertIn('base*=mottle; tex*=mottle;', GREEN_MOTTLE_HLSL)
+        self.assertNotIn('return', GREEN_MOTTLE_HLSL)
+
+    def test_parameter_names(self):
+        self.assertEqual(green_mottle_parameter('Speckle'), 'GreenMottleSpeckle')
+        with self.assertRaises(KeyError):
+            green_mottle_parameter('Stripes')
 
 
 class ShaderTextTest(unittest.TestCase):

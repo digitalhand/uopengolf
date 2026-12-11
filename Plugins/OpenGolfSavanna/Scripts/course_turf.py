@@ -24,8 +24,14 @@ PROJECT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parents[1] / 'OpenGolfCourse' / 'Scripts'))
 import course_corrections  # noqa: E402
 from course_coordinates import unreal_xy  # noqa: E402
+sys.path.insert(0, str(HERE))
+import turf_palette as palette  # noqa: E402
 
 COURSES = {'HunterRanch': {'map': '/HunterRanch/Course/L_HunterRanch', 'source': 'Saved/CourseDesign/HunterRanch'}}
+# Courses that keep the old flat green while the owner reviews the mixed-tone green on Training (2026-12-10). Their own
+# instances override the mottle's amounts with 0 (ApplyCourseTurf.py --hold-green), which ApplyCourseTurf.py re-applies
+# on every run. Once approved: ApplyCourseTurf.py --release-green, then remove the course here.
+GREEN_MOTTLE_HELD = frozenset({'HunterRanch'})
 FIELD_SIZE = (4096, 4096)
 FOLDER = 'Turf'
 SHARED = '/OpenGolfSavanna/CutTurf/Materials/'
@@ -81,6 +87,16 @@ def blade_remap(course):
     """Shared blade instance -> the course's own instance, for every blade material BLADE_PRESETS can place."""
     shared = {instance: family for family, instance in BLADES.items()}
     return {instance: blade_name(course, family) for instance, family in {**shared, **EDGE_FOLDED_BLADES}.items()}
+
+
+def instance_names(course):
+    """The course's own ground and blade material instances, all children of the shared turf instances."""
+    return [ground_name(course, surface) for surface in GROUND] + [blade_name(course, family) for family in BLADES]
+
+
+def green_mottle_held_parameters():
+    """The parameters a held course overrides with 0: the green mottle's amounts."""
+    return [palette.green_mottle_parameter(key) for key in palette.GREEN_MOTTLE_AMOUNTS]
 
 
 def preset_name(course, surface):

@@ -22,6 +22,10 @@ out.
 
 --preview-hole places the same blades around one hole only, as instanced actors in the map's TurfPreview folder.
 --remove-preview takes them out again. A course rebuild also removes them.
+
+--hold-green keeps the course's greens as they were while the mixed-tone green is reviewed on Training: the course's own
+instances override the green mottle's amounts with 0 (course_turf.GREEN_MOTTLE_HELD; a normal run re-applies it).
+--release-green removes exactly those overrides, so the course takes the shared green. Neither opens the map.
 """
 import argparse
 import json
@@ -121,6 +125,8 @@ def apply(course):
             made += [material.get_path_name(), a.save(surface_preset(course, surface, material)).get_path_name()]
         for family in turf.BLADES:
             made.append(blade_instance(a, course, family, settings, texture).get_path_name())
+        if course in turf.GREEN_MOTTLE_HELD:
+            _hold_green(a, course)
     ue.log(f'OPEN_GOLF_COURSE_TURF_APPLIED {course} {len(made) + 1} assets: {texture.get_path_name()} ' + ' '.join(made))
     return made
 
@@ -132,6 +138,61 @@ def hole_path(course, number):
         raise RuntimeError(f'{course} has no hole {number}')
     points = [*hole['tees_m'].values(), *hole['routing_m'], hole['cup_m']]
     return [ue.Vector2D(*unreal_xy(p)) for p in points]
+
+
+def _own_instances(course):
+    folder = f'{turf.mount(course)}/{turf.FOLDER}/Materials/'
+    return [(name, s.required(folder + name)) for name in turf.instance_names(course)]
+
+
+def _hold_green(a, course):
+    held = turf.green_mottle_held_parameters()
+    for _, instance in _own_instances(course):
+        for parameter in held:
+            a.MAT.set_material_instance_scalar_parameter_value(instance, parameter, 0.0)
+        a.MAT.update_material_instance(instance)
+        a.save(instance)
+        _check_green_overrides(instance, held, present=True)
+
+
+def _green_overrides(instance, names):
+    found = {}
+    for value in instance.get_editor_property('scalar_parameter_values'):
+        name = str(value.get_editor_property('parameter_info').get_editor_property('name'))
+        if name in names:
+            found[name] = value.get_editor_property('parameter_value')
+    return found
+
+
+def _check_green_overrides(instance, names, present):
+    found = _green_overrides(instance, names)
+    if present and (set(found) != set(names) or any(v != 0 for v in found.values())):
+        raise RuntimeError(f'{instance.get_name()}: the green mottle is not held ({found})')
+    if not present and found:
+        raise RuntimeError(f'{instance.get_name()}: the green mottle is still held ({found})')
+
+
+def hold_green(course):
+    """Keep the course's greens as they were while the owner reviews the mixed-tone green on Training: its own
+    instances override the green mottle's amounts with 0 (course_turf.GREEN_MOTTLE_HELD)."""
+    with s.course_helpers(turf.mount(course), PROJECT / 'Plugins' / course / 'Content', OWNER) as a:
+        _hold_green(a, course)
+    ue.log(f'OPEN_GOLF_GREEN_MOTTLE_HELD {course}: {" ".join(turf.instance_names(course))}')
+
+
+def release_green(course):
+    """Give the course the shared instances' green mottle: remove exactly the overrides --hold-green made, keeping
+    every other override (the course field and its placement)."""
+    held = set(turf.green_mottle_held_parameters())
+    with s.course_helpers(turf.mount(course), PROJECT / 'Plugins' / course / 'Content', OWNER) as a:
+        for _, instance in _own_instances(course):
+            kept = [value for value in instance.get_editor_property('scalar_parameter_values')
+                    if str(value.get_editor_property('parameter_info').get_editor_property('name')) not in held]
+            instance.set_editor_property('scalar_parameter_values', kept)
+            a.MAT.update_material_instance(instance)
+            a.save(instance)
+            _check_green_overrides(instance, held, present=False)
+    ue.log(f'OPEN_GOLF_GREEN_MOTTLE_RELEASED {course}: {" ".join(turf.instance_names(course))}')
 
 
 def _save_map():
@@ -200,8 +261,14 @@ if __name__ == '__main__':
     action.add_argument('--remove-preview', action='store_true')
     action.add_argument('--blades', action='store_true')
     action.add_argument('--remove-blades', action='store_true')
+    action.add_argument('--hold-green', action='store_true')
+    action.add_argument('--release-green', action='store_true')
     args = parser.parse_args()
-    if args.preview_hole:
+    if args.hold_green:
+        hold_green(args.course)
+    elif args.release_green:
+        release_green(args.course)
+    elif args.preview_hole:
         preview(args.course, args.preview_hole)
     elif args.remove_preview:
         remove_preview(args.course)

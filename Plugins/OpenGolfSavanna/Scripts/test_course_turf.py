@@ -46,5 +46,24 @@ class CourseBladesTest(unittest.TestCase):
             self.assertEqual(remap[shared].replace('MI_HunterRanch_', 'MI_'), shared)
 
 
+class GreenMottleHoldTest(unittest.TestCase):
+    def test_only_known_courses_are_held(self):
+        self.assertLessEqual(set(turf.GREEN_MOTTLE_HELD), set(turf.COURSES))
+
+    def test_the_hold_covers_every_instance_the_course_owns(self):
+        # Every one of the course's instances is a child of a shared turf instance, and each draws the field's green.
+        names = turf.instance_names('HunterRanch')
+        self.assertEqual(len(names), len(turf.GROUND) + len(turf.BLADES))
+        content = HERE.parents[1] / 'HunterRanch/Content/Turf/Materials'
+        for name in names:
+            self.assertTrue((content / f'{name}.uasset').is_file(), name)
+
+    def test_the_hold_zeroes_the_mottle_amounts_only(self):
+        # The tints are harmless at zero amounts; holding them would also hide a later tint change.
+        self.assertEqual(turf.green_mottle_held_parameters(),
+                         ['GreenMottlePatchHue', 'GreenMottlePatchBright', 'GreenMottleSpeckle',
+                          'GreenMottleSpeckleContrast'])
+
+
 if __name__ == '__main__':
     unittest.main()

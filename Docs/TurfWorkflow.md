@@ -72,6 +72,91 @@ The current revision fixes those and is applied to the public range:
 The maintained fairway is 15 mm and the green fringe is 20 mm. The green uses a 4 mm blade family for texture
 baking. Training adds a separate 34 mm fairway collar beside the fairway. The shared 50 mm rough is described below.
 
+## Mixed-tone greens — 2026-12-10
+
+The owner found the putting green one flat colour. The owner's two reference screenshots show real greens with tones
+mixed through them at two scales:
+- soft patches a few metres across, lighter and yellower or darker and bluer;
+- small yellow-green and dark green flecks.
+
+The close-up reference averages `#788A47` with luma p10–p90 at −10%/+10% of its mean. That mean is the green's
+calibrated target from the [colour retune](#colour-retune--2026-11-20) (`77883F`), so the green keeps its colour and
+only gains variation. Owner decisions:
+- greens only, with tee boxes untouched;
+- Training first. Other courses wait until the owner approves Training's green by eye.
+
+**Shader.** The Green family's colour in the turf field (`turf_field.family_color`) multiplies its base and grain by a
+mottle (`turf_palette.GREEN_MOTTLE_HLSL`, with a NumPy reference in `turf_palette.green_mottle`):
+- **Patches:** value noise at 420 and 160 cm (`GREEN_PATCH_CELLS_CM`), tinted towards `Yellow` and lighter, or
+  `Blue` and darker.
+- **Flecks:** value noise at 6 and 2.5 cm (`GREEN_SPECKLE_CELLS_CM`), shaped into sparse flecks over about a fifth of
+  the surface, yellow and lighter or blue and darker.
+- **Mean kept.** Both tints are normalised to unit luma, and both layers are symmetric around 1, so the mean colour
+  stays. `test_turf_palette.GreenMottleTest` holds it to 1.5% per channel and 0.5% in luma.
+- **No shimmer.** Each octave fades to neutral as its cell shrinks under a pixel (`turf_field.faded_noise`, the same
+  fade the shared patches use), so the flecks are gone from about 6–24 m.
+- **Tees untouched.** The tee's own family colour does not draw the mottle.
+
+**Parameters.** `GreenMottlePatchHue`, `GreenMottlePatchBright`, `GreenMottleSpeckle`,
+`GreenMottleSpeckleContrast`, `GreenMottleYellow` and `GreenMottleBlue`, in the `Green` group.
+- The material's amounts are 0, which draws the old green exactly.
+- `turf_shading.configure_green_mottle` writes `GREEN_MOTTLE` onto every shared turf instance.
+- To tune without a rebuild: edit `GREEN_MOTTLE`, then run `ApplyTrainingTurf.py --palette`.
+
+| Setting | Starting value |
+| --- | --- |
+| `PatchHue` | 0.5 |
+| `PatchBright` | 0.10 |
+| `Speckle` | 0.35 |
+| `SpeckleContrast` | 0.18 |
+| `Yellow` (linear) | 1.10, 1.03, 0.82 |
+| `Blue` (linear) | 0.91, 1.00, 1.18 |
+
+**Holding other courses.** Hunter Ranch's instances are children of the shared ones, so they would inherit the mottle.
+While a course is in `course_turf.GREEN_MOTTLE_HELD`:
+- `ApplyCourseTurf.py --course <Course> --hold-green` overrides the four amounts with 0 on the course's own ground and
+  blade instances.
+- A normal `ApplyCourseTurf.py` run re-applies the hold.
+- Once approved, `--release-green` removes exactly those overrides, and the course is removed from the set.
+
+**Run** (one editor, Training open, Play stopped). The rebuild adds the parameters to the materials, and the hold then
+overrides them. Hunter Ranch is not drawn in between.
+
+```text
+py "<project>/Plugins/OpenGolfSavanna/Scripts/FixTurfTransitions.py"
+py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --hold-green
+```
+
+`FixTurfTransitions.py` needs `Saved/AssetImport/OpenGolfSavanna/CutTurf/texture-means.json`, which the Blender bake
+writes. On a machine without the bake, write it from the configured instances: the `<Family>TextureMean` values of
+`MI_TurfFairway` for Fairway, Collar, Green and Rough.
+
+**Applied to Training on 2026-12-11** (Windows, UE 5.8, headless Development editor):
+- **Rebuild.** All three materials compiled. The backup is `Saved/TurfAssetBackups/20261211-072024-852289-before-turf-field`.
+- **Hunter Ranch held.** All 10 of its instances hold the four amounts at 0.
+- **Cost.** Pixel instructions:
+  - surface 1154 → 1334;
+  - blades 1011 → 1190;
+  - rough 1551 → 1731.
+
+  Samplers are unchanged (11, 9, 20). The blade material carries the mottle too, because it evaluates every family,
+  though no blades grow on the green. A later pass can leave the mottle out of it.
+- **Captures.** In Play, with the putting grid hidden, 1600 × 900, in `Saved/Automation/CutTurf/GreenMottle/`:
+  `training-play-before-nogrid`, `training-play-after` and `compare-training.png`. Box statistics on the lower centre:
+
+  | View | Before | After |
+  | --- | --- | --- |
+  | Close (3 m) | `4F6A27`, ±5.5% | `557027`, −6.1%/+5.6% |
+  | Mid (12 m) | `4F6928`, ±5% | `546F28`, −6.6%/+5.7% |
+  | Putting (1.2 m, eye at 35 cm) | `506B28`, −6.9%/+7.6% | `536E28`, −6.9%/+7.5% |
+  | Tee | `476022` | `476022` (unchanged) |
+
+  The box sits in one patch, so its mean moves with that patch. The patches and flecks read clearly in the mid and
+  close views.
+- **Shimmer.** Four stills of the close and putting views, lower 40%: 0.022–0.044% of pixels change by more than
+  3/255, and the mean difference is 0.9/255. That is inside the existing noise band (`training-play-after-shimmer`).
+- **Pending:** the owner's visual approval on Training, then `--release-green` for Hunter Ranch.
+
 ## Turf that follows its boundaries — 2026-12-02
 
 Training's spline boundaries could only be applied with a full rebuild. That rebuild took about 25 s, backed up and

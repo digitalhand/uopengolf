@@ -245,12 +245,13 @@ def gate(on):
 
 
 def palette():
-    """Re-apply the sample's tones, far rough shade and blade settings to every turf instance."""
+    """Re-apply the sample's tones, far rough shade and blade settings, and the green's mottle, to every turf instance."""
     fix, _, s = _modules()
     with s.course_helpers('/OpenGolfSavanna', fix.turf.CONTENT, fix.turf.OWNER):
         names = []
         for name, instance in fix.shading._instances():
             fix.shading.configure_training(instance)
+            fix.shading.configure_green_mottle(instance)
             if name.endswith('Blades'):
                 fix.shading.configure_blade(instance, name[len('MI_Turf'):-len('Blades')])
             else:
