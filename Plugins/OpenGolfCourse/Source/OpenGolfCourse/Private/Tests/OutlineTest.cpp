@@ -7,7 +7,8 @@
 #include "Components/SplineComponent.h"
 #include "UObject/Package.h"
 
-namespace
+// Named, not anonymous: in a unity build an anonymous namespace's Square and L clash with other tests' names.
+namespace OutlineTestDetail
 {
     const TArray<FVector2D> Square = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
     // An L: the notch at (5..10, 5..10) is outside.
@@ -53,6 +54,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOutlineOffsetTest, "UOpenGolf.Course.Outline.O
 
 bool FOutlineOffsetTest::RunTest(const FString& Parameters)
 {
+    using namespace OutlineTestDetail;
     TestEqual(TEXT("A square grown by 1 is 12 a side"), OpenGolfOutline::SignedArea(OpenGolfOutline::Offset(Square, 1)), 144.0, 1e-9);
     TestEqual(TEXT("A square shrunk by 1 is 8 a side"), OpenGolfOutline::SignedArea(OpenGolfOutline::Offset(Square, -1)), 64.0, 1e-9);
     TArray<FVector2D> Clockwise = Square;

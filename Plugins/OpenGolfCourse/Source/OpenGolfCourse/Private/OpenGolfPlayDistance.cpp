@@ -16,6 +16,16 @@ FOpenGolfPlayDistance::FOpenGolfPlayDistance(const UOpenGolfTerrainDefinition& D
         if (Bounds.Intersect(Reach))
             Regions.Add({Bounds, Region.OutlineM});
     }
+    // Water the turf surrounds counts as play, as in UOpenGolfTerrainDefinition::DistanceFromPlay.
+    for (const FOpenGolfWaterBed& Bed : Definition.WaterBeds)
+    {
+        if (!Bed.SurroundedByTurf())
+            continue;
+        bHasPlayRegions = true;
+        const FBox2D Bounds(Bed.OutlineM);
+        if (Bounds.Intersect(Reach))
+            Regions.Add({Bounds, Bed.OutlineM});
+    }
 }
 
 double FOpenGolfPlayDistance::At(FVector2D PointM) const

@@ -82,6 +82,51 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water|Bed", meta = (ClampMin = "10", ClampMax = "5000", Units = "cm"))
     float BankWidthCm = 400.0f;
 
+    /**
+     * Width of a steep cut at the water's edge, in from the outline: with a freeboard of 15-25 cm it stands as a short
+     * bank of soil above the water, as round a maintained course pond. 0 leaves none.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water|Bed", meta = (ClampMin = "0", ClampMax = "200", Units = "cm"))
+    float LipWidthCm = 0.0f;
+
+    /**
+     * Let the adjoining turf run to the water over a natural bank (BankSlopeWidthCm), or round the crest of the lip
+     * without one. The turf surrounds the water as it does play: the rough and its blades reach round it on every side.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water|Shore")
+    bool bNaturalBank = false;
+
+    /**
+     * A natural bank's face, as round a maintained course pond: the turf rolls over a short lip and a bare bank falls
+     * from it, curving inward (steepest under the lip, easing out to the water). This is the face's run from the
+     * waterline to the turf where the bank is lowest (the freeboard); taller banks run further and stand steeper. It
+     * replaces the cut (LipWidthCm). 0 keeps the turf level to the edge.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water|Shore", meta = (ClampMin = "0", ClampMax = "500", Units = "cm", EditCondition = "bNaturalBank"))
+    float BankSlopeWidthCm = 0.0f;
+
+    /**
+     * Lowest a natural bank's face stands over the water at the outline. It wanders along the edge between this and
+     * BankFaceMaxCm, which moves the waterline in from the outline: the higher, the further.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water|Shore", meta = (ClampMin = "0", ClampMax = "100", Units = "cm", EditCondition = "bNaturalBank"))
+    float BankFaceMinCm = 4.0f;
+
+    /** Highest a natural bank's face stands over the water at the outline. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water|Shore", meta = (ClampMin = "0", ClampMax = "100", Units = "cm", EditCondition = "bNaturalBank"))
+    float BankFaceMaxCm = 12.0f;
+
+    /**
+     * Narrowest the bare shore gets: mud and dirt from the water's edge out into the turf, where grass keeps off. It
+     * still plays as the turf under it. 0 with ShoreMaxWidthCm 0 leaves no shore.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water|Shore", meta = (ClampMin = "0", ClampMax = "2000", Units = "cm"))
+    float ShoreMinWidthCm = 0.0f;
+
+    /** Widest the bare shore gets; its width wanders between the two along the edge. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water|Shore", meta = (ClampMin = "0", ClampMax = "2000", Units = "cm"))
+    float ShoreMaxWidthCm = 0.0f;
+
     /** The tag on every water body and its surface, for tools and queries that look for water. */
     static const FName WaterTag;
 
@@ -132,6 +177,7 @@ public:
     /**
      * Sets the level FreeboardCm below the lowest ground along the outline, and lays the outline on the surface. The
      * ground is the terrain definition's height where a terrain area covers the outline, else whatever is built there.
+     * A natural bank fits the ground as designed, whatever bed the terrain last carved: its slope is laid from the level.
      */
     UFUNCTION(CallInEditor, BlueprintCallable, Category = "Water|Level")
     void FitLevelToBanks();

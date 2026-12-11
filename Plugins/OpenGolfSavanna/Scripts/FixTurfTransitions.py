@@ -39,6 +39,7 @@ import turf_palette as palette
 import turf_shading as shading
 import turf_tiling as tiling
 import turf_roughs as roughs
+import training_shore as shore
 import savanna_assets as s
 
 MATERIALS = ['/OpenGolfSavanna/CutTurf/Materials/M_CutTurfSurface', '/OpenGolfSavanna/CutTurf/Materials/M_CutTurfBlades',
@@ -99,6 +100,8 @@ def mowing(enabled):
             weight = a.node(rough, ue.MaterialExpressionCustom, 'RoughWeight')
             a.output(rough, field.field_color(rough, (ground, ''), (weight, '')), ue.MaterialProperty.MP_BASE_COLOR)
             field.field_coverage(rough)
+            # The base colour output now skips the water's bare shore: lay it over again (training_shore.py).
+            shore.keep_shore(rough)
             for material in (surface, blades, rough):
                 a.finish_material(material)
         statistics(folder)

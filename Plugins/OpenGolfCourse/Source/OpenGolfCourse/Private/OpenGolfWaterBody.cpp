@@ -31,6 +31,7 @@ namespace
 {
     /** Outline samples stay this close to the curve. */
     constexpr double SampleToleranceCm = 5.0;
+    constexpr double NaturalBankToleranceCm = 0.5;
     const TCHAR* DefaultMaterialPath = TEXT("/OpenGolfCourse/Water/MI_GolfPond.MI_GolfPond");
     /** The plugin's own lake look, while the course kit's has not been built. */
     const TCHAR* PluginLakeMaterialPath = TEXT("/Water/Materials/WaterSurface/Water_Material_Lake.Water_Material_Lake");
@@ -44,17 +45,17 @@ namespace
 
 namespace
 {
-    /** The terrain's own height (world Z, cm) at a plan point, where one of Areas covers it. */
+    /**
+     * The terrain's own height (world Z, cm) at a plan point, where one of Areas covers it. With bBeforeBeds it is the
+     * ground as designed, before any water bed is carved: a natural bank's slope is laid from its level, so the level
+     * fits the ground it was cut from (and the beds the terrain holds may still be the last carve's).
+     */
     struct FTerrainHeights
     {
-        struct FArea
-        {
-            const UOpenGolfTerrainDefinition* Terrain;
-            FTransform ToWorld;
-        };
-        TArray<FArea> Areas;
+        TArray<TPair<const UOpenGolfTerrainDefinition*, FTransform>> Areas;
+        bool bBeforeBeds = false;
 
-        explicit FTerrainHeights(const UWorld* World)
+        explicit FTerrainHeights(const UWorld* World, bool bInBeforeBeds = false) : bBeforeBeds(bInBeforeBeds)
         {
             if (World)
                 for (TActorIterator<AOpenGolfTerrainArea> It(const_cast<UWorld*>(World)); It; ++It)
@@ -64,11 +65,14 @@ namespace
 
         TOptional<double> At(const FVector2D& PointCm, double NearZ) const
         {
-            for (const FArea& Area : Areas)
+            for (const auto& [Terrain, ToWorld] : Areas)
             {
-                const FVector2D LocalM(Area.ToWorld.InverseTransformPosition(FVector(PointCm, NearZ)) / 100.0);
-                if (FBox2D(Area.Terrain->MinimumM, Area.Terrain->MaximumM).IsInside(LocalM))
-                    return Area.ToWorld.TransformPosition(FVector(LocalM, Area.Terrain->HeightAt(LocalM)) * 100.0).Z;
+                const FVector2D LocalM(ToWorld.InverseTransformPosition(FVector(PointCm, NearZ)) / 100.0);
+                if (FBox2D(Terrain->MinimumM, Terrain->MaximumM).IsInside(LocalM))
+                {
+                    const double HeightM = bBeforeBeds ? Terrain->HeightBeforeWaterBeds(LocalM) : Terrain->HeightAt(LocalM);
+                    return ToWorld.TransformPosition(FVector(LocalM, HeightM) * 100.0).Z;
+                }
             }
             return {};
         }
@@ -120,7 +124,7 @@ double AOpenGolfWaterBody::GetLevelCm() const
 
 TArray<FVector2D> AOpenGolfWaterBody::GetOutlineCm() const
 {
-    return Outline ? OpenGolfOutline::SampleSpline(*Outline, SampleToleranceCm) : TArray<FVector2D>();
+    return Outline ? OpenGolfOutline::SampleSpline(*Outline, bNaturalBank ? NaturalBankToleranceCm : SampleToleranceCm) : TArray<FVector2D>();
 }
 
 bool AOpenGolfWaterBody::HoldsWaterAt(const FVector2D& PointCm) const
@@ -162,6 +166,14 @@ FOpenGolfWaterBed AOpenGolfWaterBody::MakeBed(const AOpenGolfTerrainArea& Area) 
     Bed.LevelM = ToWorld.InverseTransformPosition(GetActorLocation()).Z / 100.0;
     Bed.DepthM = BedDepthCm / 100.0;
     Bed.BankWidthM = BankWidthCm / 100.0;
+    Bed.LipWidthM = LipWidthCm / 100.0;
+    Bed.bNaturalBank = bNaturalBank;
+    Bed.BankSlopeWidthM = bNaturalBank ? BankSlopeWidthCm / 100.0 : 0.0;
+    Bed.BankHeightM = FreeboardCm / 100.0;
+    Bed.EdgeHeightMinM = FMath::Min(BankFaceMinCm, BankFaceMaxCm) / 100.0;
+    Bed.EdgeHeightMaxM = FMath::Max(BankFaceMinCm, BankFaceMaxCm) / 100.0;
+    Bed.ShoreMinWidthM = ShoreMinWidthCm / 100.0;
+    Bed.ShoreMaxWidthM = ShoreMaxWidthCm / 100.0;
     Bed.UpdateBounds();
     return Bed;
 }
@@ -190,6 +202,15 @@ TArray<FOpenGolfWaterBed> AOpenGolfWaterBody::CollectBeds(const AOpenGolfTerrain
 FString AOpenGolfWaterBody::BedFingerprint() const
 {
     FString Text = FString::Printf(TEXT("%s|%.1f|%.1f|%.1f"), *GetFName().ToString(), GetLevelCm(), BedDepthCm, BankWidthCm);
+    // Only a cut or a shore adds to it, so water without them keeps the fingerprint it was saved with.
+    if (LipWidthCm > 0)
+        Text += FString::Printf(TEXT("|lip %.1f"), LipWidthCm);
+    if (bNaturalBank)
+        Text += TEXT("|natural");
+    if (bNaturalBank && BankSlopeWidthCm > 0)
+        Text += FString::Printf(TEXT("|face %.1f/%.1f/%.1f/%.1f"), BankSlopeWidthCm, FreeboardCm, BankFaceMinCm, BankFaceMaxCm);
+    if (ShoreMinWidthCm > 0 || ShoreMaxWidthCm > 0)
+        Text += FString::Printf(TEXT("|shore %.1f-%.1f"), ShoreMinWidthCm, ShoreMaxWidthCm);
     for (const FVector2D& Point : GetOutlineCm())
         Text += FString::Printf(TEXT("|%.0f,%.0f"), Point.X, Point.Y);
     return Text;
@@ -406,7 +427,9 @@ void AOpenGolfWaterBody::FitLevelToBanks()
     if (!World || Edge.Num() < 3)
         return;
     double Lowest = TNumericLimits<double>::Max();
-    const FTerrainHeights Terrain(World);
+    // A natural bank fits the ground as designed: its slope is laid down from the level, and the finer outline can fall
+    // inside the previous coarse carve when the profile is applied.
+    const FTerrainHeights Terrain(World, bNaturalBank);
     for (const FVector2D& Point : Edge)
         if (const TOptional<double> Ground = GroundHeight(World, Terrain, Point, GetLevelCm()))
             Lowest = FMath::Min(Lowest, *Ground);

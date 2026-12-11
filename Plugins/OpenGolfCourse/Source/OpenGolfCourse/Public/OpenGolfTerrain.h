@@ -275,8 +275,9 @@ struct OPENGOLFCOURSE_API FOpenGolfBoundaryFace
 
 /**
  * A lake bed carved into the ground under a water body (AOpenGolfWaterBody), in terrain metres. Inside the water's edge
- * the ground eases from its own height at the edge down to DepthM below the surface, reached BankWidthM in; outside the
- * edge nothing changes, so the banks (and the level fitted to them) stay as they were.
+ * the ground eases from its own height at the edge down to DepthM below the surface, reached BankWidthM in. Outside the
+ * edge nothing changes, so the banks (and the level fitted to them) stay as they were, except that a natural bank's face
+ * falls from the turf outside it (BankSlopeWidthM).
  */
 USTRUCT(BlueprintType)
 struct OPENGOLFCOURSE_API FOpenGolfWaterBed
@@ -294,6 +295,53 @@ struct OPENGOLFCOURSE_API FOpenGolfWaterBed
     /** Width of the bank, from the water's edge to the full depth: steepest at the edge, level where it meets the bed. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
     double BankWidthM = 4.0;
+    /**
+     * Width of a cut at the water's edge, in from the outline: the ground drops steeply there to LipFootM below the
+     * surface, so the water's freeboard stands as a short bank of soil, then the bank eases on to the bed. 0 has no
+     * cut: the bank starts at the edge.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
+    double LipWidthM = 0.0;
+    /**
+     * A rounded lip with the adjoining turf running to its shore. The turf surrounds the water as it does play: the
+     * rough and its blades reach round it (UOpenGolfTerrainDefinition::DistanceFromPlay).
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water")
+    bool bNaturalBank = false;
+    /**
+     * A natural bank's face: the turf rolls over a short lip (LipRollM) and the bank falls from it, curving inward
+     * (steepest under the lip, easing to the water) to its foot FaceFootM under the water, then on down to the bed. This
+     * is the face's run from the waterline to the turf where the bank stands BankHeightM; a taller bank runs further and
+     * steeper. 0 keeps the turf at the ground's own height to the edge.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
+    double BankSlopeWidthM = 0.0;
+    /** The height of the bank BankSlopeWidthM is measured on: the lowest, where the level is fitted (the freeboard). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
+    double BankHeightM = 0.0;
+    /** Lowest a natural bank's face stands over the water at the water's edge. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
+    double EdgeHeightMinM = 0.0;
+    /** Highest a natural bank's face stands over the water at the water's edge; it wanders between the two with BankNoise. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
+    double EdgeHeightMaxM = 0.0;
+    /** How far below the surface a cut ends. */
+    static constexpr double LipFootM = 0.1;
+    /** How far below the surface a natural bank's face ends, where it is level. */
+    static constexpr double FaceFootM = 0.05;
+    /** Height over which a natural bank's face rolls into the turf at its top. */
+    static constexpr double LipRollM = 0.06;
+    /** The tallest bank a natural bank's face reaches the turf on: past that its run (CrestReachM) leaves the turf as is. */
+    static constexpr double FaceTallestM = 1.0;
+    /**
+     * Narrowest the bare shore around the water gets: the ground from the water's edge out to the shore's width is
+     * drawn as mud and dirt, and grass keeps off it. Both widths 0 leave no shore.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
+    double ShoreMinWidthM = 0.0;
+    /** Widest the bare shore gets; its width wanders between the two along the edge. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
+    double ShoreMaxWidthM = 0.0;
     /** The outline's plan bounds, for a quick miss; UpdateBounds fills it. */
     UPROPERTY()
     FBox2D BoundsM = FBox2D(ForceInit);
@@ -303,6 +351,41 @@ struct OPENGOLFCOURSE_API FOpenGolfWaterBed
     double Carve(FVector2D PointM, double Ground) const;
     /** Signed distance from the water's edge: negative inside. */
     double SignedDistance(FVector2D PointM) const;
+    /** The turf surrounds this water as it does play: a natural bank. */
+    bool SurroundedByTurf() const { return bNaturalBank && OutlineM.Num() >= 3; }
+    /**
+     * A natural bank's face is the parabola Level - FaceFootM + k (x - foot)^2 across the edge; this is k (per metre), or
+     * 0 without a face.
+     */
+    double BankCurvature() const;
+    /** How far outside the water's edge the bed changes the ground: a natural bank's face, else 0. */
+    double CrestReachM() const;
+    /** The furthest inside the water's edge a natural bank's face has its foot; 0 without a face. */
+    double FaceFootInsetM() const;
+    /**
+     * The bank's character near PointM, 0 to 1, wandering smoothly along the edge like a bank worn by the water: where
+     * it is high the shore is widest and the face tallest. The same wherever it is asked.
+     */
+    static double BankNoise(FVector2D PointM);
+    /**
+     * A natural bank's ground XM outside the water's edge (negative inside), nearest the edge at OnEdgeM, whose own
+     * height is Ground: the face rolling out of the turf, then the bank past its foot down to the bed. Needs a face.
+     */
+    double NaturalBank(FVector2D OnEdgeM, double XM, double Ground) const;
+    /**
+     * How far outside the water's edge a natural bank's face, nearest the edge at OnEdgeM, starts to roll into turf of
+     * height Ground (negative inside); 0 without a face or where the ground stands no higher than the edge.
+     */
+    double FaceTopM(FVector2D OnEdgeM, double Ground) const;
+    /** The bed has a bare shore. */
+    bool HasShore() const { return FMath::Max(ShoreMinWidthM, ShoreMaxWidthM) > 0; }
+    /** Width of the bare shore near PointM: between the two widths, wandering smoothly along the edge; 0 without one. */
+    double ShoreWidthAt(FVector2D PointM) const;
+    /**
+     * Signed distance from the bare shore's outer edge: negative on the shore or in the water. A natural bank's shore
+     * runs up its face to the lip, which depends on the ground's own height there (Ground); other beds ignore it.
+     */
+    double ShoreDistance(FVector2D PointM, double Ground) const;
 };
 
 /** One scattered vegetation instance: world transform and a seed for mesh selection. */
@@ -413,20 +496,42 @@ public:
      * squares (BuildCourseTile), so the single detailed area's alignment and sample budget do not apply to them.
      */
     bool ValidateElevation(FString& Error) const;
+    /** Designed ground before ponds carve their beds, for fitting a water level to its bank. */
+    double HeightBeforeWaterBeds(FVector2D PointM) const;
     double HeightAt(FVector2D PointM) const;
     FVector NormalAt(FVector2D PointM) const;
     UOpenGolfSurfacePreset* SurfaceAt(FVector2D PointM) const;
-    /** Distance to the nearest region that is not rough; infinite when there is none. */
+    /**
+     * Distance to the nearest region that is not rough, or to water the turf surrounds (FOpenGolfWaterBed::
+     * SurroundedByTurf); 0 inside either, infinite when there is neither.
+     */
     double DistanceFromPlay(FVector2D PointM) const;
     /** Signed distance from the tee box: negative inside, infinite without one. */
     double TeeBoxDistance(FVector2D PointM) const;
     /**
      * Signed distance from the ground vegetation keeps off: the tee box, the regions whose preset sets
-     * bKeepVegetationOff, and the water beds. Negative inside, infinite without any.
+     * bKeepVegetationOff, and the water beds with their bare shores. Negative inside, infinite without any.
      */
-    double KeepOutDistance(FVector2D PointM) const;
+    double KeepOutDistance(FVector2D PointM) const { return KeepOutDistance(PointM, true); }
+    /** KeepOutDistance, leaving out the water the turf surrounds (natural banks) unless bWithNaturalBanks. */
+    double KeepOutDistance(FVector2D PointM, bool bWithNaturalBanks) const;
     /** Signed distance from the nearest water bed's edge: negative inside, infinite without any. */
     double WaterDistance(FVector2D PointM) const;
+    /**
+     * Signed distance from the outer edge of the nearest water bed's bare shore (FOpenGolfWaterBed::ShoreDistance):
+     * negative on the shore or in the water, infinite without any water. Equal to WaterDistance where no bed has a shore.
+     */
+    double ShoreDistance(FVector2D PointM) const;
+    /**
+     * The shore and the water baked on a grid for the ground's shader: Width x Height texel centres spread evenly over
+     * MinM..MaxM (terrain metres), row zero at the minimum Y. Three floats per texel: ShoreDistance, WaterDistance, then
+     * the nearest bed's water level (terrain metres), so the shader can tell how high a point stands above the water.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Terrain|Water")
+    TArray<float> ShoreField(FVector2D MinM, FVector2D MaxM, int32 Width, int32 Height) const;
+    /** The plan box (terrain metres) of every bed that has a shore, grown by its widest shore; invalid when none has. */
+    UFUNCTION(BlueprintCallable, Category = "Terrain|Water")
+    FBox2D ShoreBounds() const;
     UFUNCTION(BlueprintPure, Category = "Terrain")
     double DistanceFromSurface(FVector2D PointM, EOpenFairwaySurface Surface) const;
     static bool Contains(const TArray<FVector2D>& Outline, FVector2D Point);

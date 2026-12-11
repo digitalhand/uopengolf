@@ -19,6 +19,17 @@ namespace OpenGolfTerrainBoundaries
     constexpr double EdgeSpacingM = 0.5;
     /** Interior points closer than this to a face edge are left out. */
     constexpr double EdgeClearanceM = 0.05;
+    /**
+     * Round water with a cut at its edge (FOpenGolfWaterBed::LipWidthM) or a natural bank's face the ground is finer:
+     * rows of points along the cut's middle and foot, or across the face every FaceRowSpacingM, this far apart, and a
+     * grid this fine over the bank from ShoreBandOutsideM outside the outline (or the face's reach, when wider) to
+     * ShoreBandInsideM past the cut's foot, or past the face's down to the bed (BankWidthM, when wider).
+     */
+    constexpr double ShoreRowSpacingM = 0.1;
+    constexpr double FaceRowSpacingM = 0.04;
+    constexpr double ShoreGridM = 0.25;
+    constexpr double ShoreBandOutsideM = 1.0;
+    constexpr double ShoreBandInsideM = 1.5;
 
     struct FGround
     {

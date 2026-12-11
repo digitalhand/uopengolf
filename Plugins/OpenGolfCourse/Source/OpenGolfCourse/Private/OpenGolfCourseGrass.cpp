@@ -62,11 +62,22 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
     const double Yaw = FMath::DegreesToRadians(TerrainYawDeg);
     const bool bTaperRough = P.Surface == EOpenFairwaySurface::Rough && P.RoughEdgeTaperM > 0;
     const bool bVisualCollar = P.Surface == EOpenFairwaySurface::Rough && P.VisualFairwayCollarWidthM > 0;
+    // The mower cannot reach a natural bank's crest, so its last blades stand a little longer and hang over the lip;
+    // the same soil edge as placement measures it.
+    constexpr double BankFringeM = 0.3, BankFringeScale = 1.15;
+    TArray<TPair<const FOpenGolfWaterBed*, FBox2D>> NaturalBanks;
+    for (const FOpenGolfWaterBed& Bed : WaterBeds)
+        if (Bed.SurroundedByTurf())
+            NaturalBanks.Emplace(&Bed, FBox2D(Bed.OutlineM).ExpandBy(BankFringeM + FMath::Max(Bed.ShoreMinWidthM, Bed.ShoreMaxWidthM) + Bed.CrestReachM()));
     // A banded preset only looks near play; boxes reject far cells before any outline is measured.
     TArray<FBox2D> Play;
     for (const auto& Region : Regions)
         if (Region.Surface && (P.bUseDistanceSurface ? Region.Surface->Surface == P.DistanceSurface : Region.Surface->Surface != EOpenFairwaySurface::Rough) && Region.OutlineM.Num() >= 3)
             Play.Emplace(Region.OutlineM);
+    // Water the turf surrounds is play too (DistanceFromPlay).
+    if (!P.bUseDistanceSurface)
+        for (const auto& [Bed, BoundsM] : NaturalBanks)
+            Play.Emplace(Bed->OutlineM);
     // Each top cell draws from its own stream, so placing some squares again gives exactly the tiles a full placement would.
     FRandomStream Random(P.Seed);
     bool bOverBudget = false;
@@ -173,8 +184,9 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
             if (!Judge(FitBeyond(Edge, Clearance, Reach)))
                 return;
         }
-        // Boundary faces already hold the tee and every keep-off area as kinds of their own; water lies over the faces.
-        if (!Judge(FitBeyond(bByKind ? WaterDistance(Center) : KeepOutDistance(Center), Clearance, Reach)))
+        // Boundary faces already hold the tee and every keep-off area as kinds of their own; water and its bare shore lie
+        // over the faces.
+        if (!Judge(FitBeyond(bByKind ? ShoreDistance(Center) : KeepOutDistance(Center), Clearance, Reach)))
             return;
         double CollarDistance = 0;
         if (bVisualCollar)
@@ -208,11 +220,16 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
         if (bTaperRough)
         {
             const double FairwayEdge = bVisualCollar ? CollarDistance : DistanceFromSurface(Center, EOpenFairwaySurface::Fairway);
-            const double TeeScale = FMath::Lerp(0.45, 1.0, FMath::SmoothStep(0.0, double(P.RoughEdgeTaperM), KeepOutDistance(Center)));
+            // A natural bank's crest keeps its full blades; only the tee and the other keep-off ground taper them.
+            const double TeeScale = FMath::Lerp(0.45, 1.0, FMath::SmoothStep(0.0, double(P.RoughEdgeTaperM), KeepOutDistance(Center, false)));
             const double FairwayScale = FMath::Lerp(bVisualCollar ? 0.50 : 0.45, 1.0,
                 FMath::SmoothStep(0.0, double(P.RoughEdgeTaperM), FairwayEdge));
             HeightScale = FMath::Min(FairwayScale, TeeScale);
         }
+        for (const auto& [Bed, BoundsM] : NaturalBanks)
+            if (BoundsM.IsInsideOrOn(Center))
+                HeightScale *= FMath::Lerp(BankFringeScale, 1.0,
+                    FMath::SmoothStep(0.0, BankFringeM, FMath::Max(Bed->ShoreDistance(Center, HeightBeforeWaterBeds(Center)), 0.0)));
         // Quarter turns keep the square on the grid; the terrain's yaw keeps the grid on the terrain.
         Point.Transform = FTransform(GroundRotation(Normal, Yaw + HALF_PI * Random.RandHelper(4)),
             Position - Normal * P.TileSinkM * 100, FVector(1, 1, HeightScale));

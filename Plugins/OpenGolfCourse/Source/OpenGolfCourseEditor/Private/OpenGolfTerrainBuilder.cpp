@@ -741,7 +741,11 @@ bool UOpenGolfTerrainBuilder::SyncWaterBeds(AOpenGolfTerrainArea* Area)
     auto Same = [](const FOpenGolfWaterBed& A, const FOpenGolfWaterBed& B)
     {
         if (A.OutlineM.Num() != B.OutlineM.Num() || !FMath::IsNearlyEqual(A.LevelM, B.LevelM, 1e-4) ||
-            !FMath::IsNearlyEqual(A.DepthM, B.DepthM, 1e-4) || !FMath::IsNearlyEqual(A.BankWidthM, B.BankWidthM, 1e-4))
+            !FMath::IsNearlyEqual(A.DepthM, B.DepthM, 1e-4) || !FMath::IsNearlyEqual(A.BankWidthM, B.BankWidthM, 1e-4) ||
+            A.bNaturalBank != B.bNaturalBank || !FMath::IsNearlyEqual(A.LipWidthM, B.LipWidthM, 1e-4) ||
+            !FMath::IsNearlyEqual(A.BankSlopeWidthM, B.BankSlopeWidthM, 1e-4) || !FMath::IsNearlyEqual(A.BankHeightM, B.BankHeightM, 1e-4) ||
+            !FMath::IsNearlyEqual(A.EdgeHeightMinM, B.EdgeHeightMinM, 1e-4) || !FMath::IsNearlyEqual(A.EdgeHeightMaxM, B.EdgeHeightMaxM, 1e-4) ||
+            !FMath::IsNearlyEqual(A.ShoreMinWidthM, B.ShoreMinWidthM, 1e-4) || !FMath::IsNearlyEqual(A.ShoreMaxWidthM, B.ShoreMaxWidthM, 1e-4))
             return false;
         for (int32 I = 0; I < A.OutlineM.Num(); ++I)
             if (!A.OutlineM[I].Equals(B.OutlineM[I], 1e-4))

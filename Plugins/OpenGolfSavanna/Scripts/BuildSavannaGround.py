@@ -179,9 +179,12 @@ TGA_HEADER = 18
 
 
 def play_outlines(definition):
-    """The outlines a course's rough mask follows: every region that is not rough, in terrain metres."""
-    return [[(p.x, p.y) for p in region.outline_m] for region in definition.regions
-            if region.surface and region.surface.surface != ue.OpenFairwaySurface.ROUGH]
+    """The outlines a course's rough mask follows: every region that is not rough, and the water the turf surrounds
+    (a natural bank, as UOpenGolfTerrainDefinition::DistanceFromPlay), in terrain metres."""
+    regions = [[(p.x, p.y) for p in region.outline_m] for region in definition.regions
+               if region.surface and region.surface.surface != ue.OpenFairwaySurface.ROUGH]
+    return regions + [[(p.x, p.y) for p in bed.outline_m] for bed in definition.water_beds
+                      if bed.natural_bank and len(bed.outline_m) >= 3]
 
 
 def mask_source(name):

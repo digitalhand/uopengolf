@@ -189,9 +189,57 @@ bool FWaterBodyTest::RunTest(const FString& Parameters)
                 Bed.BoundsM.Min.Equals(FVector2D(-20, -10), 0.01) && Bed.BoundsM.Max.Equals(FVector2D(0, 10), 0.01));
         }
         const FString Before = Body->BedFingerprint();
+        TestFalse(TEXT("Natural bank requires opting in"), Body->bNaturalBank);
+        Body->bNaturalBank = true;
+        TestTrue(TEXT("The terrain bed receives the natural bank"), Body->MakeBed(*Area).bNaturalBank);
+        TestNotEqual(TEXT("Changing the bank style triggers regeneration"), Body->BedFingerprint(), Before);
+        Body->bNaturalBank = false;
         Body->BankWidthCm += 100.0f;
         TestNotEqual(TEXT("A changed bank changes the bed's fingerprint"), Body->BedFingerprint(), Before);
         Body->BankWidthCm -= 100.0f;
+        Body->ShoreMinWidthCm = 100.0f;
+        Body->ShoreMaxWidthCm = 400.0f;
+        TestNotEqual(TEXT("A bare shore changes it too"), Body->BedFingerprint(), Before);
+        if (const TArray<FOpenGolfWaterBed> Shored = AOpenGolfWaterBody::CollectBeds(*Area); Shored.Num() == 1)
+            TestTrue(TEXT("And its widths reach the bed, in metres"),
+                FMath::IsNearlyEqual(Shored[0].ShoreMinWidthM, 1.0) && FMath::IsNearlyEqual(Shored[0].ShoreMaxWidthM, 4.0));
+        Body->ShoreMinWidthCm = Body->ShoreMaxWidthCm = 0.0f;
+        TestEqual(TEXT("Without one it is as before"), Body->BedFingerprint(), Before);
+        // A refined or edited outline can land inside the previously baked cut.
+        Area->Definition->MinimumM = FVector2D(-50, -50);
+        Area->Definition->MaximumM = FVector2D(50, 50);
+        Area->Definition->WaterBeds = Beds;
+        AOpenGolfWaterBody* Edited = AddPond(World, Body->GetLevelCm(), 900.0);
+        Edited->bNaturalBank = true;
+        Edited->FreeboardCm = 10.0f;
+        Edited->FitLevelToBanks();
+        TestEqual(TEXT("The natural bank fits the designed 100 cm ground above the old cut"), Edited->GetLevelCm(), 90.0, 0.01);
+        // A natural bank's face is laid down from the level, which still sits the freeboard under the ground as designed;
+        // the face runs its width from the waterline to the top of a bank the freeboard tall, and its edge stands the
+        // face's height over the water.
+        const FString Level = Edited->BedFingerprint();
+        Edited->BankSlopeWidthCm = 30.0f;
+        Edited->BankFaceMinCm = 3.0f;
+        Edited->BankFaceMaxCm = 16.0f;
+        TestNotEqual(TEXT("A face changes the bed's fingerprint"), Edited->BedFingerprint(), Level);
+        const FOpenGolfWaterBed Sloped = Edited->MakeBed(*Area);
+        TestEqual(TEXT("The face reaches the bed, in metres"), Sloped.BankSlopeWidthM, 0.3, 1e-6);
+        TestEqual(TEXT("On a bank the freeboard tall"), Sloped.BankHeightM, 0.1, 1e-6);
+        TestTrue(TEXT("So the bed has a face"), Sloped.BankCurvature() > 0 && Sloped.CrestReachM() > 0.3);
+        TestEqual(TEXT("Its edge stands from the lowest face"), Sloped.EdgeHeightMinM, 0.03, 1e-6);
+        TestEqual(TEXT("Up to the tallest"), Sloped.EdgeHeightMaxM, 0.16, 1e-6);
+        const FString Face = Edited->BedFingerprint();
+        Edited->FreeboardCm = 20.0f;
+        TestNotEqual(TEXT("The freeboard shapes the face, so it changes the fingerprint too"), Edited->BedFingerprint(), Face);
+        Edited->FreeboardCm = 10.0f;
+        Edited->FitLevelToBanks();
+        TestEqual(TEXT("The level still fits the designed ground"), Edited->GetLevelCm(), 90.0, 0.01);
+        Edited->BankFaceMinCm = 20.0f;
+        TestTrue(TEXT("Faces given the wrong way round are taken in order"),
+            FMath::IsNearlyEqual(Edited->MakeBed(*Area).EdgeHeightMinM, 0.16, 1e-6) && FMath::IsNearlyEqual(Edited->MakeBed(*Area).EdgeHeightMaxM, 0.2, 1e-6));
+        Edited->bNaturalBank = false;
+        TestEqual(TEXT("Without a natural bank there is no face"), Edited->MakeBed(*Area).CrestReachM(), 0.0);
+        Edited->Destroy();
         Area->Definition->MinimumM = FVector2D(100, 100);
         Area->Definition->MaximumM = FVector2D(200, 200);
         TestEqual(TEXT("Water off an area's terrain carves nothing in it"), AOpenGolfWaterBody::CollectBeds(*Area).Num(), 0);
