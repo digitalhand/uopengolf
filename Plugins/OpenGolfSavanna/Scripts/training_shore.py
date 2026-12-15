@@ -38,6 +38,9 @@ TGA_HEADER = 18
 FIELD_NAME = 'T_TrainingShoreField'
 FAR_NAME = 'T_TrainingShoreFar'
 TEXTURES = 'CutTurf/Textures'
+FAR_PATH = f'/OpenGolfSavanna/{TEXTURES}/{FAR_NAME}'
+# A course built in squares (course_turf.py) bakes its own field beside its turf textures.
+COURSE_TEXTURES = 'Turf/Textures'
 # The look, as material parameter defaults (sRGB hex colours); tune them on MI_TurfRough, parameter group Shore.
 # The face's soil and stain are the reference photo's olive khaki (its 9A955A face, 807E4C waterline) at this turf's
 # brightness.
@@ -186,9 +189,9 @@ def _project():
     return Path(_unreal().Paths.project_dir()).resolve()
 
 
-def _import_field(a, path, name):
+def _import_field(a, path, name, folder=TEXTURES):
     ue = _unreal()
-    texture = a.import_asset(str(path), TEXTURES, name)
+    texture = a.import_asset(str(path), folder, name)
     # Uncompressed 8-bit channels keep the distance steps small, as the course field.
     for key, value in {'srgb': False, 'compression_settings': ue.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP,
                        'mip_gen_settings': ue.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE,
@@ -198,11 +201,10 @@ def _import_field(a, path, name):
 
 
 def far_texture():
-    """T_TrainingShoreFar, made when missing. Call inside the OpenGolfSavanna helpers."""
+    """T_TrainingShoreFar, made when missing (inside the OpenGolfSavanna helpers). Any course may point at it."""
     a, _, s = _assets()
-    path = a.asset_path(TEXTURES, FAR_NAME)
-    if _unreal().EditorAssetLibrary.does_asset_exist(path):
-        return s.required(path)
+    if _unreal().EditorAssetLibrary.does_asset_exist(FAR_PATH):
+        return s.required(FAR_PATH)
     source = _project() / 'Saved/AssetImport/CourseMasks' / f'{FAR_NAME}.tga'
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(far_tga())
@@ -283,9 +285,10 @@ def shore_material(material):
     return material
 
 
-def bake(definition):
-    """Bakes the definition's shores into T_TrainingShoreField. Returns (texture, (x, y, size x, size y)) in terrain
-    metres, or None when no water has a shore. Call inside the OpenGolfSavanna helpers."""
+def bake(definition, name=FIELD_NAME, folder=TEXTURES):
+    """Bakes the definition's shores into the texture name (T_TrainingShoreField) in folder of the helpers' mount.
+    Returns (texture, (x, y, size x, size y)) in terrain metres, or None when no water has a shore. Call inside the
+    helpers of the content it belongs to (OpenGolfSavanna for Training's)."""
     a, _, _ = _assets()
     box = definition.shore_bounds()
     if not box.get_editor_property('is_valid'):
@@ -294,10 +297,10 @@ def bake(definition):
     low, high = box.get_editor_property('min'), box.get_editor_property('max')
     low, high, width, height = field_grid((low.x, low.y), (high.x, high.y))
     values = definition.shore_field(ue.Vector2D(*low), ue.Vector2D(*high), width, height)
-    source = _project() / 'Saved/AssetImport/CourseMasks' / f'{FIELD_NAME}.tga'
+    source = _project() / 'Saved/AssetImport/CourseMasks' / f'{name}.tga'
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(tga(list(values), width, height))
-    texture = _import_field(a, source, FIELD_NAME)
+    texture = _import_field(a, source, name, folder)
     return texture, (low[0], low[1], high[0] - low[0], high[1] - low[1])
 
 
@@ -313,6 +316,20 @@ def configure(instance, baked):
     MAT.set_material_instance_scalar_parameter_value(instance, 'ShoreLevelRangeM', LEVEL_RANGE_M)
     MAT.update_material_instance(instance)
     return a.save(instance)
+
+
+def course_field_name(course):
+    return f'T_{course}_ShoreField'
+
+
+def configure_course(instance, definition, course):
+    """Points a course's rough ground instance (course_turf.py, a child of MI_TurfRough) at the course's own shore:
+    baked from its water into T_<Course>_ShoreField when a bed has a shore, else at no shore. Otherwise the instance
+    would read Training's field, in Training's terrain metres. Call inside the course's helpers (course_turf.mount).
+    Returns the shore's bounds, or None without one."""
+    baked = bake(definition, course_field_name(course), COURSE_TEXTURES)
+    configure(instance, baked)
+    return baked[1] if baked else None
 
 
 ROUGH_INSTANCE = '/OpenGolfSavanna/CutTurf/Materials/MI_TurfRough'

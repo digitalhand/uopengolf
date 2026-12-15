@@ -1,6 +1,6 @@
 # OpenFairway Physics
 
-Native C++ golf-ball physics for Unreal Engine 5.8, and an Unreal ball actor that uses Chaos only for
+Native C++ golf-ball physics for Unreal Engine 5.9, and an Unreal ball actor that uses Chaos only for
 contact queries. Paths are relative to the plugin root unless stated otherwise. How well it matches
 reference shots is in [Accuracy](Accuracy.md); validation runs are in the
 [phase status](../../../Docs/PhasesStatus.md).

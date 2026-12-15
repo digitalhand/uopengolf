@@ -211,6 +211,11 @@ def generated_tiles(root):
     return f"{root}/{GENERATED}/Tiles"
 
 
+def generated_backdrop(root):
+    """Where a course's backdrop meshes are built, one Backdrop_<GUID> folder per build."""
+    return f"{root}/{GENERATED}/Backdrop"
+
+
 def generated_water(root):
     """Where courses built before water bodies kept their lake meshes (Water_<GUID>/SM_Lake_NN). Nothing is built here
     now; MigrateCourseWater.py turns those lakes into water bodies and empties it."""
@@ -238,6 +243,14 @@ def water_body(descriptor):
 def lake(number):
     """Descriptor of the n-th lake (1-based): Lake01. Its water body is Water_Lake01 (water_body)."""
     return f"Lake{variant(number)}"
+
+
+OUT_OF_BOUNDS_FOLDER = "Rules/OutOfBounds"
+
+
+def out_of_bounds(line_id):
+    """Label of an out-of-bounds line's actor: "Property" -> OutOfBounds_Property, "hole 17 edge" -> OutOfBounds_Hole17Edge."""
+    return kind_label("OutOfBounds", line_id)
 
 
 def problems(name, prefixes=PREFIXES):

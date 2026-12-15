@@ -2,22 +2,22 @@
 """One-off for a course built before water bodies, such as Hunter Ranch: each lake, drawn as an SM_Lake_NN mesh,
 becomes an AOpenGolfWaterBody labelled Water_Lake01, Water_Lake02, ... in the Outliner folder Water. The outlines are
 the surveyed ones the course was built from, in its committed layout (Assets/Data/CourseDesign/<Course>/
-source_layout.json; corrections never move lakes). Each body follows its lake point for point, fits its level just
-under the lowest bank and carves its bed into the terrain (UOpenGolfTerrainBuilder::SyncWaterBeds). The ground squares
-the beds reach are rebuilt, the SM_Lake actors are removed, and the map and terrain are saved. Run it again with --saved, in a fresh editor, to delete the generated folders nothing uses any more: the lake
-meshes and the squares' earlier builds (a folder loaded in the session that replaced it is kept).
+source_layout.json) with the author's lake corrections (corrections.json "water", water_trace.py). Each body follows
+its lake point for point, fits its level just under the lowest bank and carves its bed into the terrain
+(UOpenGolfTerrainBuilder::SyncWaterBeds). The ground squares the beds reach are rebuilt, the SM_Lake actors are
+removed, and the map and terrain are saved. Run it again with --saved, in a fresh editor, to delete the generated
+folders nothing uses any more: the lake meshes and the squares' earlier builds (a folder loaded in the session that
+replaced it is kept).
 
 Run it headless with the editor closed (the map is otherwise open and locked):
 
     UnrealEditor-Cmd.exe <UOpenGolf.uproject> -unattended -nosplash -nopause -nosound -RenderOffscreen
         -DisablePlugins=ModelContextProtocol "-ExecCmds=\"py <this file> --map /HunterRanch/Course/L_HunterRanch,QUIT_EDITOR\""
 
-It writes what it did to Saved/MigrateCourseWater.txt. Run again on a migrated map, it fits the levels, carves the beds
-and rebuilds their squares once more.
+It writes what it did to Saved/MigrateCourseWater.txt. Run again on a migrated map, it lays each body on its lake as
+corrected, fits the levels, carves the beds and rebuilds the squares the old and new beds reach.
 """
 import argparse
-import json
-import math
 from pathlib import Path
 import sys
 
@@ -27,32 +27,16 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 import asset_naming as names  # noqa: E402
-from course_coordinates import unreal_xy  # noqa: E402
 import course_water  # noqa: E402
 import generated_folders  # noqa: E402
-import layout_snapshot  # noqa: E402
 
 REPORT = PROJECT / 'Saved/MigrateCourseWater.txt'
-# OpenGolfTerrainTiles::TileM: an imported course's ground is built in squares of this size, in terrain-local metres.
-TILE_M = 64.0
-# Rebuild a square that comes this close to a bed, so the squares either side of its edge agree.
-TILE_REACH_M = 2.0
 # The lake meshes courses were built with: SM_Lake_01.
 LAKE_MESH = 'SM_Lake_'
 
 
 def editor_actors():
     return ue.get_editor_subsystem(ue.EditorActorSubsystem)
-
-
-def surveyed_lakes(map_path):
-    """The lake outlines of the course whose map is map_path (L_<Course>), in world cm, from its committed layout."""
-    course = map_path.rsplit('/', 1)[1].removeprefix('L_')
-    layout = layout_snapshot.site_folder(course) / layout_snapshot.FILES[0]
-    if not layout.is_file():
-        raise RuntimeError(f'No committed layout for {course} at {layout}')
-    return [[ue.Vector2D(*unreal_xy(p, 100)) for p in lake['outline_m']]
-            for lake in json.loads(layout.read_text(encoding='utf-8')).get('water', [])]
 
 
 def lake_actors():
@@ -66,18 +50,6 @@ def lake_actors():
     return found
 
 
-def squares(beds):
-    """The ground squares, as (col, row), that the beds' outlines reach, in terrain-local metres."""
-    found = set()
-    for bed in beds:
-        xs = [p.x for p in bed.outline_m]
-        ys = [p.y for p in bed.outline_m]
-        for col in range(math.floor((min(xs) - TILE_REACH_M) / TILE_M), math.floor((max(xs) + TILE_REACH_M) / TILE_M) + 1):
-            for row in range(math.floor((min(ys) - TILE_REACH_M) / TILE_M), math.floor((max(ys) + TILE_REACH_M) / TILE_M) + 1):
-                found.add((col, row))
-    return sorted(found)
-
-
 def migrate(map_path, lines):
     level = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
     if not level.load_level(map_path):
@@ -89,14 +61,25 @@ def migrate(map_path, lines):
         raise RuntimeError(f'Expected one terrain area in {map_path}, found {len(areas)}')
     area = areas[0]
 
+    # The ground the old beds were carved in is rebuilt too, so water that moved leaves no hole behind.
+    before = [course_water.bed_box(bed) for bed in area.definition.get_editor_property('water_beds')]
+    lakes = course_water.corrected_lakes(map_path)
     bodies = [a for a in editor_actors().get_all_level_actors() if isinstance(a, ue.OpenGolfWaterBody)]
     if not bodies:
-        for index, outline in enumerate(surveyed_lakes(map_path), start=1):
+        for index, outline in enumerate(lakes, start=1):
             bodies.append(course_water.lake_body(outline, index))
             lines.append(f'{bodies[-1].get_actor_label()}: {len(outline)} outline points.')
         if not bodies:
             lines.append(f'{map_path} has no lakes; nothing to do.')
             return True
+    else:
+        # A migrated map follows its lakes as corrected: Water_Lake01 the first, and so on.
+        numbered = {names.water_body(names.lake(index)): outline for index, outline in enumerate(lakes, start=1)}
+        for body in bodies:
+            outline = numbered.get(str(body.get_actor_label()))
+            if outline:
+                course_water.set_outline(body, outline)
+                lines.append(f'{body.get_actor_label()}: {len(outline)} outline points.')
     for actor in lake_actors():
         lines.append(f'Removed {actor.get_actor_label()}.')
         editor_actors().destroy_actor(actor)
@@ -110,13 +93,8 @@ def migrate(map_path, lines):
     beds = list(area.definition.get_editor_property('water_beds'))
     lines.append(f'{len(beds)} water beds carved.')
 
-    tiles = squares(beds)
-    with ue.ScopedSlowTask(len(tiles), 'Carving the lake beds into the ground') as task:
-        for col, row in tiles:
-            task.enter_progress_frame(1)
-            # A bool function with an out parameter gives None when it fails, and otherwise its (empty) error.
-            if ue.OpenGolfTerrainBuilder.build_course_tile(area, ue.IntPoint(col, row), names.generated_tiles(root)) is None:
-                raise RuntimeError(f'Could not rebuild the ground square {col},{row}')
+    tiles = course_water.squares(before + [course_water.bed_box(bed) for bed in beds])
+    course_water.rebuild_squares(area, root, tiles)
     lines.append(f'{len(tiles)} ground squares rebuilt: {", ".join(f"{c},{r}" for c, r in tiles)}.')
 
     if not ue.EditorAssetLibrary.save_loaded_asset(area.definition, False):

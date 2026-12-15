@@ -245,5 +245,5 @@ FString SCourseConditions::DirectionCaption() const
         return FString();
     const FString Direction = WindDirectionLabel(RelativeFromDeg());
     // A single-hole course is read against its own target line; a layout names the hole the wind is read on.
-    return Current.Holes.IsEmpty() ? Direction : FString::Printf(TEXT("%s · hole %d"), *Direction, Current.Holes[0]);
+    return Current.Holes.IsEmpty() ? Direction : FString::Printf(TEXT("%s · hole %d"), *Direction, Shown->ScorecardNumber(Current.Holes[0] - 1));
 }

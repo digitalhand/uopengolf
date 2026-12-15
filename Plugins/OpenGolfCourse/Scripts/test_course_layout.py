@@ -9,8 +9,9 @@ except ImportError:  # The layout tools need GDAL's Python bindings; Unreal's Py
 
 if ogr:
     from course_layout import (FAIRWAY_FRINGE_GAP_M, FRINGE_CLEARANCE_M, FRINGE_MIN_WIDTH_M, FRINGE_WIDTH_M,
-                                     PLAY_AREA_CLEARANCE_M, PLAY_AREA_MARGIN_M, choose_cup, clean_regions, make_layout,
-                                     join_route, level_tees, place_tees, rings_from_ways, route_length_m, tee_pads)
+                                     PLAY_AREA_CLEARANCE_M, PLAY_AREA_MARGIN_M, TEE_WATER_CLEARANCE_M, box_tees,
+                                     boxes_by_hole, choose_cup, clean_regions, make_layout, join_route, level_tees,
+                                     place_tees, rings_from_ways, route_length_m, tee_colours, tee_pads)
 
 
 def box(x0, y0, x1, y1):
@@ -205,10 +206,63 @@ class TeeTests(unittest.TestCase):
         self.assertEqual(notes, [])
         self.assertTrue(40 <= tees["Red"][1] <= 43 or 9 <= tees["Red"][1] <= 12, tees["Red"])
 
+    def test_a_tee_in_a_lake_moves_to_dry_level_ground(self):
+        def wet(x, y):  # A lake 50 m across the route, from y 20 to 70.
+            return -25 <= x <= 25 and 20 <= y <= 70
+        tees, notes = level_tees(self.ROUTE, {"Blue": 300, "Red": 260}, {"Blue": [0, 0], "Red": [0, 36.6]}, flat, wet)
+        self.assertEqual(tees["Blue"], [0, 0])
+        self.assertEqual(notes, [])
+        self.assertFalse(wet(*tees["Red"]), tees["Red"])
+        self.assertLess(math.dist(tees["Red"], [0, 36.6]), 40)
+
+    def test_without_dry_ground_nearby_the_tee_stays_and_is_noted(self):
+        tees, notes = level_tees(self.ROUTE, {"Blue": 300}, {"Blue": [0, 0]}, flat, lambda _x, _y: True)
+        self.assertEqual(tees["Blue"], [0, 0])
+        self.assertIn("Blue tee", notes[0])
+        self.assertIn("dry", notes[0])
+
     def test_without_level_ground_nearby_the_tee_stays_and_is_noted(self):
         tees, notes = level_tees(self.ROUTE, {"Blue": 300}, {"Blue": [0, 0]}, lambda _x, _y: 0.3)
         self.assertEqual(tees["Blue"], [0, 0])
         self.assertIn("Blue tee", notes[0])
+
+    def boxes(self, *outlines, sets=()):
+        return [{"outline_m": outline, "sets": list(sets[i]) if i < len(sets) else []} for i, outline in enumerate(outlines)]
+
+    def test_each_set_stands_in_the_mapped_box_that_keeps_its_yardage(self):
+        yards = {"Blue": 300, "Red": 250}  # Red stands 45.7 m ahead of the back tee.
+        tees, notes = box_tees(self.ROUTE, yards, place_tees(self.ROUTE, yards),
+                               self.boxes(box(-5, -5, 5, 5), box(10, 40, 20, 52)))
+        self.assertEqual(tees["Blue"], [0, 0], "a set already standing in a box keeps its place")
+        self.assertTrue(polygon(box(11, 41, 19, 51)).Contains(point_at(tees["Red"])), tees["Red"])
+        self.assertAlmostEqual(tees["Red"][1], 50 * 0.9144, delta=1.0)
+        self.assertEqual(notes, [])
+
+    def test_a_set_no_mapped_box_fits_is_left_out(self):
+        yards = {"Blue": 300, "Red": 250}
+        tees, _ = box_tees(self.ROUTE, yards, place_tees(self.ROUTE, yards),
+                           self.boxes(box(-5, -5, 5, 5), box(10, 120, 20, 130)))
+        self.assertEqual(list(tees), ["Blue"])
+
+    def test_a_box_tagged_with_a_set_holds_that_set_whatever_its_yardage(self):
+        yards = {"Blue": 300, "White": 280, "Red": 250}
+        # The Red box stands 85 m ahead of the back tee, 39 m past Red's yardage; White fits the untagged box.
+        boxes = self.boxes(box(-5, -5, 5, 5), box(-4, 14, 4, 22), box(10, 80, 20, 90), sets=[["blue"], [], ["red"]])
+        tees, notes = box_tees(self.ROUTE, yards, place_tees(self.ROUTE, yards), boxes)
+        self.assertTrue(polygon(box(10, 80, 20, 90)).Contains(point_at(tees["Red"])), tees["Red"])
+        self.assertTrue(polygon(box(-4, 14, 4, 22)).Contains(point_at(tees["White"])), tees["White"])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("Red tee box stands", notes[0])
+
+    def test_tee_tags_name_sets_whatever_their_case(self):
+        self.assertEqual(tee_colours("Red; white"), ["red", "white"])
+        self.assertEqual(tee_colours(None), [])
+
+    def test_a_tee_box_beside_a_green_belongs_to_the_next_hole(self):
+        first = ([[0, 0], [0, 300]], {"Blue": 330, "Red": 300})
+        second = ([[20, 320], [200, 320]], {"Blue": 200, "Red": 170})
+        beside, back = self.boxes(box(14, 312, 26, 328), box(-4, -4, 4, 4))
+        self.assertEqual(boxes_by_hole([beside, back], {1: first, 2: second}), {2: [beside], 1: [back]})
 
     def test_tee_pads_line_up_with_the_route_and_merge_when_they_overlap(self):
         pads = tee_pads(7, self.ROUTE, {"Blue": [0, 0], "White": [0, 4], "Red": [0, 60]})
@@ -272,6 +326,72 @@ class MakeLayoutTests(unittest.TestCase):
             self.assertGreater(gap, PLAY_AREA_CLEARANCE_M - 1, region["id"])
         self.assertTrue(play.Contains(polygon(box(-20, 380, 20, 450))))
         self.assertFalse(play.Intersects(polygon(box(600, 0, 640, 40))))
+
+    def test_an_author_green_is_cleaned_like_a_mapped_one_and_takes_the_cup(self):
+        self.collection["features"] = [f for f in self.collection["features"] if f["id"] != "way/2"]
+        unmapped = make_layout(self.config, self.collection)
+        self.assertIn("no mapped green at the end of the route", unmapped["holes"][0]["review"])
+        corrections = {"features": {"author/green/1": {"surface": "green", "outline_m": box(-15, 270, 15, 300)}}}
+        layout = make_layout(self.config, self.collection, corrections=corrections)
+        self.assertNotIn("no mapped green at the end of the route", layout["holes"][0]["review"])
+        ids = {r["id"]: r["surface"] for r in layout["regions"]}
+        self.assertEqual(ids["author/green/1"], "green")
+        self.assertEqual(ids["fringe/author/green/1"], "fringe")
+        self.assertTrue(polygon(box(-15, 270, 15, 300)).Contains(point_at(layout["holes"][0]["cup_m"])))
+
+    def test_tees_are_kept_out_of_mapped_water(self):
+        self.collection["features"].append(self.area("way/6", "water", box(-30, 20, 30, 80)))
+        layout = make_layout(self.config, self.collection)
+        red = layout["holes"][0]["tees_m"]["Red"]  # 30 yd ahead of the back tee: 27.4 m, inside the lake.
+        lake = polygon(box(-30, 20, 30, 80))
+        self.assertGreaterEqual(lake.Distance(point_at(red)), TEE_WATER_CLEARANCE_M - 0.1, red)
+        for pad in self.tee_regions(layout, red):
+            self.assertGreater(lake.Distance(polygon(pad["outline_m"])), 1.0, "the whole pad is dry")
+        self.assertEqual(layout["holes"][0]["review"], [])
+
+    def test_tee_sets_stand_in_mapped_tee_boxes_which_are_their_pads(self):
+        self.collection["features"] += [self.area("way/7", "tee", box(-4, -6, 4, 6)),
+                                        self.area("way/8", "tee", box(6, 21, 14, 34))]
+        layout = make_layout(self.config, self.collection, slope_at=lambda _x, y: 0.3 if y < 100 else 0.0)  # Steep tees.
+        tees, hole = layout["holes"][0]["tees_m"], layout["holes"][0]
+        self.assertLess(math.dist(tees["Blue"], [0, 0]), 0.05)
+        self.assertAlmostEqual(tees["Red"][1], 30 * 0.9144, delta=1.0)
+        self.assertEqual(sorted(r["id"] for r in layout["regions"] if r["surface"] == "tee"), ["way/7", "way/8"])
+        self.assertEqual(hole["review"], [], "a mapped box is level ground whatever the survey says")
+
+    def test_a_set_no_mapped_box_fits_gets_a_pad_along_the_route_and_a_note(self):
+        self.collection["features"].append(self.area("way/7", "tee", box(-4, -6, 4, 6)))
+        layout = make_layout(self.config, self.collection)
+        hole = layout["holes"][0]
+        self.assertEqual(hole["review"], ["no mapped tee box fits Red (270 yd)"])
+        self.assertEqual([r["id"] for r in self.tee_regions(layout, hole["tees_m"]["Red"])], ["tee/1/Red"])
+
+    def test_a_tee_tag_from_the_map_names_the_set_its_box_holds_even_well_off_the_line(self):
+        tagged = self.area("way/8", "tee", box(-49, 21, -41, 34))  # 45 m left of the line, 27 m ahead.
+        tagged["properties"]["tee"] = "red"
+        self.collection["features"] += [self.area("way/7", "tee", box(-4, -6, 4, 6)), tagged]
+        layout = make_layout(self.config, self.collection)
+        self.assertTrue(polygon(box(-49, 21, -41, 34)).Contains(point_at(layout["holes"][0]["tees_m"]["Red"])))
+        self.assertEqual(layout["holes"][0]["review"], [])
+        del tagged["properties"]["tee"]  # Untagged, it is too far off the line to be this hole's.
+        layout = make_layout(self.config, self.collection)
+        self.assertFalse(polygon(box(-49, 21, -41, 34)).Contains(point_at(layout["holes"][0]["tees_m"]["Red"])))
+
+    def test_a_mapped_tee_area_too_large_for_a_tee_box_holds_no_tee_set(self):
+        self.collection["features"].append(self.area("way/9", "tee", box(-40, -20, 40, 60)))  # 6,400 m2, a fairway.
+        layout = make_layout(self.config, self.collection)
+        self.assertEqual(layout["holes"][0]["review"], [])
+        self.assertAlmostEqual(layout["holes"][0]["tees_m"]["Red"][1], 30 * 0.9144, delta=0.05)
+
+    def test_an_estimate_the_map_now_holds_is_left_out_and_listed(self):
+        corrections = {"features": {"author/green/1": {"surface": "green", "outline_m": box(-12, 268, 12, 298)},
+                                    "author/fairway/1": {"surface": "fairway", "outline_m": box(-10, 100, 10, 200)}}}
+        layout = make_layout(self.config, self.collection, corrections=corrections)
+        self.assertEqual(layout["mapped_estimates"], {"author/green/1": "way/2"})
+        ids = {r["id"] for r in layout["regions"]}
+        self.assertNotIn("author/green/1", ids)
+        self.assertIn("author/fairway/1", ids)
+        self.assertNotIn("mapped_estimates", make_layout(self.config, self.collection))
 
     def test_corrections_for_a_hole_the_course_lacks_fail(self):
         with self.assertRaises(ValueError):

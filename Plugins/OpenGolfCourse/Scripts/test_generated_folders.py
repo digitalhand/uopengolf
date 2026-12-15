@@ -75,6 +75,11 @@ class RunFolderNameTests(unittest.TestCase):
         self.assertFalse(is_run_folder("Water_01A20F3A24AE785298BF8625BD59E809"))
         self.assertFalse(is_run_folder("Water_1_1_01A20F3A24AE785298BF8625BD59E809", prefixes=COURSE_PREFIXES))
 
+    def test_course_backdrop_folders_are_run_folders(self):
+        self.assertTrue(is_run_folder("Backdrop_01A20F3A24AE785298BF8625BD59E809", prefixes=COURSE_PREFIXES))
+        self.assertFalse(is_run_folder("Backdrop_01A20F3A24AE785298BF8625BD59E809"))
+        self.assertFalse(is_run_folder("Backdrop_1_1_01A20F3A24AE785298BF8625BD59E809", prefixes=COURSE_PREFIXES))
+
     def test_malformed_course_tile_names_are_not_run_folders(self):
         for name in ("Tile_01A20F3A24AE785298BF8625BD59E809", "Tile_-1_01A20F3A24AE785298BF8625BD59E809",
                      "Tile_a_1_01A20F3A24AE785298BF8625BD59E809", "Tile_1_1_01a20f3a24ae785298bf8625bd59e809",

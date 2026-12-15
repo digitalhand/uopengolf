@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "HoleMap/HoleMapLabels.h"
 #include "OpenFairwayBall.h"
+#include "OpenGolfOutOfBounds.h"
 #include "OpenGolfSettings.h"
 #include "OpenGolfTerrain.h"
 #include "UI/Common/HudPen.h"
@@ -145,6 +146,21 @@ int32 SHoleMinimap::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const 
         FSlateDrawElement::MakeBox(Out, HeatMapLayer,
             Geometry.ToPaintGeometry(FVector2f(HeatMap.GetSizeCm() * CmToMap), FSlateLayoutTransform(Corner)), HeatMapBrush,
             ESlateDrawEffect::None, FLinearColor(1, 1, 1, GreenGridLook::HeatMapOpacity));
+    }
+
+    // Out of bounds: the lines played on this hole, white as their stakes, under the tee and the pin.
+    for (const AOpenGolfOutOfBounds* Line : AOpenGolfOutOfBounds::ForHole(Mode->GetWorld(), Mode->GetHoleNumber()))
+    {
+        TArray<FVector2f> Points;
+        Points.Reserve(Line->GetOutlineCm().Num() + 1);
+        for (const FVector2D& Point : Line->GetOutlineCm())
+            Points.Add(ToMap(Point, Size));
+        if (Points.IsEmpty())
+            continue;
+        // A copy: TArray::Add refuses a reference into the array it grows.
+        const FVector2f First = Points[0];
+        Points.Add(First);
+        Pen.OutlinedLine(MoveTemp(Points), Ink, 3.5f, White, 1.5f);
     }
 
     const FVector2f Tee = ToMap(FVector2D(Range->GetTeeLocation()), Size);

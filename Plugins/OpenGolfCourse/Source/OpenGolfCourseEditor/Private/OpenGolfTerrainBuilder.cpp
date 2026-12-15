@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfTerrainBuilder.h"
+#include "OpenGolfTerrainBuilderShared.h"
 #include "OpenGolfTerrainTiles.h"
 #include "OpenGolfTerrainBoundaries.h"
 #include "OpenGolfBoundaryIndex.h"
@@ -35,18 +36,8 @@
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, OpenGolfCourseEditor)
 
-namespace
+namespace OpenGolfTerrainBuild
 {
-    using UE::Geometry::FIndex2i;
-    using UE::Geometry::FIndex3i;
-    const FName GeneratedTag = AOpenGolfTerrainArea::GeneratedTag;
-    /**
-     * Distance field resolution of a ground square. At the default density a 64 m square asks for 1,280 voxels a side
-     * and hits the 126 cap: about 2 MB and seconds of "Preparing Mesh Cards" per mesh, for ground only Lumen reads
-     * (off unless a player turns it on). 0.05 gives 63 voxels, about 1 m, for an eighth of the time and memory.
-     */
-    constexpr float TileDistanceFieldResolutionScale = 0.05f;
-
     bool SaveAsset(UObject* Asset)
     {
         UPackage* Package = Asset->GetOutermost();
@@ -73,10 +64,96 @@ namespace
     void OwnActor(AActor* Actor, AOpenGolfTerrainArea* Area, const FString& Label, const FString& Folder)
     {
         Actor->SetOwner(Area);
-        Actor->Tags.AddUnique(GeneratedTag);
+        Actor->Tags.AddUnique(AOpenGolfTerrainArea::GeneratedTag);
         Actor->SetActorLabel(Label);
         Actor->SetFolderPath(FName(*Folder));
     }
+
+    /** Destroys the area's generated actors tagged Tag, which a rebuild replaces, and forgets any already gone. */
+    void RemoveTagged(AOpenGolfTerrainArea* Area, FName Tag)
+    {
+        Area->GeneratedActors.RemoveAll([Area, Tag](AActor* Actor)
+        {
+            if (!IsValid(Actor)) return true;
+            if (Actor->GetOwner() != Area || !Actor->ActorHasTag(Tag)) return false;
+            Area->GetWorld()->DestroyActor(Actor);
+            return true;
+        });
+    }
+
+    /** A ground actor showing Mesh, labelled with the mesh's name and keyed for rebuilds by Tag. */
+    AStaticMeshActor* SpawnGround(AOpenGolfTerrainArea* Area, UStaticMesh* Mesh, UOpenGolfSurfacePreset* Preset, FName Tag, bool bCollision, const FString& Folder)
+    {
+        auto* Actor = Area->GetWorld()->SpawnActor<AStaticMeshActor>();
+        OwnActor(Actor, Area, Mesh->GetName(), Folder);
+        Actor->Tags.Add(Tag);
+        Actor->SetActorTransform(Area->GetActorTransform());
+        auto* Component = Actor->GetStaticMeshComponent();
+        Component->SetStaticMesh(Mesh);
+        Component->SetCollisionProfileName(bCollision ? TEXT("BlockAll") : TEXT("NoCollision"));
+        Component->SetCanEverAffectNavigation(false);
+        if (Preset)
+            Component->SetPhysMaterialOverride(Physical(Preset));
+        else
+            Component->SetCastShadow(false);
+        Area->GeneratedActors.Add(Actor);
+        return Actor;
+    }
+
+    bool ReadElevationGrid(const FString& Filename, int64 MaxBytes, FOpenGolfElevationGrid& Out, FString& Error)
+    {
+        TArray<uint8> Bytes;
+        if (IFileManager::Get().FileSize(*Filename) > MaxBytes || !FFileHelper::LoadFileToArray(Bytes, *Filename) ||
+            Bytes.Num() < 36 || FMemory::Memcmp(Bytes.GetData(), "OGE1", 4))
+        {
+            Error = TEXT("Select a prepared course elevation file.");
+            return false;
+        }
+        FMemoryReader Reader(Bytes);
+        Reader.Seek(4);
+        double X, Y;
+        Reader << Out.Size.X << Out.Size.Y << X << Y << Out.SpacingM;
+        if (Out.Size.X < 2 || Out.Size.Y < 2 || int64(Out.Size.X) * Out.Size.Y != (Bytes.Num() - 36) / 4 || (Bytes.Num() - 36) % 4 ||
+            !(Out.SpacingM > 0))
+        {
+            Error = TEXT("The elevation grid has the wrong size.");
+            return false;
+        }
+        Out.OriginM = FVector2D(X, Y);
+        Out.HeightsM.SetNumUninitialized(Out.Size.X * Out.Size.Y);
+        Reader.Serialize(Out.HeightsM.GetData(), Bytes.Num() - 36);
+        return true;
+    }
+}
+using namespace OpenGolfTerrainBuild;
+
+double FOpenGolfElevationGrid::HeightAt(FVector2D PointM) const
+{
+    const FVector2D Grid = (PointM - OriginM) / SpacingM;
+    const double X = FMath::Clamp(Grid.X, 0.0, double(Size.X - 1));
+    const double Y = FMath::Clamp(Grid.Y, 0.0, double(Size.Y - 1));
+    const int32 Col = FMath::Min(FMath::FloorToInt(X), Size.X - 2);
+    const int32 Row = FMath::Min(FMath::FloorToInt(Y), Size.Y - 2);
+    const int32 A = Row * Size.X + Col, B = A + Size.X;
+    return FMath::Lerp(FMath::Lerp(HeightsM[A], HeightsM[A + 1], X - Col), FMath::Lerp(HeightsM[B], HeightsM[B + 1], X - Col), Y - Row);
+}
+
+FBox2D FOpenGolfElevationGrid::BoundsM() const
+{
+    return FBox2D(OriginM, OriginM + FVector2D(Size.X - 1, Size.Y - 1) * SpacingM);
+}
+
+namespace
+{
+    using UE::Geometry::FIndex2i;
+    using UE::Geometry::FIndex3i;
+    const FName GeneratedTag = AOpenGolfTerrainArea::GeneratedTag;
+    /**
+     * Distance field resolution of a ground square. At the default density a 64 m square asks for 1,280 voxels a side
+     * and hits the 126 cap: about 2 MB and seconds of "Preparing Mesh Cards" per mesh, for ground only Lumen reads
+     * (off unless a player turns it on). 0.05 gives 63 voxels, about 1 m, for an eighth of the time and memory.
+     */
+    constexpr float TileDistanceFieldResolutionScale = 0.05f;
 
     uint16 EncodeHeight(double HeightM)
     {
@@ -616,34 +693,22 @@ bool UOpenGolfTerrainBuilder::RebuildSurfaceMeshes(AOpenGolfTerrainArea* Area, c
 
 bool UOpenGolfTerrainBuilder::ImportElevation(UOpenGolfTerrainDefinition* Definition, const FString& Filename, FString& Error)
 {
-    TArray<uint8> Bytes;
-    if (!Definition || IFileManager::Get().FileSize(*Filename) > 64000036 ||
-        !FFileHelper::LoadFileToArray(Bytes, *Filename) || Bytes.Num() < 36 || FMemory::Memcmp(Bytes.GetData(), "OGE1", 4))
+    FOpenGolfElevationGrid Grid;
+    if (!Definition || !ReadElevationGrid(Filename, 64000036, Grid, Error))
     {
         Error = TEXT("Select a terrain definition and a prepared course elevation file.");
         return false;
     }
-    FMemoryReader Reader(Bytes);
-    Reader.Seek(4);
-    FIntPoint Size;
-    double X, Y, Spacing;
-    Reader << Size.X << Size.Y << X << Y << Spacing;
-    if (Size.X < 2 || Size.Y < 2 || int64(Size.X) * Size.Y != (Bytes.Num() - 36) / 4 || (Bytes.Num() - 36) % 4)
-    {
-        Error = TEXT("The elevation grid has the wrong size.");
-        return false;
-    }
     auto* Candidate = DuplicateObject<UOpenGolfTerrainDefinition>(Definition, GetTransientPackage());
-    Candidate->ElevationSize = Size;
-    Candidate->ElevationOriginM = FVector2D(X, Y);
-    Candidate->ElevationSpacingM = Spacing;
-    Candidate->ElevationM.SetNumUninitialized(Size.X * Size.Y);
-    Reader.Serialize(Candidate->ElevationM.GetData(), Bytes.Num() - 36);
+    Candidate->ElevationSize = Grid.Size;
+    Candidate->ElevationOriginM = Grid.OriginM;
+    Candidate->ElevationSpacingM = Grid.SpacingM;
+    Candidate->ElevationM = MoveTemp(Grid.HeightsM);
     if (!Candidate->ValidateElevation(Error))
         return false;
     FScopedTransaction Transaction(NSLOCTEXT("OpenGolfCourse", "ImportElevation", "Import course elevation"));
     Definition->Modify();
-    Definition->ElevationSize = Size;
+    Definition->ElevationSize = Candidate->ElevationSize;
     Definition->ElevationOriginM = Candidate->ElevationOriginM;
     Definition->ElevationSpacingM = Candidate->ElevationSpacingM;
     Definition->ElevationM = MoveTemp(Candidate->ElevationM);
@@ -651,38 +716,6 @@ bool UOpenGolfTerrainBuilder::ImportElevation(UOpenGolfTerrainDefinition* Defini
     return true;
 }
 
-namespace
-{
-    /** Destroys the area's generated actors tagged Tag, which a rebuild replaces, and forgets any already gone. */
-    void RemoveTagged(AOpenGolfTerrainArea* Area, FName Tag)
-    {
-        Area->GeneratedActors.RemoveAll([Area, Tag](AActor* Actor)
-        {
-            if (!IsValid(Actor)) return true;
-            if (Actor->GetOwner() != Area || !Actor->ActorHasTag(Tag)) return false;
-            Area->GetWorld()->DestroyActor(Actor);
-            return true;
-        });
-    }
-
-    /** A ground actor showing Mesh, labelled with the mesh's name and keyed for rebuilds by Tag. */
-    void SpawnGround(AOpenGolfTerrainArea* Area, UStaticMesh* Mesh, UOpenGolfSurfacePreset* Preset, FName Tag, bool bCollision, const FString& Folder)
-    {
-        auto* Actor = Area->GetWorld()->SpawnActor<AStaticMeshActor>();
-        OwnActor(Actor, Area, Mesh->GetName(), Folder);
-        Actor->Tags.Add(Tag);
-        Actor->SetActorTransform(Area->GetActorTransform());
-        auto* Component = Actor->GetStaticMeshComponent();
-        Component->SetStaticMesh(Mesh);
-        Component->SetCollisionProfileName(bCollision ? TEXT("BlockAll") : TEXT("NoCollision"));
-        Component->SetCanEverAffectNavigation(false);
-        if (Preset)
-            Component->SetPhysMaterialOverride(Physical(Preset));
-        else
-            Component->SetCastShadow(false);
-        Area->GeneratedActors.Add(Actor);
-    }
-}
 
 bool UOpenGolfTerrainBuilder::BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPoint Tile, const FString& OutputFolder, FString& Error)
 {
@@ -745,7 +778,8 @@ bool UOpenGolfTerrainBuilder::SyncWaterBeds(AOpenGolfTerrainArea* Area)
             A.bNaturalBank != B.bNaturalBank || !FMath::IsNearlyEqual(A.LipWidthM, B.LipWidthM, 1e-4) ||
             !FMath::IsNearlyEqual(A.BankSlopeWidthM, B.BankSlopeWidthM, 1e-4) || !FMath::IsNearlyEqual(A.BankHeightM, B.BankHeightM, 1e-4) ||
             !FMath::IsNearlyEqual(A.EdgeHeightMinM, B.EdgeHeightMinM, 1e-4) || !FMath::IsNearlyEqual(A.EdgeHeightMaxM, B.EdgeHeightMaxM, 1e-4) ||
-            !FMath::IsNearlyEqual(A.ShoreMinWidthM, B.ShoreMinWidthM, 1e-4) || !FMath::IsNearlyEqual(A.ShoreMaxWidthM, B.ShoreMaxWidthM, 1e-4))
+            !FMath::IsNearlyEqual(A.ShoreMinWidthM, B.ShoreMinWidthM, 1e-4) || !FMath::IsNearlyEqual(A.ShoreMaxWidthM, B.ShoreMaxWidthM, 1e-4) ||
+            !FMath::IsNearlyEqual(A.GradeReachM, B.GradeReachM, 1e-4))
             return false;
         for (int32 I = 0; I < A.OutlineM.Num(); ++I)
             if (!A.OutlineM[I].Equals(B.OutlineM[I], 1e-4))

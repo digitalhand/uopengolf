@@ -27,6 +27,17 @@ public:
     static bool BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPoint Tile, const FString& OutputFolder, FString& Error);
 
     /**
+     * Builds the land and seabed around a course's squares, MinTile to MaxTile (exclusive, as the squares were built),
+     * out to the edge of BackdropFile (an OGE1 grid of the course's surroundings, prepare_course_backdrop.py), and
+     * replaces the previous backdrop. Inside the course's own elevation grid the ground follows the definition's heights,
+     * meeting the squares' outer edge vertex for vertex, and has collision; beyond it the ground follows BackdropFile,
+     * coarser with distance, and has none. Both use the definition's default surface.
+     */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static bool BuildBackdrop(AOpenGolfTerrainArea* Area, FIntPoint MinTile, FIntPoint MaxTile, const FString& BackdropFile,
+        const FString& OutputFolder, FString& Error);
+
+    /**
      * Writes the level's water beds (AOpenGolfWaterBody::CollectBeds) into Area's terrain definition, so the ground
      * built next is carved under the water, then fills every water body in the level over the ground as carved. True
      * when the beds changed: the definition is then modified, for the caller to save with the rest of its build. The

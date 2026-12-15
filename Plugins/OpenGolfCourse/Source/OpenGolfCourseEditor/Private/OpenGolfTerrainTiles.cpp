@@ -2,6 +2,8 @@
 #include "OpenGolfTerrainTiles.h"
 #include "CompGeom/Delaunay2.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfTerrainBoundaries.h"
+#include "OpenGolfWaterBanks.h"
 
 namespace
 {
@@ -39,11 +41,11 @@ namespace
         return A.X + (Y - A.Y) * (B.X - A.X) / (B.Y - A.Y);
     }
 
-    /** Moves a crossing onto the nearest regular edge vertex when it is closer than SnapM, so no sliver forms. */
-    double Snap(double Value, double SideStart)
+    /** Moves a crossing onto the nearest regular edge vertex when it is closer than Within, so no sliver forms. */
+    double Snap(double Value, double SideStart, double Within = SnapM)
     {
         const double Regular = SideStart + FMath::RoundToDouble((Value - SideStart) / EdgeSpacingM) * EdgeSpacingM;
-        return FMath::Abs(Regular - Value) < SnapM ? Regular : Value;
+        return FMath::Abs(Regular - Value) < Within ? Regular : Value;
     }
 
     /** The point where A-B enters or leaves Box through Side (0 west, 1 east, 2 south, 3 north). */
@@ -90,6 +92,29 @@ namespace
         const bool bAlongSide = (P.X == Q.X && (P.X == Box.Min.X || P.X == Box.Max.X)) ||
             (P.Y == Q.Y && (P.Y == Box.Min.Y || P.Y == Box.Max.Y));
         return P != Q && !bAlongSide;
+    }
+
+    /**
+     * Where a water bank's rows (OpenGolfWaterBanks::Rows) cross the square's sides. A neighbour sharing a side finds the
+     * same rows and crosses them through the same formula, so both put the same vertices on it and the bank's face runs
+     * across the seam as finely as it is sampled either side. Rows lie a few centimetres apart, so only crossings within
+     * a millimetre of a regular vertex move onto it.
+     */
+    void AddBankCrossings(const TArray<FVector2D>& Row, const FBox2D& Box, TArray<FVector2D>& Out)
+    {
+        constexpr double Within = 0.001;
+        for (int32 I = 0; I < Row.Num(); ++I)
+        {
+            const FVector2D A = Row[I], B = Row[(I + 1) % Row.Num()];
+            for (const double X : {Box.Min.X, Box.Max.X})
+                if ((A.X < X) != (B.X < X))
+                    if (const double Y = CrossY(A, B, X); Y > Box.Min.Y && Y < Box.Max.Y)
+                        Out.Emplace(X, Snap(Y, Box.Min.Y, Within));
+            for (const double Y : {Box.Min.Y, Box.Max.Y})
+                if ((A.Y < Y) != (B.Y < Y))
+                    if (const double X = CrossX(A, B, Y); X > Box.Min.X && X < Box.Max.X)
+                        Out.Emplace(Snap(X, Box.Min.X, Within), Y);
+        }
     }
 
     /** Sutherland-Hodgman: the outline cut to the square, used only to test which surface a point lies on. */
@@ -175,7 +200,7 @@ namespace
          * The square's edge loop: regular vertices plus every outline crossing, in order around the square. Points are
          * kept exactly as computed, never rebuilt from an offset, so a neighbour sharing the side gets the same bits.
          */
-        void AddBoundary(const FBox2D& Box, const TArray<FClipped>& Regions)
+        void AddBoundary(const FBox2D& Box, const TArray<FClipped>& Regions, const TArray<FVector2D>& Extra)
         {
             const int32 Steps = FMath::RoundToInt((Box.Max.X - Box.Min.X) / EdgeSpacingM);
             // Each side runs anticlockwise: south west to east, east south to north, north east to west, west north to south.
@@ -189,19 +214,28 @@ namespace
                 Sides[2].Emplace(T, FVector2D(Box.Max.X - T, Box.Max.Y));
                 Sides[3].Emplace(T, FVector2D(Box.Min.X, Box.Max.Y - T));
             }
-            auto AddCrossing = [&](FVector2D P)
+            // An extra point (a water bank's crossing) gives way to any vertex already within a tenth of a millimetre of it
+            // on its side, so no sliver forms; the outline crossings and regular vertices are always kept.
+            auto AddCrossing = [&](FVector2D P, bool bExtra)
             {
-                if (P.Y == Box.Min.Y) Sides[0].Emplace(P.X - Box.Min.X, P);
-                if (P.X == Box.Max.X) Sides[1].Emplace(P.Y - Box.Min.Y, P);
-                if (P.Y == Box.Max.Y) Sides[2].Emplace(Box.Max.X - P.X, P);
-                if (P.X == Box.Min.X) Sides[3].Emplace(Box.Max.Y - P.Y, P);
+                auto Put = [&](int32 Side, double T)
+                {
+                    if (!bExtra || !Sides[Side].ContainsByPredicate([T](const auto& E) { return FMath::Abs(E.Key - T) < 1e-4; }))
+                        Sides[Side].Emplace(T, P);
+                };
+                if (P.Y == Box.Min.Y) Put(0, P.X - Box.Min.X);
+                if (P.X == Box.Max.X) Put(1, P.Y - Box.Min.Y);
+                if (P.Y == Box.Max.Y) Put(2, Box.Max.X - P.X);
+                if (P.X == Box.Min.X) Put(3, Box.Max.Y - P.Y);
             };
             for (const auto& Region : Regions)
                 for (const auto& [P, Q] : Region.Pieces)
                 {
-                    AddCrossing(P);
-                    AddCrossing(Q);
+                    AddCrossing(P, false);
+                    AddCrossing(Q, false);
                 }
+            for (const FVector2D& P : Extra)
+                AddCrossing(P, true);
             TArray<int32> Loop;
             for (auto& Side : Sides)
             {
@@ -273,7 +307,13 @@ namespace
         return false;
     }
 
-    void AddGrid(FBuilder& Builder, const FBox2D& Square, const FBox2D& Area, double Spacing, const TArray<FClipped>& Regions, int32 Self)
+    bool InBank(const TArray<const FOpenGolfWaterBed*>& Banks, FVector2D P)
+    {
+        return Banks.ContainsByPredicate([P](const FOpenGolfWaterBed* Bed) { return OpenGolfWaterBanks::InBand(*Bed, P); });
+    }
+
+    void AddGrid(FBuilder& Builder, const FBox2D& Square, const FBox2D& Area, double Spacing, const TArray<FClipped>& Regions, int32 Self,
+        const TArray<const FOpenGolfWaterBed*>& Banks)
     {
         const double Border = EdgeSpacingM * 0.5;
         const double Start = Square.Min.X + Spacing * 0.5, StartY = Square.Min.Y + Spacing * 0.5;
@@ -287,7 +327,7 @@ namespace
                     continue;
                 if (Self != INDEX_NONE && !Inside(Regions[Self], P))
                     continue;
-                if (OwnedByFiner(Regions, Self, Spacing, P) || NearOutline(P, Regions, Spacing * 0.25))
+                if (OwnedByFiner(Regions, Self, Spacing, P) || NearOutline(P, Regions, Spacing * 0.25) || InBank(Banks, P))
                     continue;
                 Builder.Add(P);
             }
@@ -313,15 +353,34 @@ bool OpenGolfTerrainTiles::Triangulate(const UOpenGolfTerrainDefinition& D, FInt
         return false;
     }
     const TArray<FClipped> Regions = ClipRegions(D, Square);
+    // Water with a cut or a natural bank's face at its edge: its bank gets the fine ground Training's boundary ground
+    // gives it (OpenGolfWaterBanks), here and across the square's sides.
+    TArray<const FOpenGolfWaterBed*> Banks;
+    TArray<FVector2D> BankCrossings;
+    for (const FOpenGolfWaterBed& Bed : D.WaterBeds)
+        if (OpenGolfWaterBanks::NeedsFineGround(Bed) && OpenGolfWaterBanks::Bounds(Bed).Intersect(Square))
+        {
+            Banks.Add(&Bed);
+            for (const TArray<FVector2D>& Row : OpenGolfWaterBanks::Rows(Bed))
+                AddBankCrossings(Row, Square, BankCrossings);
+        }
     FBuilder Builder{Out.Points};
-    Builder.AddBoundary(Square, Regions);
+    Builder.AddBoundary(Square, Regions, BankCrossings);
     for (const auto& Region : Regions)
         for (const auto& [P, Q] : Region.Pieces)
             Builder.AddPiece(P, Q, Region.SpacingM);
-    AddGrid(Builder, Square, Square, D.DetailSpacingM, Regions, INDEX_NONE);
+    AddGrid(Builder, Square, Square, D.DetailSpacingM, Regions, INDEX_NONE, Banks);
     for (int32 R = 0; R < Regions.Num(); ++R)
         if (Regions[R].SpacingM < D.DetailSpacingM)
-            AddGrid(Builder, Square, Regions[R].Bounds, Regions[R].SpacingM, Regions, R);
+            AddGrid(Builder, Square, Regions[R].Bounds, Regions[R].SpacingM, Regions, R, Banks);
+    // The bank's own points, clear of the square's sides (whose crossings already carry the rows) and of the outlines.
+    const FBox2D Inner = Square.ExpandBy(-OpenGolfTerrainBoundaries::EdgeClearanceM);
+    for (const FOpenGolfWaterBed* Bed : Banks)
+        OpenGolfWaterBanks::ForEachPoint(*Bed, Inner, [&](FVector2D P)
+        {
+            if (!NearOutline(P, Regions, OpenGolfTerrainBoundaries::EdgeClearanceM))
+                Builder.Add(P);
+        });
 
     UE::Geometry::FDelaunay2 Delaunay;
     Delaunay.bAutomaticallyFixEdgesToDuplicateVertices = true;

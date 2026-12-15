@@ -1,0 +1,13 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1",
+  "FriendlyName": "Club Campestre San José",
+  "Description": "San José del Cabo, Mexico. Hole 17 trial.",
+  "Category": "Golf courses",
+  "CanContainContent": true,
+  "Plugins": [
+    {"Name": "OpenGolfCourse", "Enabled": true},
+    {"Name": "OpenGolfSavanna", "Enabled": true}
+  ]
+}

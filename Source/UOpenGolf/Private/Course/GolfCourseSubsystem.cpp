@@ -22,11 +22,11 @@ void UGolfCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
         HandleLoaded();
         return;
     }
+    const FPrimaryAssetTypeInfo CourseInfo(UGolfCourseDefinition::AssetType, UGolfCourseDefinition::StaticClass(), false, false);
     for (const auto& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
     {
         if (Plugin->GetDescriptor().Category == TEXT("Golf courses"))
-            Manager->ScanPathsForPrimaryAssets(UGolfCourseDefinition::AssetType, {Plugin->GetMountedAssetPath()},
-                UGolfCourseDefinition::StaticClass(), false);
+            Manager->ScanPathsForPrimaryAssets(UGolfCourseDefinition::AssetType, {Plugin->GetMountedAssetPath()}, &CourseInfo);
     }
     TSet<FSoftObjectPath> PreviewPaths;
     if (Downloads)

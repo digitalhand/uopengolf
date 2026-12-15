@@ -35,7 +35,7 @@ We welcome good quality AI prompt engineering, small code feature base that are 
 
 Follow [Get started](README.md#get-started) and [Development](Docs/Development.md). In short:
 
-1. Install Unreal Engine **5.8.4** with its C++ toolchain, and Git LFS (`git lfs install`).
+1. Install Unreal Engine **5.9** with its C++ toolchain, and Git LFS (`git lfs install`).
 2. Fork the repository, clone your fork and run `git lfs pull` if assets were not downloaded.
 3. Build the Development Editor target, then run the smoke test to confirm the checkout works:
 
@@ -187,7 +187,7 @@ automatically. In the description:
 
 - Say what changed and why, and link the issue (`Fixes #123`).
 - List the tests you ran, with the engine version, OS and result. For example:
-  "UE 5.8.4, Windows 11: `Test -Filter UOpenGolf.Range` passed (14 tests)".
+  "UE 5.9.0, Windows 11: `Test -Filter UOpenGolf.Range` passed (45 tests)".
 - Add screenshots or a short clip for visual or HUD changes.
 - Call out anything not verified, such as hardware, packaging or the other platform.
 - Note any change to physics pins, assets, licences or third-party notices.
@@ -213,11 +213,11 @@ checks locally.
 If you change a workflow:
 
 - Never add `pull_request` or `pull_request_target` triggers to a workflow that uses the
-  self-hosted `ue-5.8` runners. A fork could run code on the maintainer's machine.
+  self-hosted `ue-5.9` runners. A fork could run code on the maintainer's machine.
 - Pin third-party actions to a full commit SHA.
 - Give jobs the least permissions they need.
 - Run [`actionlint`](https://github.com/rhysd/actionlint) on changed workflows. It reads
-  `.github/actionlint.yaml`, which declares the custom `ue-5.8` runner label.
+  `.github/actionlint.yaml`, which declares the custom `ue-5.9` runner label.
 
 ## Reporting bugs
 

@@ -25,7 +25,8 @@ sys.path.insert(0, str(HERE.parents[1] / 'OpenGolfCourse' / 'Scripts'))
 import course_corrections  # noqa: E402
 from course_coordinates import unreal_xy  # noqa: E402
 
-COURSES = {'HunterRanch': {'map': '/HunterRanch/Course/L_HunterRanch', 'source': 'Saved/CourseDesign/HunterRanch'}}
+COURSES = {course: {'map': f'/{course}/Course/L_{course}', 'source': f'Saved/CourseDesign/{course}'}
+           for course in ('HunterRanch', 'CampestreSanJose')}
 FIELD_SIZE = (4096, 4096)
 FOLDER = 'Turf'
 SHARED = '/OpenGolfSavanna/CutTurf/Materials/'

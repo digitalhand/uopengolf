@@ -256,4 +256,83 @@ bool FWaterShoreTest::RunTest(const FString&)
     TestEqual(TEXT("No grid, no field"), Terrain->ShoreField({0, 0}, {1, 1}, 0, 4).Num(), 0);
     return true;
 }
+
+// A natural bank on turf taller than its face: graded down to the face's top at 1 in 2 instead of stepping up past it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterBankGradeTest, "UOpenGolf.Course.Terrain.WaterBankGrade",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FWaterBankGradeTest::RunTest(const FString&)
+{
+    // Training's natural bank on a pond whose turf stands 2.5 m over the water: taller than the face.
+    FOpenGolfWaterBed Face;
+    Face.OutlineM = {{-10, -10}, {10, -10}, {10, 10}, {-10, 10}};
+    Face.LevelM = -2.5;
+    Face.DepthM = 1.95;
+    Face.BankWidthM = 4.0;
+    Face.bNaturalBank = true;
+    Face.BankSlopeWidthM = 0.17;
+    Face.BankHeightM = 0.16;
+    Face.EdgeHeightMinM = 0.02;
+    Face.EdgeHeightMaxM = 0.07;
+    Face.UpdateBounds();
+    const double Crest = Face.CrestReachM();
+    const double Tallest = FOpenGolfWaterBed::FaceTallestM, Run = FOpenGolfWaterBed::GradeRunM;
+    TestTrue(TEXT("The pond has a face"), Crest > 0.3);
+    TestEqual(TEXT("Ungraded, it reaches no further than its face"), Face.ReachM(), Crest, 1e-12);
+    TestTrue(TEXT("Ungraded, the turf steps up past the face's top"),
+        Face.Carve({10 + Crest + 0.01, 0.3}, 0.0) - Face.Carve({10 + Crest - 0.01, 0.3}, 0.0) > 1.0);
+
+    auto Flat = [](FVector2D) { return 0.0; };
+    const double Reach = Face.MeasureGradeReach(Flat);
+    TestTrue(TEXT("The slope reaches as far as 1.5 m more height takes at 1 in 2, and a step more"),
+        Reach >= Crest + (2.5 - Tallest) * Run && Reach <= Crest + (2.5 - Tallest) * Run + 0.5);
+    FOpenGolfWaterBed Low = Face;
+    Low.LevelM = -0.8;
+    TestEqual(TEXT("A bank no taller than the face is not graded"), Low.MeasureGradeReach(Flat), 0.0, 1e-12);
+    FOpenGolfWaterBed Plain = Face;
+    Plain.bNaturalBank = false;
+    TestEqual(TEXT("Nor water without a face"), Plain.MeasureGradeReach(Flat), 0.0, 1e-12);
+
+    FOpenGolfWaterBed Graded = Face;
+    Graded.GradeReachM = Reach;
+    TestEqual(TEXT("Graded, it reaches its slope"), Graded.ReachM(), Reach, 1e-12);
+    bool bBelow = true, bRises = true, bGentle = true, bSameFace = true, bMeets = true, bOnSlope = true;
+    for (double Along = -9.5; Along <= 9.5; Along += 0.5)
+    {
+        const FVector2D OnEdge(10, Along);
+        auto At = [&](const FOpenGolfWaterBed& Bed, double X) { return Bed.Carve(OnEdge + FVector2D(X, 0), 0.0); };
+        for (double X = 0.0; X < Reach + 0.5; X += 0.01)
+        {
+            const double Here = At(Graded, X), Next = At(Graded, X + 0.01);
+            bBelow &= Here <= 1e-12;
+            bRises &= Next >= Here - 1e-12;
+            // Past the roll from the face, nothing steeper than the slope, the roll into the turf only easing it.
+            if (Here >= Face.LevelM + Tallest + FOpenGolfWaterBed::GradeRollM)
+                bGentle &= Next - Here <= 0.01 / Run + 1e-9;
+            if (At(Face, X) <= Face.LevelM + Tallest - 0.3)
+                bSameFace &= At(Graded, X) == At(Face, X);
+        }
+        bMeets &= At(Graded, Crest + (2.5 - Tallest) * Run + 0.2) == 0.0 && At(Graded, Reach) == 0.0;
+        bOnSlope &= At(Graded, Crest + (2.5 - Tallest) * Run - 0.4) < -0.1;
+    }
+    TestTrue(TEXT("The graded bank never stands above the turf"), bBelow);
+    TestTrue(TEXT("It rises all the way from the water to the turf"), bRises);
+    TestTrue(TEXT("Over the face's top it slopes 1 in 2 at most"), bGentle);
+    TestTrue(TEXT("Below it the face is as it was"), bSameFace);
+    TestTrue(TEXT("It meets the turf where the slope does, and leaves it as is past its reach"), bMeets);
+    TestTrue(TEXT("Short of that it is still below the turf"), bOnSlope);
+    TestTrue(TEXT("The slope is turf: the bare soil stops at the face"), Graded.ShoreDistance({10 + Crest + 0.5, 0.3}, 0.0) > 0);
+
+    // A window just past the face, on the slope, carries the bed.
+    auto* Terrain = NewObject<UOpenGolfTerrainDefinition>();
+    Terrain->LevelTeeHalfSizeM = FVector2D::ZeroVector;
+    Terrain->WaterBeds = {Graded};
+    const FVector2D OnSlope(10 + Crest + 1.0, 0.3);
+    const UOpenGolfTerrainDefinition* Window = Terrain->MakeWindow(FBox2D(OnSlope, OnSlope + FVector2D(0.5, 0.5)), 0);
+    TestEqual(TEXT("A window on the slope carries the bed"), Window->WaterBeds.Num(), 1);
+    TestEqual(TEXT("And carves the same"), Window->HeightAt(OnSlope), Terrain->HeightAt(OnSlope), 1e-12);
+    TestTrue(TEXT("Which is below the turf"), Terrain->HeightAt(OnSlope) < -0.1);
+    return true;
+}
+
 #endif

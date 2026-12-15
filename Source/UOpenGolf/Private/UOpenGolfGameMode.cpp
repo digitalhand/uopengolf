@@ -52,6 +52,17 @@ void AUOpenGolfGameMode::InitGame(const FString& MapName, const FString& Options
         UE_LOG(LogUOpenGolfGameMode, Log, TEXT("Course round: %s."), *Course->DisplayName.ToString());
 }
 
+int32 AUOpenGolfGameMode::GetHoleNumber() const
+{
+    return Course ? Course->ScorecardNumber(HoleIndex) : HoleIndex + 1;
+}
+
+int32 AUOpenGolfGameMode::GetFirstHoleNumber() const
+{
+    const int32 First = HoleOrder.IsEmpty() ? 0 : HoleOrder[0];
+    return Course ? Course->ScorecardNumber(First) : First + 1;
+}
+
 int32 AUOpenGolfGameMode::GetPar() const
 {
     if (Course && Course->Layout.IsValidIndex(HoleIndex))
@@ -601,7 +612,7 @@ void AUOpenGolfGameMode::HandleBallAtRest(const FOpenFairwayShotResult& Result)
 
 EGolfPenalty AUOpenGolfGameMode::NoteHazard(const FOpenFairwayShotResult& Result)
 {
-    const EGolfPenalty Hazard = Ball ? OpenGolfPlay::PenaltyAt(GetWorld(), Course, Result, Ball->GetActorLocation()) : EGolfPenalty::None;
+    const EGolfPenalty Hazard = Ball ? OpenGolfPlay::PenaltyAt(GetWorld(), Course, GetHoleNumber(), Result, Ball->GetActorLocation()) : EGolfPenalty::None;
     if (Hazard != EGolfPenalty::None)
     {
         LastPenalty = Hazard;
@@ -616,7 +627,7 @@ void AUOpenGolfGameMode::FinishRound()
         return;
     if (HandOff()) return;
     CompletedHoles.Add(Card.Players.IsEmpty() ? ActiveHole() : Card.Players[0].Holes.FindChecked(GetHoleNumber()).Score);
-    CompletedHoleNumbers.Add(HoleIndex + 1);
+    CompletedHoleNumbers.Add(GetHoleNumber());
     if (IsRoundComplete())
         OnRoundComplete.Broadcast();
     else if (HoleOrder.IsValidIndex(OrderPosition + 1))

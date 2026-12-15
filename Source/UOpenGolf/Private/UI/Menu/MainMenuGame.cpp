@@ -52,7 +52,7 @@ void SMainMenu::BuildGame(TSharedRef<SVerticalBox> Rows)
     // In a round the wind is the round's own, shown but not changed here.
     if (const AUOpenGolfGameMode* Mode = RoundMode(Controller.Get()))
         AddChoice(Rows, TEXT("Wind"), FString::Printf(TEXT("Random for each round and fixed over the course; read against hole %d's tee shot."), Mode->GetHoleNumber()),
-            {Mode->GetCourse() ? RoundConditions::WindLabel(Mode->GetRoundSetup(), *Mode->GetCourse(), Mode->GetHoleNumber() - 1) : FString()}, {0},
+            {Mode->GetCourse() ? RoundConditions::WindLabel(Mode->GetRoundSetup(), *Mode->GetCourse(), Mode->GetHoleLayoutIndex()) : FString()}, {0},
             [] { return 0; }, [](int32) {}, false);
     else
         AddPreference(Rows, TEXT("Wind"), TEXT("Starting wind speed for Training."), &P::WindMph,

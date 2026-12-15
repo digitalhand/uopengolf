@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Prop assets: the flagstick, its flag material and the marked golf ball."""
+"""Prop assets: the flagstick, its flag material, the marked golf ball and the out-of-bounds stakes' paint."""
 import unreal as ue
 
 from course_assets import (connect, custom, delete_if_unreferenced, finish_function, finish_material, function_call,
@@ -8,6 +8,9 @@ from course_assets import (connect, custom, delete_if_unreferenced, finish_funct
 
 FLAG_FOLDER = "Flagstick"
 BALL_FOLDER = "Ball"
+STAKE_FOLDER = "Boundary"
+# Out-of-bounds stakes are painted white; a little under 1 keeps them from blooming in the desert sun.
+STAKE_WHITE = (0.85, 0.85, 0.83, 1.0)
 FLAG_RED = (0.65, 0.025, 0.018, 1.0)
 
 
@@ -32,6 +35,16 @@ def build_pole():
     output(pole, vector(pole, "PoleColor", (0.8, 0.82, 0.84, 1.0), "Pole"), ue.MaterialProperty.MP_BASE_COLOR, "RGB")
     output(pole, scalar(pole, "PoleRoughness", 0.35, "Pole"), ue.MaterialProperty.MP_ROUGHNESS)
     return finish_material(pole)
+
+
+def build_stake():
+    """M_OutOfBoundsStake: the white paint of the stakes along an out-of-bounds line (AOpenGolfOutOfBounds)."""
+    stake = material(STAKE_FOLDER, "M_OutOfBoundsStake")
+    # The stakes are instances of one mesh; a cooked game has only the shaders a material's usage flags ask for.
+    stake.set_editor_property("used_with_instanced_static_meshes", True)
+    output(stake, vector(stake, "StakeColor", STAKE_WHITE, "Stake"), ue.MaterialProperty.MP_BASE_COLOR, "RGB")
+    output(stake, scalar(stake, "StakeRoughness", 0.6, "Stake"), ue.MaterialProperty.MP_ROUGHNESS)
+    return finish_material(stake)
 
 
 def build_ball_marking():
@@ -100,4 +113,6 @@ def build_props():
         raise RuntimeError("Run inside the editor (or -ExecutePythonScript): LODs need editor subsystems.")
     editor.set_lods(golf_ball, options)
     save(golf_ball)
-    ue.log("Props built: SM_Flagstick with M_FlagstickPole, MI_Flag_Red on M_FlagCloth, SM_GolfBall with M_GolfBall")
+    build_stake()
+    ue.log("Props built: SM_Flagstick with M_FlagstickPole, MI_Flag_Red on M_FlagCloth, SM_GolfBall with M_GolfBall, "
+           "M_OutOfBoundsStake")

@@ -33,16 +33,16 @@ class PackageRunnerTests(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return path
 
-    def make_engine(self, system="Linux", patch_version=4):
+    def make_engine(self, system="Linux", patch_version=0):
         self.write("Engine/Build/Build.version", json.dumps({
-            "MajorVersion": 5, "MinorVersion": 8, "PatchVersion": patch_version,
+            "MajorVersion": 5, "MinorVersion": 9, "PatchVersion": patch_version,
         }), root=self.engine)
         tools = (
             ["Binaries/Linux/UnrealEditor", "Build/BatchFiles/Linux/Build.sh", "Build/BatchFiles/RunUAT.sh"]
             if system == "Linux" else
             ["Binaries/Win64/UnrealEditor.exe", "Binaries/Win64/UnrealEditor-Cmd.exe",
              "Build/BatchFiles/Build.bat", "Build/BatchFiles/RunUAT.bat",
-             "Binaries/ThirdParty/Python3/Win64/python.exe",
+             "Binaries/ThirdParty/Python3/3.13/Win64/python.exe",
              "Extras/Redist/en-us/vc_redist.x64.exe", "Extras/Redist/en-us/vc_redist.arm64.exe"]
         )
         for tool in tools:
@@ -56,7 +56,7 @@ class PackageRunnerTests(unittest.TestCase):
 
     def test_rejects_wrong_engine_patch_and_missing_cooker(self):
         self.make_engine(patch_version=2)
-        with self.assertRaisesRegex(ValueError, "does not match Unreal Engine 5.8.4"):
+        with self.assertRaisesRegex(ValueError, "does not match Unreal Engine 5.9.0"):
             check_engine(self.engine, "Linux")
         self.make_engine()
         (self.engine / "Engine/Build/BatchFiles/RunUAT.sh").unlink()

@@ -277,7 +277,7 @@ struct OPENGOLFCOURSE_API FOpenGolfBoundaryFace
  * A lake bed carved into the ground under a water body (AOpenGolfWaterBody), in terrain metres. Inside the water's edge
  * the ground eases from its own height at the edge down to DepthM below the surface, reached BankWidthM in. Outside the
  * edge nothing changes, so the banks (and the level fitted to them) stay as they were, except that a natural bank's face
- * falls from the turf outside it (BankSlopeWidthM).
+ * falls from the turf outside it (BankSlopeWidthM), and a bank taller than its face slopes down to it (GradeReachM).
  */
 USTRUCT(BlueprintType)
 struct OPENGOLFCOURSE_API FOpenGolfWaterBed
@@ -331,8 +331,24 @@ struct OPENGOLFCOURSE_API FOpenGolfWaterBed
     static constexpr double FaceFootM = 0.05;
     /** Height over which a natural bank's face rolls into the turf at its top. */
     static constexpr double LipRollM = 0.06;
-    /** The tallest bank a natural bank's face reaches the turf on: past that its run (CrestReachM) leaves the turf as is. */
+    /**
+     * The tallest bank a natural bank's face reaches the turf on: past that its run (CrestReachM) leaves the turf as is,
+     * unless the bed grades it (GradeReachM).
+     */
     static constexpr double FaceTallestM = 1.0;
+    /** A graded bank's slope above its face: GradeRunM out for each metre up (1 in 2). */
+    static constexpr double GradeRunM = 2.0;
+    /** Height over which a graded bank's face rolls into its slope. */
+    static constexpr double GradeRollM = 0.15;
+    /** Furthest out a bank is graded (MeasureGradeReach); ground still taller there keeps its step. */
+    static constexpr double MaxGradeReachM = 10.0;
+    /**
+     * Where the ground stands taller than FaceTallestM over the water, a natural bank's turf slopes down to the face's top
+     * at 1 in GradeRunM instead of stepping up past it: this is how far outside the edge that slope reaches anywhere
+     * round the water (AOpenGolfWaterBody::MakeBed measures it, MeasureGradeReach). 0 grades nothing: the face alone.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", Units = "m"))
+    double GradeReachM = 0.0;
     /**
      * Narrowest the bare shore around the water gets: the ground from the water's edge out to the shore's width is
      * drawn as mud and dirt, and grass keeps off it. Both widths 0 leave no shore.
@@ -358,8 +374,20 @@ struct OPENGOLFCOURSE_API FOpenGolfWaterBed
      * 0 without a face.
      */
     double BankCurvature() const;
-    /** How far outside the water's edge the bed changes the ground: a natural bank's face, else 0. */
+    /** How far outside the water's edge a natural bank's face reaches, else 0. */
     double CrestReachM() const;
+    /** How far outside the water's edge the bed changes the ground: a natural bank's face or its graded slope, else 0. */
+    double ReachM() const
+    {
+        const double Crest = CrestReachM();
+        return Crest > 0 ? FMath::Max(Crest, GradeReachM) : 0.0;
+    }
+    /**
+     * How far out the turf must be graded (GradeReachM) round this bed's natural bank, on ground of height Ground before
+     * any bed (terrain metres): from each outline point out along its normal, to where the ground no longer stands over
+     * a slope of 1 in GradeRunM from the face's top. 0 without a face, or where no bank stands taller than the face.
+     */
+    double MeasureGradeReach(TFunctionRef<double(FVector2D)> Ground) const;
     /** The furthest inside the water's edge a natural bank's face has its foot; 0 without a face. */
     double FaceFootInsetM() const;
     /**
@@ -532,6 +560,12 @@ public:
     /** The plan box (terrain metres) of every bed that has a shore, grown by its widest shore; invalid when none has. */
     UFUNCTION(BlueprintCallable, Category = "Terrain|Water")
     FBox2D ShoreBounds() const;
+    /**
+     * Ground heights (terrain metres) at plan points (terrain metres), as built (HeightAt) or before the water beds are
+     * carved (HeightBeforeWaterBeds), for tools that check a bank against the ground.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Terrain")
+    TArray<float> HeightsAt(const TArray<FVector2D>& PointsM, bool bBeforeWaterBeds) const;
     UFUNCTION(BlueprintPure, Category = "Terrain")
     double DistanceFromSurface(FVector2D PointM, EOpenFairwaySurface Surface) const;
     static bool Contains(const TArray<FVector2D>& Outline, FVector2D Point);
@@ -576,6 +610,8 @@ public:
     static const FName TreeCanopyTag;
     /** Ground built from boundary faces (BuildBoundarySurfaces), one actor per kind. */
     static const FName BoundarySurfaceTag;
+    /** The land and seabed around a course's squares, out to the horizon (UOpenGolfTerrainBuilder::BuildBackdrop). */
+    static const FName BackdropTag;
     /** Tag of baked course grass placed for a boundary kind: OpenGolf.BoundaryGrass.first_cut. */
     static FName BoundaryGrassTag(FName Kind);
     /** The kind a BoundaryGrassTag names, or NAME_None. */

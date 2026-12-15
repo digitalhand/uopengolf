@@ -71,7 +71,7 @@ FCourseLoadInfo UCourseLoadingSubsystem::MakeInfo(const UGolfCourseDefinition& C
     FCourseLoadInfo Result;
     Result.Name = Course.DisplayName;
     Result.Detail = FText::FromString(Detail);
-    Result.FirstHole = bSingleHole || Holes.IsEmpty() ? 1 : Holes[0];
+    Result.FirstHole = Course.ScorecardNumber(Holes.IsEmpty() ? 0 : Holes[0] - 1);
     Result.Preview = Course.Preview.Get();
     return Result;
 }

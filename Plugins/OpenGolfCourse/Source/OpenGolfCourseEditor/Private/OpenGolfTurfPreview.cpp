@@ -10,6 +10,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopedSlowTask.h"
+#include "StaticMeshCompiler.h"
 
 const FName UOpenGolfTerrainBuilder::CourseTurfTag(TEXT("OpenGolf.CourseTurf"));
 
@@ -90,6 +91,16 @@ namespace OpenGolfTurfPreviewDetail
         return Blades;
     }
 
+    /**
+     * Finishes every static mesh still building, so the course's squares answer the blades' ground traces. A map opened
+     * on a cold cache builds its squares' meshes on workers, and a square gets its collision only when the game thread
+     * finishes its mesh: a bake holding the game thread would otherwise trace through every square still building.
+     */
+    void FinishGroundBuilds()
+    {
+        FStaticMeshCompilingManager::Get().FinishAllCompilation();
+    }
+
     /** True when no preset can place blades far from play: each places on a play surface or within a rough's band. */
     bool PlacesNearPlayOnly(const TArray<UOpenGolfVegetationPreset*>& Presets)
     {
@@ -149,6 +160,7 @@ bool UOpenGolfTerrainBuilder::PlaceTurfPreview(AOpenGolfTerrainArea* Area, const
         return false;
     }
     RemoveTurfPreview(Area);
+    FinishGroundBuilds();
     const UOpenGolfTerrainDefinition& Definition = *Area->Definition;
     // How far beyond a square a region can still change its blades.
     const double Margin = UOpenGolfTerrainBuilder::GrassReachM(TArray<const UOpenGolfVegetationPreset*>(Presets));
@@ -206,6 +218,7 @@ bool UOpenGolfTerrainBuilder::PlaceCourseTurf(AOpenGolfTerrainArea* Area, const 
         Error = TEXT("Pick an editor terrain area with a definition and presets.");
         return false;
     }
+    FinishGroundBuilds();
     const UOpenGolfTerrainDefinition& Definition = *Area->Definition;
     const double Margin = GrassReachM(TArray<const UOpenGolfVegetationPreset*>(Presets));
     // A square with no play surface within the reach of its farthest corner gets no blades, so it needs no scatter.

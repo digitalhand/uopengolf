@@ -89,7 +89,7 @@ public:
     /** The setup the course round plays (its conditions and holes); "Play again" starts another round with it. */
     const OpenGolfPlay::FOpenGolfRoundSetup& GetRoundSetup() const { return RoundSetup; }
     /** The number of the round's first hole. */
-    int32 GetFirstHoleNumber() const { return HoleOrder.IsEmpty() ? 1 : HoleOrder[0] + 1; }
+    int32 GetFirstHoleNumber() const;
     /**
      * The wind a course round plays, fixed for the round: its speed and the world direction it comes from (as
      * AOpenFairwayBall::WindFromDeg). False in Training, which keeps the player's own wind.
@@ -106,7 +106,8 @@ public:
     /** Par for the round: the course's in a course round, the range's in Training. */
     int32 GetPar() const;
     /** The hole being played, from 1: its number on the course's scorecard. */
-    int32 GetHoleNumber() const { return HoleIndex + 1; }
+    int32 GetHoleNumber() const;
+    int32 GetHoleLayoutIndex() const { return HoleIndex; }
 
     DECLARE_MULTICAST_DELEGATE(FOnRoundComplete);
     /** A course round has ended and its hole-out banner has been shown for HoleOutDelayS. */

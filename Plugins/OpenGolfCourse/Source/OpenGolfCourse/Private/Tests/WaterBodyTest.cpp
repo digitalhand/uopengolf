@@ -19,6 +19,7 @@
 #include "Tests/AutomationCommon.h"
 #include "WaterBodyComponent.h"
 #include "WaterBodyLakeActor.h"
+#include "WaterMeshComponent.h"
 #include "WaterSplineComponent.h"
 #include "WaterZoneActor.h"
 
@@ -160,6 +161,8 @@ bool FWaterBodyTest::RunTest(const FString& Parameters)
         ++Zones;
         const FBox2D Covered(FVector2D(It->GetActorLocation()) - It->GetZoneExtent() / 2, FVector2D(It->GetActorLocation()) + It->GetZoneExtent() / 2);
         TestTrue(TEXT("The zone covers the water"), Covered.IsInside(Filled));
+        const UWaterMeshComponent* Mesh = It->GetWaterMeshComponent();
+        TestTrue(TEXT("A zone over lakes alone draws no far sea"), Mesh && !Mesh->FarDistanceMaterial && Mesh->FarDistanceMeshExtent == 0.0f);
     }
     TestEqual(TEXT("One water zone"), Zones, 1);
 

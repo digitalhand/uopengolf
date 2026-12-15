@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "GolfCourseDefinition.h"
 #include "OpenFairwayTypes.h"
+#include "OpenFairway/GolfPhysics.h"
+#include "OpenGolfOutOfBounds.h"
 #include "OpenGolfTerrain.h"
 #include "OpenGolfWaterBody.h"
 #include "Play/OpenGolfLieRules.h"
@@ -20,12 +22,14 @@ EGolfPenalty UGolfCourseDefinition::PenaltyAt(FVector BallLocation) const
         : EGolfPenalty::None;
 }
 
-EGolfPenalty OpenGolfPlay::PenaltyAt(const UWorld* World, const UGolfCourseDefinition* Course, const FOpenFairwayShotResult& Result,
-    FVector BallLocation)
+EGolfPenalty OpenGolfPlay::PenaltyAt(const UWorld* World, const UGolfCourseDefinition* Course, int32 HoleNumber,
+    const FOpenFairwayShotResult& Result, FVector BallLocation)
 {
     if (Result.bHoled)
         return EGolfPenalty::None;
-    if (Course && Course->PenaltyAt(BallLocation) == EGolfPenalty::OutOfBounds)
+    constexpr double BallRadiusCm = OpenFairway::GolfPhysics::Radius * 100.0;
+    const TOptional<bool> ByLines = AOpenGolfOutOfBounds::IsOutOfBounds(World, HoleNumber, FVector2D(BallLocation), BallRadiusCm);
+    if (ByLines.IsSet() ? *ByLines : Course && Course->PenaltyAt(BallLocation) == EGolfPenalty::OutOfBounds)
         return EGolfPenalty::OutOfBounds;
     // Only a ball in the water: one at rest dry inside the penalty line is played as it lies.
     return Result.bInWater ? EGolfPenalty::Water : EGolfPenalty::None;

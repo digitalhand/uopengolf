@@ -193,7 +193,8 @@ public:
 
     /**
      * The Water Zone over every water body in World: found, or spawned when there is none, and sized to the water with
-     * ZoneMarginCm around it. Editor only; null elsewhere.
+     * ZoneMarginCm around it, and to each ocean's own zone (AOpenGolfOcean). With an ocean, the zone also draws the far
+     * sea past its edge. Editor only; null elsewhere.
      */
     static AWaterZone* EnsureWaterZone(UWorld* World);
 

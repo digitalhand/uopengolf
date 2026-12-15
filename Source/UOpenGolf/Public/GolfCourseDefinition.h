@@ -38,6 +38,10 @@ struct UOPENGOLF_API FGolfCourseHole
 {
     GENERATED_BODY()
 
+    /** The published hole number for a partial course. Zero uses the hole's position in Layout. */
+    UPROPERTY(EditAnywhere, Category = "Golf", meta = (ClampMin = "0"))
+    int32 DisplayNumber = 0;
+
     UPROPERTY(EditAnywhere, Category = "Golf", meta = (ClampMin = "1"))
     int32 Par = 4;
 
@@ -97,7 +101,17 @@ public:
     UPROPERTY(EditDefaultsOnly, Category = "Course|Scorecard")
     TArray<FGolfCourseHole> Layout;
 
-    /** The course boundary in world centimetres; a ball at rest outside it is out of bounds. Empty means no boundary. */
+    int32 ScorecardNumber(int32 LayoutIndex) const
+    {
+        return Layout.IsValidIndex(LayoutIndex) && Layout[LayoutIndex].DisplayNumber > 0
+            ? Layout[LayoutIndex].DisplayNumber : LayoutIndex + 1;
+    }
+
+    /**
+     * The course boundary in world centimetres; a ball at rest outside it is out of bounds. Empty means no boundary.
+     * The level's out-of-bounds lines (AOpenGolfOutOfBounds) take its place wherever one is played on the hole; this
+     * stays for courses that have none.
+     */
     UPROPERTY(EditDefaultsOnly, Category = "Course|Play")
     TArray<FVector2D> InBoundsCm;
 
@@ -139,12 +153,14 @@ public:
 namespace OpenGolfPlay
 {
     /**
-     * Why the shot that came to rest at BallLocation is penalised, if it is: out of bounds by Course (which may be
-     * null, as in Training), then water. Only a ball at rest in the water is (Result.bInWater): one that lies dry
-     * inside a pond's penalty line is played as it lies, as the Rules of Golf allow. A holed ball never is.
+     * Why the shot that came to rest at BallLocation is penalised, if it is: out of bounds, then water. Out of bounds is
+     * judged by the level's lines played on hole HoleNumber (its published number; 0 for none), the whole ball past
+     * one, else by Course's own boundary (Course may be null, as in Training). Only a ball at rest in the water is
+     * penalised (Result.bInWater): one that lies dry inside a pond's penalty line is played as it lies, as the Rules of
+     * Golf allow. A holed ball never is.
      */
-    UOPENGOLF_API EGolfPenalty PenaltyAt(const UWorld* World, const UGolfCourseDefinition* Course, const FOpenFairwayShotResult& Result,
-        FVector BallLocation);
+    UOPENGOLF_API EGolfPenalty PenaltyAt(const UWorld* World, const UGolfCourseDefinition* Course, int32 HoleNumber,
+        const FOpenFairwayShotResult& Result, FVector BallLocation);
 
     /** What the HUD calls a hazard: "Water Hazard", "Out of Bounds"; empty for None. */
     UOPENGOLF_API FText HazardName(EGolfPenalty Hazard);

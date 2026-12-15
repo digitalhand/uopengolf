@@ -39,6 +39,7 @@ import BuildTerrainAssets as terrain  # noqa: E402
 import course_turf as turf  # noqa: E402
 from course_coordinates import unreal_xy  # noqa: E402
 import savanna_assets as s  # noqa: E402
+import training_shore as shore  # noqa: E402
 import turf_shading as shading  # noqa: E402
 
 OWNER = 'OpenGolfSavanna.ApplyCourseTurf.v1'
@@ -105,11 +106,32 @@ def surface_preset(course, surface, material):
     return preset
 
 
-def apply(course):
+def native_ground(course, definition):
+    """The ground beyond the course's surfaces, played as rough: Training's ground with the course's own rough mask.
+
+    The rough's blades grow within 12 m of play (turf_roughs), so the ground under them is Training's rough underlay
+    out to 12 m, fading to desert by 16 m (savanna_layout.ground_mask); the desert beyond carries no turf. The mask is
+    traced from definition's outlines into /<Course>/Turf/Textures.
+    """
+    import BuildSavannaGround as ground
+    with s.course_helpers(turf.mount(course), PROJECT / 'Plugins' / course / 'Content', OWNER) as a:
+        mask, minimum, maximum = ground.course_mask(definition, f'{turf.FOLDER}/Textures', f'T_{course}_RoughMask')
+        material = a.material_instance(f'{turf.FOLDER}/Materials', f'MI_{course}_NativeGround',
+                                       s.required('/OpenGolfSavanna/Ground/Materials/M_SavannaGround'))
+        ground.configure_ground(material, 0.0, mask, minimum, maximum)
+        a.save(material)
+        preset = terrain.create_data(f'DA_{course}_NativeGround', ue.OpenGolfSurfacePreset, f'{turf.FOLDER}/Presets')
+        preset.set_editor_property('surface', ue.OpenFairwaySurface.ROUGH)
+        preset.set_editor_property('material', material)
+        preset.set_editor_property('keep_vegetation_off', False)
+        return a.save(preset)
+
+
+def apply(course, area=None, verify_outlines=True):
     folder = turf.turf_folder(course)
-    area = open_area(course)
+    area = area or open_area(course)
     baked = json.loads((folder / 'course-field.json').read_text())
-    if not turf.same_spec(built_spec(area.definition), baked):
+    if verify_outlines and not turf.same_spec(built_spec(area.definition), baked):
         raise RuntimeError(f'The built outlines differ from the baked field: bake it again (course_turf.py bake {course})')
     info = json.loads((folder / f'{turf.field_name(course)}.json').read_text())
     settings = shading.field_settings(area, info)
@@ -118,6 +140,9 @@ def apply(course):
         texture = import_field(a, course, folder)
         for surface in turf.GROUND:
             material = ground_instance(a, course, surface, settings, texture)
+            if surface == 'rough':
+                # The course's own shore (training_shore.py): never Training's field, which its parent holds.
+                shore.configure_course(material, area.definition, course)
             made += [material.get_path_name(), a.save(surface_preset(course, surface, material)).get_path_name()]
         for family in turf.BLADES:
             made.append(blade_instance(a, course, family, settings, texture).get_path_name())
@@ -178,7 +203,7 @@ def blades(course):
     result = ue.OpenGolfTerrainBuilder.place_course_turf(area, presets, remap, turf.BLADES_FOLDER)
     # Unreal Python returns the out values, or None when the function returns false.
     if not result:
-        raise RuntimeError('Course turf failed and the previous blades were kept; see the log')
+        raise RuntimeError(f'Course turf failed and the previous blades were kept: {result}')
     count, actors, _ = result
     _save_map()
     ue.log(f'OPEN_GOLF_COURSE_TURF_BLADES {course}: {count} instances in {actors} actors')

@@ -17,6 +17,7 @@ alternative for hand-shaped terrain. Hunter Ranch (Paso Robles, California) is t
 - [7. Package and publish](#7-package-and-publish)
 - [How the ground is built](#how-the-ground-is-built)
 - [Editing the generated ground](#editing-the-generated-ground)
+- [Out-of-bounds lines](#out-of-bounds-lines)
 - [Checklist for the next course](#checklist-for-the-next-course)
 - [Hunter Ranch as built](#hunter-ranch-as-built)
 - [Limits](#limits)
@@ -25,7 +26,14 @@ alternative for hand-shaped terrain. Hunter Ranch (Paso Robles, California) is t
 
 - Unreal Editor for this project (one editor at a time).
 - Python 3 outside Unreal with the GDAL bindings (`osgeo`), NumPy and Pillow. The Course Designer runs the
-  preparation with `python3`, or with the interpreter named by `OPENGOLF_GIS_PYTHON`.
+  preparation with `python3`, or with the interpreter named by `OPENGOLF_GIS_PYTHON`. On Windows, a uv environment
+  with Christoph Gohlke's GDAL wheel (github.com/cgohlke/geospatial-wheels) works; point `OPENGOLF_GIS_PYTHON` at its
+  `python.exe`:
+
+  ```powershell
+  uv venv Saved/Python/CourseGis --python 3.12
+  uv pip install --python Saved/Python/CourseGis/Scripts/python.exe <gdal-…-cp312-win_amd64.whl> numpy pillow shapely
+  ```
 - Network access the first time a site is prepared. Every download is cached, so later runs work offline.
 
 ## The files of a course
@@ -49,6 +57,16 @@ Copy `Assets/Data/CourseDesign/HunterRanch.json` and change:
 - `aerial`: an image service for review (optional).
 - `hole_count`, `par` and `tee_yards`: from the club's scorecard, one list per tee set, longest set first.
 - `corrections`: the corrections file, relative to the recipe.
+- `author_routes_lonlat` (optional): hole routes by hole number, each a list of `[lon, lat]` points from the back tee
+  to the green, for holes the map data has no `golf=hole` route for. An author's route replaces the map's route of
+  that hole.
+- `out_of_bounds` (optional): the out-of-bounds lines, each `{"id": "Property", "from": "course_boundary"}` (the
+  map's course boundary) or `{"id": "Hole17Edge", "outline_lonlat": [...], "holes": [17]}`; `"side": "out"` makes a
+  plot inside the line out of bounds. A line without `holes` is played on every hole. Without any, the course
+  boundary alone judges out of bounds, with no stakes. See [Out-of-bounds lines](#out-of-bounds-lines). A course
+  prepared before its recipe had lines gets lines that follow the course boundary without preparing again:
+  `python Plugins/OpenGolfCourse/Scripts/course_bounds.py refresh Assets/Data/CourseDesign/<Course>.json` rewrites
+  the committed layout beside the recipe.
 - `location` and `designer`: where the course is and who designed it, for the round setup's Course information.
 
 ## 2. Prepare the site
@@ -60,15 +78,23 @@ python3 Plugins/OpenGolfCourse/Scripts/prepare_course_site.py Assets/Data/Course
 The Course Designer's **Prepare site data…** button runs the same command. It:
 
 - clips and resamples the elevation to a 1 m grid and writes the Unreal copy to `ground_east_south.oge`
-- reads fairways, greens, bunkers, tees, hole routes and lakes from the map data, including multipolygon fairways
+- reads fairways, greens, bunkers, tees, hole routes and lakes from the map data, including multipolygon fairways,
+  and adds the surfaces under `corrections.json` `features`: author outlines in local metres, such as an estimated
+  green the map data lacks, cleaned with the mapped ones. A feature the map data now holds (30 % of it under a mapped
+  surface of its kind) is left out, and the summary names it so you can delete it
 - cleans the outlines so none cross, following the [map building standard](map_building_standard.md):
   - every green gets a 2 m fringe ring, which narrows beside a close bunker or tee;
   - a fairway stops 1 m short of the fringe, as on Training;
   - a fairway grows a collar around a tee that crosses it and steps back from a bunker;
   - a bunker or tee gives way to a green.
 - places one cup per green on flat ground at least 4 m from the edge
-- places each tee set along the route by its published yardage, then moves it onto nearby level ground
-- adds a tee pad for every tee set. A tee you moved in `corrections.json` gets its pad where you put it.
+- puts each tee set in the mapped tee box (`golf=tee`) beside the start of its route whose yardage to the green is
+  within 20 m of the set's. A box needs no tee colour; several sets can share one. A mapped tee area over 2,000 m² is
+  not taken for a box. Where the hole has boxes but none fits a set, the review notes say so.
+- places every other tee set along the route by its published yardage. It then moves the set onto nearby level ground
+  whose pad stays 7 m clear of every lake: up to 60 m away for a tee that lands in a lake or beside one.
+- adds a tee pad for every tee set outside a mapped tee box; the box is the pad of a set inside it. A tee you moved in
+  `corrections.json` gets its pad where you put it.
 - outlines the play area: the course boundary grown by 25 m and around any surface that reaches past it
 - writes `source_layout.json`, plus `route_review.json` for holes whose route was split in the map data
 
@@ -81,6 +107,8 @@ See [Course import coordinates](README.md#course-import-coordinates) for the tee
 
 ## 3. Review the layout on the aerial
 
+A recipe without an `aerial` block is drawn over shaded relief of its survey instead.
+
 ```bash
 python3 Plugins/OpenGolfCourse/Scripts/review_course_layout.py Saved/CourseDesign/HunterRanch
 ```
@@ -88,12 +116,17 @@ python3 Plugins/OpenGolfCourse/Scripts/review_course_layout.py Saved/CourseDesig
 This writes one image per hole to `review/` and the problems it finds to `review/checks.json`:
 
 - tees off a tee pad, out of bounds, in water or on slopes of 5 % or more
+- tee pads within 1 m of a lake
+- tees more than 20 m off the line of play on a pad made for them, not a mapped tee box. The review takes a tee on a
+  hole you corrected as placed.
 - cups off the green or near its edge
 - routes more than 5 % from the published back-tee yardage
 
 Fix each problem in `corrections.json` (keyed by hole number and map feature ID), add a `reviewed` note that says
-what you checked. After correcting a tee, prepare the site again (step 2) so its tee pad moves with it, then run the
-review again. Repeat until it is clean. For Hunter Ranch, holes 2 and 10 needed tee corrections on 2026-11-24.
+what you checked. For a surface the map data lacks, add it under `features`, for example
+`"author/green/1": {"surface": "green", "outline_m": [...], "note": "estimate: why and from what"}`, and remove it once
+the map data has it. After correcting a tee or adding a feature, prepare the site again (step 2) so the layout follows,
+then run the review again. Repeat until it is clean. For Hunter Ranch, holes 2 and 10 needed tee corrections on 2026-11-24.
 
 ## 4. Build the course map
 
@@ -114,6 +147,8 @@ It creates, named by [Content naming](../ContentNaming.md):
   mesh and filed under `Terrain/<Surface>` in the Outliner;
 - a water body for each lake, `Water_Lake<NN>`, filed under `Water`, its level just under the lowest bank and its bed
   carved into the terrain before the squares are built;
+- an out-of-bounds actor for each line of the recipe's `out_of_bounds`, `OutOfBounds_<id>`, filed under
+  `Rules/OutOfBounds`, with white stakes along it;
 - the range controller (`RangeSettings`) with daylight (`Environment_Daylight`) and flag;
 - the course definition `DA_<Course>` with every hole, tee set, cup and the boundary. Its name is the course's ID
   in menus, saved setups and downloads, so keep it once the course is published. The definition also gets the round setup's Course information: the site recipe's `location` and `designer`,
@@ -218,6 +253,7 @@ Change what they are built from, not the meshes themselves.
 | Which preset a surface uses | Change the site recipe's `turf` block (`surface_presets`), then prepare and build again. `ApplyCourseGrass.py --surface-preset` swaps one in place ([Course vegetation](course_vegetation.md)) | The recipe, yes. An in-place swap stays through Course Designer edits, but a full build sets the recipe's presets again |
 | Mesh build settings, such as **Distance Field Resolution Scale** | Filter the Content Browser for `SM_Rough_Tile`, select all, then **Asset Actions → Bulk Edit via Property Matrix** | No. Use it to try a value; to keep one, set it in `OpenGolfTerrainBuilder.cpp` where the square meshes are made |
 | Ground heights | No tool yet. Heights come from the 1 m lidar grid | — |
+| Where out of bounds is | Move the points of an `OutOfBounds_<id>` actor's spline ([Out-of-bounds lines](#out-of-bounds-lines)), then save the map and run `SaveCourseCorrections.py` | Yes, through `corrections.json` `out_of_bounds` |
 
 **Avoid sculpting the square meshes** in Modeling Mode:
 - **Seams.** Every surface mesh in a square, and every neighbouring square, shares its edge points. Moving one mesh's
@@ -228,6 +264,24 @@ Change what they are built from, not the meshes themselves.
 
 Hand-shaped ground, such as a green's contours, needs a height correction that the build applies to the grid. None
 exists yet.
+
+## Out-of-bounds lines
+
+Out of bounds is a set of closed spline actors (`AOpenGolfOutOfBounds`) in the course map, each marked by white
+stakes with no collision. The hole map draws the lines played on the current hole.
+
+- A line without holes is the property line and is played on every hole. Listing holes (published numbers) makes it
+  a local rule for those holes only. A ball is in bounds only where every line played on its hole agrees, so a
+  hole's own edge is drawn beside the property line rather than instead of it.
+- **Side**: `InsideInBounds` (the default) or `InsideOutOfBounds`, for a plot such as a house inside the property.
+- As in the Rules of Golf, a ball is out only when all of it is past the line.
+- Move the spline points by eye; they stay on the ground and the stakes follow when the drag ends. Keep the line
+  from crossing itself (the log warns).
+- `PlaceOutOfBounds.py --map /<Course>/Course/L_<Course>` places a course's lines in a map built before they
+  existed, or puts them back as the layout and `corrections.json` have them.
+- With the map open, `SaveCourseCorrections.py` stores moved, added (any `OutOfBounds_<Id>` actor), rescoped and
+  deleted lines under `corrections.json` `out_of_bounds`, so the next build keeps them.
+- Holes no line is played on fall back to the course definition's boundary (`InBoundsCm`), the built area's edge.
 
 ## Checklist for the next course
 
@@ -243,7 +297,8 @@ before moving on.
    look in the next step.
 4. **Review every hole image**, not only the ones `checks.json` flags. Compare each tee and cup with the aerial.
    Yardage estimates put tees on banks, paths and wooded slopes; a tee box that is not visible on the aerial usually
-   shares the next longer set's box. Record each fix in `corrections.json` with a `reviewed` note.
+   shares the next longer set's box. Mapping the tee boxes in OpenStreetMap fixes this best, because the sets then
+   stand in them. Record each fix in `corrections.json` with a `reviewed` note.
 5. **Prepare again after corrections**, so tee pads follow the corrected tees, then review until `checks.json` is clean.
 6. **Back up and build.** Back up an existing course folder to `Saved/CourseDesign/Backups/`, empty it, and
    build. Close other editors first: two editors on one project break each other's shader compiles.
