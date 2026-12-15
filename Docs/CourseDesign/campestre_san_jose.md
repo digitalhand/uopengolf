@@ -87,6 +87,13 @@ ground with rough ball physics. It uses Training's rough underlay
 desert by 16 m. That band is where the rough blades grow, so the blades no longer
 stand on bare sand around the tees and fairway.
 
+The desert beyond is ambientCG's Ground079L, a pale sandy gravel, in place of Training's red sand (2026-12-14).
+The recipe's `"turf": {"native_sand": "Ground079L"}` picks it, so every full build keeps it. It is in its own
+colour at 4K and tiles every 3 m; the far backdrop uses the same ground
+([Savanna reference](../../Plugins/OpenGolfSavanna/Docs/Reference.md#desert-ground)). To change the sand in
+place, without a rebuild, run `ApplyCourseTurf.native_ground` on the open map; it rewrites
+`MI_CampestreSanJose_NativeGround` and its preset only.
+
 ## Surroundings: land to the horizon and the sea
 
 The recipe's `backdrop` and `ocean` blocks add the course's surroundings. Every full

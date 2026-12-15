@@ -195,7 +195,7 @@ def build(source, root):
         import course_turf
         course_id = course_name(layout)
         ApplyCourseTurf.apply(course_id, area, verify_outlines=False)
-        native = ApplyCourseTurf.native_ground(course_id, terrain)
+        native = ApplyCourseTurf.native_ground(course_id, terrain, course_recipe_turf.native_sand(recipe))
         terrain.set_editor_property("default_surface", native)
         regions = list(terrain.regions)
         for region in regions:

@@ -150,7 +150,8 @@
   "corrections": "CampestreSanJose/corrections.json",
   "turf": {
     "bake_from_layout": true,
-    "mowing_collection": "/OpenGolfSavanna/CutTurf/Materials/MPC_TurfMowing"
+    "mowing_collection": "/OpenGolfSavanna/CutTurf/Materials/MPC_TurfMowing",
+    "native_sand": "Ground079L"
   },
   "author_routes_lonlat": {
     "1": [

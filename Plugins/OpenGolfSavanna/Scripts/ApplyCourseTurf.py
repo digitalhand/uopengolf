@@ -106,19 +106,20 @@ def surface_preset(course, surface, material):
     return preset
 
 
-def native_ground(course, definition):
+def native_ground(course, definition, sand=None):
     """The ground beyond the course's surfaces, played as rough: Training's ground with the course's own rough mask.
 
     The rough's blades grow within 12 m of play (turf_roughs), so the ground under them is Training's rough underlay
     out to 12 m, fading to desert by 16 m (savanna_layout.ground_mask); the desert beyond carries no turf. The mask is
-    traced from definition's outlines into /<Course>/Turf/Textures.
+    traced from definition's outlines into /<Course>/Turf/Textures. sand names the desert's sand
+    (BuildSavannaGround.SANDS, the site recipe's turf.native_sand); Training's red sand when None.
     """
     import BuildSavannaGround as ground
     with s.course_helpers(turf.mount(course), PROJECT / 'Plugins' / course / 'Content', OWNER) as a:
         mask, minimum, maximum = ground.course_mask(definition, f'{turf.FOLDER}/Textures', f'T_{course}_RoughMask')
         material = a.material_instance(f'{turf.FOLDER}/Materials', f'MI_{course}_NativeGround',
                                        s.required('/OpenGolfSavanna/Ground/Materials/M_SavannaGround'))
-        ground.configure_ground(material, 0.0, mask, minimum, maximum)
+        ground.configure_ground(material, 0.0, mask, minimum, maximum, sand or ground.DEFAULT_SAND)
         a.save(material)
         preset = terrain.create_data(f'DA_{course}_NativeGround', ue.OpenGolfSurfacePreset, f'{turf.FOLDER}/Presets')
         preset.set_editor_property('surface', ue.OpenFairwaySurface.ROUGH)

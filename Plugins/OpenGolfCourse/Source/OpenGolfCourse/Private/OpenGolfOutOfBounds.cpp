@@ -17,8 +17,6 @@ const FName AOpenGolfOutOfBounds::BoundsTag(TEXT("OpenGolf.OutOfBounds"));
 
 namespace
 {
-    /** Outline samples stay this close to the curve. */
-    constexpr double SampleToleranceCm = 5.0;
     /** A spline point this close to its place on the ground is left where it is. */
     constexpr double PointToleranceCm = 1.0;
     const TCHAR* DefaultStakeMeshPath = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
@@ -116,7 +114,7 @@ void AOpenGolfOutOfBounds::RebuildBoundary()
         for (int32 Index = 0; Index < Count; ++Index)
             OutlineCm.Add(FVector2D(Outline->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::World)));
     else if (Count >= 3)
-        OutlineCm = OpenGolfOutline::SampleSpline(*Outline, SampleToleranceCm);
+        OutlineCm = OpenGolfOutline::SampleSpline(*Outline);  // Samples stay within the default 5 cm of the curve.
     if (OutlineCm.Num() >= 3 && !OpenGolfOutline::IsSimple(OutlineCm))
         UE_LOG(LogOpenGolfBounds, Warning, TEXT("%s: the out-of-bounds line crosses itself; untangle its points."), *GetActorNameOrLabel());
     PlaceStakes();

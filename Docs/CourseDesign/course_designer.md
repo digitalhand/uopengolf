@@ -89,8 +89,10 @@ The Course Designer's **Prepare site data…** button runs the same command. It:
   - a bunker or tee gives way to a green.
 - places one cup per green on flat ground at least 4 m from the edge
 - puts each tee set in the mapped tee box (`golf=tee`) beside the start of its route whose yardage to the green is
-  within 20 m of the set's. A box needs no tee colour; several sets can share one. A mapped tee area over 2,000 m² is
-  not taken for a box. Where the hole has boxes but none fits a set, the review notes say so.
+  within 20 m of the set's. A box needs no tee colour; several sets can share one. A box tagged with colours
+  (`tee=red`, or `tee=blue;white` for a shared box) holds those sets whatever its yardage, up to 60 m from the line
+  of play instead of 30 m; the review notes a box more than 20 m from its set's yardage. A mapped tee area over
+  2,000 m² is not taken for a box. Where the hole has boxes but none fits a set, the review notes say so.
 - places every other tee set along the route by its published yardage. It then moves the set onto nearby level ground
   whose pad stays 7 m clear of every lake: up to 60 m away for a tee that lands in a lake or beside one.
 - adds a tee pad for every tee set outside a mapped tee box; the box is the pad of a set inside it. A tee you moved in
@@ -250,6 +252,7 @@ Change what they are built from, not the meshes themselves.
 | Where a surface ends | Drag outline points in the Course Designer ([section 5](#5-edit-and-play-in-the-course-designer)), then **Save** and **Save corrections** | Yes, through `corrections.json` |
 | A green's fringe ring | Move the green. The ring follows only after **Save corrections**, a new prepare and a new build, because the layout makes it ([map building standard](map_building_standard.md)) | Yes |
 | The look of every square of a surface | On a course with its own turf (Hunter Ranch), edit its instance under `/<Course>/Turf/Materials`, such as `MI_HunterRanch_TurfRough`; [Course turf](../CourseTurf.md#a-course-built-in-squares) makes them. Otherwise edit the kit's instance, such as `/OpenGolfCourse/Terrain/Materials/MI_TerrainSurface_Rough`, which every course using the kit shares | Yes. `build_course.py` takes each surface's preset from the site recipe's `turf` block, falling back to the kit's. A new `ApplyCourseTurf.py` run sets the course field settings and its own overrides again |
+| The desert sand beyond the course | Name a sand from `BuildSavannaGround.SANDS` in the site recipe's `turf` block (`"native_sand": "Ground079L"`), then prepare and build again; `ApplyCourseTurf.native_ground` sets it on a built map without a rebuild | Yes. Every full build sets the recipe's sand; without one the ground is Training's red sand |
 | Which preset a surface uses | Change the site recipe's `turf` block (`surface_presets`), then prepare and build again. `ApplyCourseGrass.py --surface-preset` swaps one in place ([Course vegetation](course_vegetation.md)) | The recipe, yes. An in-place swap stays through Course Designer edits, but a full build sets the recipe's presets again |
 | Mesh build settings, such as **Distance Field Resolution Scale** | Filter the Content Browser for `SM_Rough_Tile`, select all, then **Asset Actions → Bulk Edit via Property Matrix** | No. Use it to try a value; to keep one, set it in `OpenGolfTerrainBuilder.cpp` where the square meshes are made |
 | Ground heights | No tool yet. Heights come from the 1 m lidar grid | — |

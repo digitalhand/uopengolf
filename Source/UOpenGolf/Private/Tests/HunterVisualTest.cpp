@@ -79,11 +79,29 @@ namespace HunterVisualTestDetail
         Result.Add({TEXT("Hole17-Back"), OnGround(D, Cup + FVector2D(3000, -2000), 400), OnGround(D, Cup, 5000) - FVector(500000, 0, 0)});
     }
 
+    /**
+     * Club Campestre's holes to review: hole 17, the hole it was first built with, unless the command line names others
+     * with -CampestreReviewHoles=1,2 (for checking newly mapped holes).
+     */
+    TArray<int32> CampestreHoles(int32 HoleCount)
+    {
+        FString Listed;
+        TArray<int32> Holes;
+        if (FParse::Value(FCommandLine::Get(), TEXT("CampestreReviewHoles="), Listed, false))
+        {
+            TArray<FString> Parts;
+            Listed.ParseIntoArray(Parts, TEXT(","));
+            for (const FString& Part : Parts)
+                if (const int32 Number = FCString::Atoi(*Part); Number >= 1 && Number <= HoleCount)
+                    Holes.AddUnique(Number);
+        }
+        return Holes.IsEmpty() ? TArray<int32>{17} : Holes;
+    }
+
     /** Behind the back tee looking down the opening line, 110 m out from the cup, and beside the green. */
     TArray<FView> Views(const UGolfCourseDefinition& Course, const UOpenGolfTerrainDefinition& D, bool bTrial, const AOpenGolfOcean* Sea)
     {
-        // Club Campestre keeps the views of hole 17, the hole it was first built with.
-        const TArray<int32> Holes = bTrial ? TArray<int32>{17} : TArray<int32>{1, 9, 12};
+        const TArray<int32> Holes = bTrial ? CampestreHoles(Course.Layout.Num()) : TArray<int32>{1, 9, 12};
         TArray<FView> Result;
         for (const int32 Number : Holes)
         {
@@ -96,7 +114,15 @@ namespace HunterVisualTestDetail
             if (bTrial)
             {
                 const FVector Centre = OnGround(D, (Tee + Cup) * 0.5, 0);
-                Result.Add({TEXT("Hole17-Overhead"), Centre + FVector(0, 0, FVector2D::Distance(Tee, Cup) * 2.0), Centre});
+                Result.Add({FString::Printf(TEXT("Hole%02d-Overhead"), Label), Centre + FVector(0, 0, FVector2D::Distance(Tee, Cup) * 2.0),
+                    Centre});
+                // Every tee set from above, to check each stands on its own tee box.
+                FBox2D Tees(ForceInit);
+                for (const FGolfCourseTee& Set : Hole.Tees)
+                    Tees += FVector2D(Set.PositionCm);
+                const FVector Middle = OnGround(D, Tees.GetCenter(), 0);
+                Result.Add({FString::Printf(TEXT("Hole%02d-TeeBoxes"), Label),
+                    Middle + FVector(-1, 0, FMath::Max(4000.0, Tees.GetSize().GetMax() * 1.3)), Middle});
             }
             else if (Number == 1)
             {
@@ -109,7 +135,7 @@ namespace HunterVisualTestDetail
             const FVector2D Side(-Back.Y, Back.X);
             Result.Add({FString::Printf(TEXT("Hole%02d-Green"), Label), OnGround(D, Cup + Back * 1200 + Side * 300, 160),
                 OnGround(D, Cup, 0), true});
-            if (bTrial)
+            if (bTrial && Number == 17)
                 AddSurroundings(Result, D, Cup, Sea);
         }
         return Result;

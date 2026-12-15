@@ -93,7 +93,7 @@ rough near play through a per-course mask texture. Fetch the sources first:
 
 ```sh
 python3 Plugins/OpenGolfSavanna/Scripts/FetchPolyHaven.py red_sand leafy_grass
-python3 Plugins/OpenGolfSavanna/Scripts/FetchAmbientCG.py Rock029
+python3 Plugins/OpenGolfSavanna/Scripts/FetchAmbientCG.py Rock029 Ground079L
 ```
 
 Each texture is scaled so its mean lands on a target colour (`SandTarget`, `RockTarget`), so a
@@ -101,7 +101,23 @@ sand can be swapped without retuning the rest. A course instance sets `CourseMas
 play), `MaskBounds` (the mask's terrain-local minimum and size in metres), and `RoughLow` /
 `RoughHigh` for the rough's shade; `NativeOnly` = 1 drops the rough for ground outside the course.
 `RockAmount` sets how much of the desert is rock. Poly Haven's 16-bit PNGs import washed out, so
-the sand uses its 8-bit JPG maps.
+the sand uses its 8-bit JPG maps. The parent is saved with Nanite usage: course ground tiles are Nanite
+meshes, and without the saved flag a cooked game draws them with the default material.
+
+`SANDS` lists the sands an instance can choose (`configure_ground(..., sand=)`); a course's site recipe names
+its own with `turf.native_sand`, and Training's `red_sand` is the default. A sand can set its own target colour
+and parent settings:
+
+| Sand | Source | Used by | Look |
+| --- | --- | --- | --- |
+| `red_sand` | Poly Haven, 2K | Training, and every course without `native_sand` | Scaled to `SandTarget` 835D45; Rock029 patches at `RockAmount` 0.3 |
+| `Ground079L` | ambientCG, 4K colour and normal, 1K roughness | Club Campestre San José | Its own colour (B79B75), tiled every 3 m, normal strength 0.45; fewer Rock029 patches (0.15) tinted 8C7860 |
+
+Ground079L is 4K because its pale gravel fills whole waste areas seen from a few metres: at 3 m per tile it
+gives about 1,400 texels per metre, sharper than a 4K screen shows ground 3 m away. 8K would add detail only
+within about 1.5 m of the camera, at 4 times the memory. The material is the same for every sand, so a larger
+sand costs only texture memory, which streaming lowers with distance. Import it with
+`py ".../BuildSavannaGround.py" --import-sand Ground079L`, which leaves the parent unchanged.
 
 ## Understory (Nature Essentials)
 

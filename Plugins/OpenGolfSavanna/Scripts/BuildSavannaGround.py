@@ -2,17 +2,21 @@
 """Build the open-licence desert ground parent, /OpenGolfSavanna/Ground/Materials/M_SavannaGround.
 
     py "<project>/Plugins/OpenGolfSavanna/Scripts/BuildSavannaGround.py"
+    py "<project>/Plugins/OpenGolfSavanna/Scripts/BuildSavannaGround.py" --import-sand Ground079L
 
 Fetch the sources first:
     python3 Plugins/OpenGolfSavanna/Scripts/FetchPolyHaven.py red_sand leafy_grass
-    python3 Plugins/OpenGolfSavanna/Scripts/FetchAmbientCG.py Rock029
+    python3 Plugins/OpenGolfSavanna/Scripts/FetchAmbientCG.py Rock029 Ground079L
 
 The ground is a sand base with Rock029 patches (ambientCG, CC0), and near play the rough
 underlay (Poly Haven leafy_grass, CC0) through a per-course mask texture. Each texture is
 scaled so its mean lands on a target colour, so a sand can be swapped without retuning the
-rest. Instances choose the sand (SAND_TEXTURES) and set the course mask and its bounds;
+rest. Instances choose the sand (SANDS) and set the course mask and its bounds;
 NativeOnly=1 drops the rough for ground outside the course. Parameter names match the
 earlier ground material, so instances can be reparented in place.
+
+--import-sand imports one sand's textures only, for a course that picks it (the site recipe's turf.native_sand),
+without rebuilding the shared parent.
 """
 from pathlib import Path
 import importlib
@@ -35,11 +39,18 @@ a = s.a
 PARENT = 'M_SavannaGround'
 POLYHAVEN = art_root.art_root() / 'PolyHaven'
 ROCK_SOURCE = PROJECT / 'Saved/AssetImport/Rock029'
-# Sands: textures and the mean sRGB colour of each 2K JPG colour map (averaged in linear space).
+# Sands: textures and the mean sRGB colour of each JPG colour map (averaged in linear space).
 # red_sand was chosen over aerial_sand on 2026-10-21; aerial_sand's dune bumps repeated every
-# 2.5 m. red_sand's detail is mostly in its normal map.
+# 2.5 m. red_sand's detail is mostly in its normal map. A sand may set its own target colour,
+# and colours and scalars of the parent that suit it (the rock patches, its tiling).
 SANDS = {
     'red_sand': dict(folder='RedSand', mean='815A46'),
+    # Club Campestre's pale gravelly desert: ambientCG Ground079L at 4K (FetchAmbientCG.py). It keeps its own colour
+    # and tiles every 3 m (its largest pebbles are 2-3 cm). Its own stones carry the detail, so the Rock029 patches
+    # are fewer and tinted to them rather than to red_sand's red rock.
+    'Ground079L': dict(folder='Ground079L', mean='B79B75', target='B79B75', ambientcg=True,
+                       scalars={'SandSizeCm': 300.0, 'SandNormalStrength': 0.45, 'RockAmount': 0.15},
+                       colors={'RockTarget': '8C7860'}),
 }
 ROCK_MEAN = '7D5538'
 LEAFY_GRASS = '/OpenGolfSavanna/Ground/Textures/LeafyGrass/'
@@ -51,6 +62,8 @@ LUMA = 'float3(0.2126,0.7152,0.0722)'
 
 def import_sand(name):
     folder = f"Ground/Textures/{SANDS[name]['folder']}"
+    if SANDS[name].get('ambientcg'):
+        return import_ambientcg_sand(name, folder)
     maps = POLYHAVEN / name / 'maps'
     if not (maps / f'{name}_diff_2k.jpg').exists():
         raise RuntimeError(f'Run FetchPolyHaven.py {name} first: {maps} has no maps')
@@ -58,6 +71,34 @@ def import_sand(name):
     return {'SandColor': s.import_texture(str(maps / f'{name}_diff_2k.jpg'), folder, 'albedo'),
             'SandNormal': normal,
             'SandRoughness': s.import_texture(str(maps / f'{name}_rough_2k.jpg'), folder, 'roughness', normal)}
+
+
+def import_ambientcg_sand(name, folder):
+    """An ambientCG sand's colour and DirectX normal at the resolution it was fetched at. Its roughness keeps the
+    usual 1K cap: the parent's roughness floor (0.9) hides finer detail."""
+    import FetchAmbientCG as fetch
+    source = PROJECT / 'Saved/AssetImport' / name
+    path = lambda role: str(source / fetch.map_name(name, role))
+    if not Path(path('Color')).exists():
+        raise RuntimeError(f'Run FetchAmbientCG.py {name} first: {source} has no maps')
+    size = int(fetch.resolution(name).rstrip('K')) * 1024
+    normal = s.import_texture(path('NormalDX'), folder, 'normal', opengl_normals=False,
+                              name=names.texture(name, 'NormalDX'), max_size=size)
+    return {'SandColor': s.import_texture(path('Color'), folder, 'albedo', name=names.texture(name, 'Color'),
+                                          max_size=size),
+            'SandNormal': normal,
+            'SandRoughness': s.import_texture(path('Roughness'), folder, 'roughness', normal,
+                                              name=names.texture(name, 'Roughness'))}
+
+
+def import_sands(sands):
+    """Import the named sands' textures only; the shared parent is left as it is."""
+    with s.savanna_helpers():
+        imported = {name: import_sand(name) for name in sands}
+    for name, textures in imported.items():
+        sizes = ' '.join(f"{k}={t.get_path_name()}@{t.get_editor_property('max_texture_size')}" for k, t in textures.items())
+        ue.log(f'OPEN_GOLF_SAVANNA_SAND_IMPORTED {name} {sizes}')
+    return imported
 
 
 def import_rock():
@@ -84,6 +125,8 @@ def tiling(material, name, position, size_name, size_cm):
 
 def build_parent(sand, rock):
     material = a.material('Ground/Materials', PARENT)
+    # Course ground tiles are Nanite meshes: without the saved flag a cooked game draws them with the default material.
+    material.set_editor_property('used_with_nanite', True)
     COLOR, NORMAL = ue.MaterialSamplerType.SAMPLERTYPE_COLOR, ue.MaterialSamplerType.SAMPLERTYPE_NORMAL
     MASKS = ue.MaterialSamplerType.SAMPLERTYPE_MASKS
     world = a.node(material, ue.MaterialExpressionWorldPosition, 'WorldPosition')
@@ -246,11 +289,13 @@ def configure_ground(instance, native, mask, minimum, maximum, sand=DEFAULT_SAND
     MAT = ue.MaterialEditingLibrary
     MAT.set_material_instance_parent(instance, s.required(f'/OpenGolfSavanna/Ground/Materials/{PARENT}'))
     MAT.clear_all_material_instance_parameters(instance)
-    textures, colors = sand_settings(sand)
+    textures, colors, scalars = sand_settings(sand)
     for name, path in textures.items():
         MAT.set_material_instance_texture_parameter_value(instance, name, s.required(path))
     for name, color in colors.items():
         MAT.set_material_instance_vector_parameter_value(instance, name, ue.LinearColor(*a.linear_color(color)))
+    for name, value in scalars.items():
+        MAT.set_material_instance_scalar_parameter_value(instance, name, value)
     MAT.set_material_instance_texture_parameter_value(instance, 'CourseMask', mask)
     bounds = ue.LinearColor(minimum.x, minimum.y, maximum.x - minimum.x, maximum.y - minimum.y)
     MAT.set_material_instance_vector_parameter_value(instance, 'MaskBounds', bounds)
@@ -262,12 +307,28 @@ def configure_ground(instance, native, mask, minimum, maximum, sand=DEFAULT_SAND
 
 
 def sand_settings(name):
-    """Texture and colour overrides that select a sand on an instance of the parent."""
-    folder = f"/OpenGolfSavanna/Ground/Textures/{SANDS[name]['folder']}/"
-    textures = {parameter: folder + names.source_texture(f'{name}_{role}')
-                for parameter, role in (('SandColor', 'diff'), ('SandNormal', 'nor_gl'), ('SandRoughness', 'rough'))}
-    return textures, {'SandMean': SANDS[name]['mean'], 'SandTarget': SAND_TARGET}
+    """Texture, colour and scalar overrides that select a sand on an instance of the parent."""
+    if name not in SANDS:
+        raise RuntimeError(f'Unknown sand {name!r}; choose from {sorted(SANDS)}')
+    sand = SANDS[name]
+    folder = f"/OpenGolfSavanna/Ground/Textures/{sand['folder']}/"
+    if sand.get('ambientcg'):
+        roles = (('SandColor', 'Color'), ('SandNormal', 'NormalDX'), ('SandRoughness', 'Roughness'))
+        textures = {parameter: folder + names.texture(name, role) for parameter, role in roles}
+    else:
+        roles = (('SandColor', 'diff'), ('SandNormal', 'nor_gl'), ('SandRoughness', 'rough'))
+        textures = {parameter: folder + names.source_texture(f'{name}_{role}') for parameter, role in roles}
+    colors = {'SandMean': sand['mean'], 'SandTarget': sand.get('target', SAND_TARGET), **sand.get('colors', {})}
+    return textures, colors, dict(sand.get('scalars', {}))
 
 
 if __name__ == '__main__':
-    build()
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--import-sand', nargs='+', choices=sorted(SANDS), metavar='SAND',
+                        help='Import these sands\' textures only')
+    args, _ = parser.parse_known_args()
+    if args.import_sand:
+        import_sands(args.import_sand)
+    else:
+        build()
