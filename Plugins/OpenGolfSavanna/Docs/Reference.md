@@ -119,6 +119,17 @@ within about 1.5 m of the camera, at 4 times the memory. The material is the sam
 sand costs only texture memory, which streaming lowers with distance. Import it with
 `py ".../BuildSavannaGround.py" --import-sand Ground079L`, which leaves the parent unchanged.
 
+A course's mapped rough (`golf=rough`) is solid white in its mask all through (`course_mask` reads the regions
+named `rough|…`). `ApplyCourseTurf.native_ground` gives a course three presets, all playing as rough:
+
+| Preset | Material | For |
+| --- | --- | --- |
+| `DA_<Course>_NativeGround` | `MI_<Course>_NativeGround` | The default ground and the play area: rough near play, desert beyond |
+| `DA_<Course>_NativeRough` | `MI_<Course>_NativeGround` | Mapped rough: `bFillPlayBand`, so the rough's blades fill it however far it reaches from play |
+| `DA_<Course>_NativeBare` | `MI_<Course>_NativeBare` (`NativeOnly` = 1) | The desert beside a mapped rough: no rough underlay, and `bKeepVegetationOff` |
+
+Every `native_ground` run makes all three with the same sand.
+
 ## Understory (Nature Essentials)
 
 Grass tufts, dead moss, rocks, oak seedlings and leaf-litter patches for the ground under trees,

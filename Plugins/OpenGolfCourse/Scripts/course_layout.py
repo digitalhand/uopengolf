@@ -11,6 +11,8 @@ yardage, or else gets a tee pad along the route, clear of the lakes. A tee the a
 the corrections file gets its pad where the author placed it, while the layout keeps the map estimate.
 Every green gets a fringe ring and the fairway stops short of it, as on Training (FRINGE_WIDTH_M and the constants
 beside it; Docs/CourseDesign/map_building_standard.md).
+A mapped rough (golf=rough) is its hole's grass: bare native ground lies right outside it (shape_with_rough), where
+other holes keep the rough band the ground draws round their play.
 """
 import math
 
@@ -56,6 +58,23 @@ FAIRWAY_FRINGE_GAP_M = 1.0   # savanna_hole.FAIRWAY_GAP_M: the strip between sho
 FRINGE_CLEARANCE_M = 1.5     # savanna_hole.MIN_BUNKER_CLEARANCE_M, from mapped bunkers and tees.
 FRINGE_MIN_WIDTH_M = 0.5     # Where a mapped bunker or tee is closer, the ring narrows to this; the map is not moved.
 FRINGE_ROUNDING_M = 0.5      # Rounds the corners the clearances cut into the ring.
+# A mapped rough (golf=rough) is its hole's grass, with the desert right outside it. The savanna ground's rough band
+# reaches 16 m from play (savanna_layout.ROUGH_SOLID_M + ROUGH_FADE_M); bare native ground covers that, and one rough
+# mask texel more, round the play a mapped rough shapes.
+NATIVE_REACH_M = 20.0
+BAND_REACH_M = 16.0          # Play no mapped rough shapes keeps its rough band and its fade this far from bare ground.
+ROUGH_HOLD_SHARE = 0.5       # A rough shapes the holes whose green or fairway it holds this share of.
+ROUGH_GAP_M = GAP_M / 2      # A rough edge keeps this far from surface edges: half the gap, so it fits between two.
+ROUGH_GROUND = ("rough", "bare", "native")  # The surfaces shape_with_rough makes.
+BUNKER_REACH_M = 3.0         # A bunker of a hole the rough shapes this near its edge joins it: grass meets the sand.
+BUNKER_SEAM_M = 0.05         # Such a bunker stands this far out of the rough: the desert meets its sand behind.
+BUNKER_SEAM_EDGE_M = 0.01    # The desert's edge runs through that seam this far off the sand, so the desert holds the sand.
+BUNKER_TAPER_STEPS = 10      # Steps in which the desert's edge closes from the rough's band to the seam, over GAP_M.
+BUNKER_BACK_M = 0.5          # Mapped grass thinner than this between such a bunker's sand and the desert is left out.
+BUNKER_BAY_M = 1.5           # A bay of its sand narrower than twice this, opening onto the grass, is grass.
+# Once a course maps its rough, a hole without a mapped rough is flagged: its edge is the blended band, which looks soft.
+NO_ROUGH_NOTE = "no mapped rough outline (golf=rough) round its play: its rough is the blended band"
+ROUGH_ROUNDING_M = 1.5       # A mapped rough's hooks and notches narrower than twice this are rounded off.
 
 
 def join_route(parts):
@@ -177,9 +196,9 @@ def _merge_surface(items):
     return [(ids, part) for ids, shape in groups for part in _parts(shape)]
 
 
-def _give_way(shape, others, gap):
-    """shape without the parts of others it conflicts with, kept gap away from them."""
-    near = [o for o in others if _conflict(shape, o)]
+def _give_way(shape, others, gap, reach=0.0):
+    """shape without the parts of others it conflicts with or comes within reach of, kept gap away from them."""
+    near = [o for o in others if _conflict(shape, o) or shape.Distance(o) < reach]
     return shape.Difference(_union([o.Buffer(gap, 4) for o in near])) if near else shape
 
 
@@ -210,9 +229,13 @@ def _fringe(green, keep_clear):
 
 def _settle(by_surface):
     greens = [s for _, s in by_surface["green"]]
-    by_surface["bunker"] = [(i, b) for i, s in by_surface["bunker"] for b in _parts(_give_way(s, greens, PEER_GAP_M))]
+    # A bunker or tee nearer a green than its narrowest fringe gives way to it as if they crossed.
+    reach = FRINGE_MIN_WIDTH_M + GAP_M * 0.2
+    by_surface["bunker"] = [(i, b) for i, s in by_surface["bunker"]
+                            for b in _parts(_give_way(s, greens, PEER_GAP_M, reach))]
     bunkers = [s for _, s in by_surface["bunker"]]
-    by_surface["tee"] = [(i, t) for i, s in by_surface["tee"] for t in _parts(_give_way(s, greens + bunkers, PEER_GAP_M))]
+    by_surface["tee"] = [(i, t) for i, s in by_surface["tee"]
+                         for t in _parts(_give_way(_give_way(s, greens, PEER_GAP_M, reach), bunkers, PEER_GAP_M))]
     tees = [s for _, s in by_surface["tee"]]
     by_surface["fringe"] = _merge_surface([(f"fringe/{ids[0]}", _fringe(s, bunkers + tees)) for ids, s in by_surface["green"]])
     fringes = [s for _, s in by_surface["fringe"]]
@@ -236,10 +259,21 @@ def _named(by_surface):
     return result
 
 
+def _meet(a, b):
+    """Two outlines that overlap or share an edge; touching at a point is not meeting."""
+    overlap = a.Intersection(b)
+    if overlap.GetDimension() == 2 and overlap.GetArea() > 1e-4:
+        return True
+    shared = a.Boundary().Intersection(b.Boundary())
+    return shared.GetDimension() >= 1 and shared.Length() > 1e-3
+
+
 def _check_separate(regions):
     shapes = [_polygon(r["outline_m"]) for r in regions]
+    # clean_regions merges the outlines of one surface; shape_with_rough's ground is checked within its surfaces too.
     crossing = [(a["id"], b["id"]) for i, a in enumerate(regions) for j, b in enumerate(regions[i + 1:], i + 1)
-                if a["surface"] != b["surface"] and shapes[i].Boundary().Intersects(shapes[j].Boundary())]
+                if (shapes[i].Boundary().Intersects(shapes[j].Boundary()) if a["surface"] != b["surface"] else
+                    a["surface"] in ROUGH_GROUND and _meet(shapes[i], shapes[j]))]
     if crossing:
         raise ValueError(f"Outlines still cross after cleanup; correct them by hand: {crossing[:8]}")
 
@@ -559,6 +593,258 @@ def _estimates(raw, corrections):
     return kept, mapped
 
 
+def _polygons(shape):
+    """Polygons inside shape, with their holes."""
+    if shape is None or shape.IsEmpty():
+        return []
+    kind = ogr.GT_Flatten(shape.GetGeometryType())
+    if kind == ogr.wkbPolygon:
+        return [shape]
+    if kind in (ogr.wkbMultiPolygon, ogr.wkbGeometryCollection):
+        return [p for i in range(shape.GetGeometryCount()) for p in _polygons(shape.GetGeometryRef(i))]
+    return []
+
+
+def _ring(shape, index):
+    polygon = ogr.Geometry(ogr.wkbPolygon)
+    polygon.AddGeometry(shape.GetGeometryRef(index).Clone())
+    return polygon
+
+
+def _held(rough, shape):
+    return rough.Intersection(shape).GetArea() >= ROUGH_HOLD_SHARE * shape.GetArea()
+
+
+def _rounded(shape, radius):
+    """shape without the spikes and notches narrower than 2 * radius: an opening, then a closing. A hook traced into a
+    mapped rough reads as a ragged tooth on its edge. A part narrower than that all along is kept as it is."""
+    opened = shape.Buffer(-radius, 8).Buffer(radius, 8)
+    for part in _parts(shape):
+        if opened.IsEmpty() or not part.Intersects(opened):
+            opened = part.Clone() if opened.IsEmpty() else opened.Union(part)
+    return opened.Buffer(radius, 8).Buffer(-radius, 8)
+
+
+def _join_bunkers(rough, bunkers):
+    """(rough, joined): rough brought up to each bunker within BUNKER_REACH_M of its edge, from outside it or across
+    it, and the indices of those bunkers in bunkers.
+
+    The grass meets the sand on the hole's side, BUNKER_SEAM_M off, and the desert meets it behind. No outline may cross
+    another, so a rough holding the sand would keep a rim of grass behind it: the sand is drawn on the desert instead.
+    Mapped grass thinner than BUNKER_BACK_M left between the sand and the desert goes too, so a bunker just inside the
+    edge joins as well. A bunker deeper inside is left as mapped, with the grass the author traced behind it."""
+    joined = []
+    for index, bunker in enumerate(bunkers):
+        reach = bunker.Distance(rough.Boundary())
+        if reach >= BUNKER_REACH_M or (rough.Contains(bunker) and reach >= BUNKER_BACK_M):
+            continue
+        joined.append(index)
+        mapped, sand = rough, bunker.Buffer(BUNKER_SEAM_M, 8)
+        gap = bunker.Distance(rough)
+        # A bay of the sand opening onto the grass, across the gap, is a finger of grass; one opening onto the desert
+        # stays desert. A bay's mouth is an arc reaching up to BUNKER_BAY_M into it.
+        facing = rough.Buffer(gap + BUNKER_BAY_M, 4)
+        bays = sand.Buffer(BUNKER_BAY_M, 8).Buffer(-BUNKER_BAY_M, 8).Difference(sand)
+        fingers = [bay for bay in _parts(bays) if _opens_onto(bay, sand, facing)]
+        solid = _union([sand] + fingers)
+        # A closing this wide bridges the gap and fills the wedges where the rough's edge leaves the sand. It rolls on
+        # the sand's seam, so the grass meets the seam tangent, and is kept near the bunker and to the side facing
+        # the rough.
+        radius = gap / 2 + 0.5
+        closed = rough.Union(solid).Buffer(radius, 8).Buffer(-radius, 8)
+        between = closed.Intersection(rough.Buffer(gap + 2 * radius, 8)).Intersection(bunker.Buffer(2 * radius, 8))
+        rough = rough.Union(between).Union(solid).Difference(sand)
+        # The mapped grass left in a strip between the sand and the desert; the grass filled in above is kept.
+        near = bunker.Buffer(BUNKER_SEAM_M + BUNKER_BACK_M, 8)
+        open_ground = near.Difference(rough)
+        strip = open_ground.Buffer(BUNKER_BACK_M / 2, 8).Buffer(-BUNKER_BACK_M / 2, 8).Intersection(mapped)
+        rough = rough.Difference(strip)
+    return rough, joined
+
+
+def _desert_round(bunker, rough):
+    """The ground round a bunker that joined rough which the desert takes, so the desert holds the sand: from
+    BUNKER_SEAM_EDGE_M off the sand, through the seam on the hole's side, out to GAP_M, where the desert's edge is back to
+    ROUGH_GAP_M off the rough. Between, the strip of native ground beyond the rough narrows in BUNKER_TAPER_STEPS steps."""
+    near = rough.Intersection(bunker.Buffer(2 * GAP_M + ROUGH_GAP_M, 4))
+    parts = []
+    for step in range(BUNKER_TAPER_STEPS + 1):
+        share = step / BUNKER_TAPER_STEPS
+        reach = BUNKER_SEAM_EDGE_M + (GAP_M - BUNKER_SEAM_EDGE_M) * share
+        clear = BUNKER_SEAM_EDGE_M + (ROUGH_GAP_M - BUNKER_SEAM_EDGE_M) * share
+        parts.append(bunker.Buffer(reach, 8).Difference(near.Buffer(clear, 4)) if not near.IsEmpty() else bunker.Buffer(reach, 8))
+    return _union(parts)
+
+
+def _seam(bunker, rough):
+    """The seam between a bunker that joined rough and the rough, clear of both: native ground, which reads as grass."""
+    width = 2 * BUNKER_SEAM_M
+    return (bunker.Buffer(width, 8).Intersection(rough.Buffer(width, 4))
+            .Difference(bunker.Buffer(BUNKER_SEAM_EDGE_M, 8)).Difference(rough.Buffer(BUNKER_SEAM_EDGE_M / 2, 4)))
+
+
+def _opens_onto(bay, sand, ground):
+    """Whether most of bay's mouth, the edge it does not share with sand, lies on ground."""
+    mouth = bay.Boundary().Difference(sand.Buffer(0.01, 4))
+    return mouth.Length() > 0 and mouth.Intersection(ground).Length() >= 0.5 * mouth.Length()
+
+
+def _settle_rough(rough, surfaces):
+    """rough grown round the surfaces it mostly holds that reach its edge, ROUGH_GAP_M clear of them, and cut back GAP_M
+    from the rest near it.
+
+    surfaces are (surface, shape) pairs. GAP_M leaves room for the bare ground's edge between a surface the rough gives
+    way to and the rough, ROUGH_GAP_M from each, so the bare ground can hold it."""
+    for _ in range(4):
+        before = rough
+        edge = rough.Boundary()
+        near = [s for _, s in surfaces if s.Distance(edge) < GAP_M * 0.9]
+        held = [s for s in near if _held(rough, s)]
+        others = [s for s in near if not _held(rough, s)]
+        if held:
+            rough = rough.Union(_union([s.Buffer(ROUGH_GAP_M, 4) for s in held]))
+        if others:
+            rough = rough.Difference(_union([s.Buffer(GAP_M, 4) for s in others]))
+        if rough.SymDifference(before).GetArea() < 1e-6:
+            break
+    return rough
+
+
+def _owners(surfaces, holes):
+    """(lines, owners): the holes' lines of play by number, and for each surface the number of the hole whose line lies
+    nearest it (None when no hole has a line)."""
+    lines = {h["number"]: _line(h["routing_m"]) for h in holes if len(h.get("routing_m", [])) >= 2}
+    owners = [min(((s.Distance(line), number) for number, line in lines.items()), default=(0.0, None))[1]
+              for s in surfaces]
+    return lines, owners
+
+
+def _rough_shaped_holes(ground, regions, holes):
+    """The numbers of the holes that the rough regions among ground (shape_with_rough) shape."""
+    roughs = [_polygon(r["outline_m"]) for r in ground if r["surface"] == "rough"]
+    if not roughs:
+        return set()
+    shapes = [(r, _polygon(r["outline_m"])) for r in regions]
+    _, owners = _owners([s for _, s in shapes], holes)
+    return set().union(*(_shaped_holes(rough, shapes, owners) for rough in roughs))
+
+
+def _shaped_holes(rough, shapes, owners):
+    """The holes whose green or fairway rough mostly holds."""
+    return {number for (region, s), number in zip(shapes, owners)
+            if region["surface"] in ("green", "fairway") and number is not None and _held(rough, s)}
+
+
+def shape_with_rough(regions, roughs, holes, water=()):
+    """The ground the map's rough makes: the rough itself, and bare native ground round the play it shapes.
+
+    regions are the cleaned surfaces, roughs the mapped golf=rough outlines, holes the layout's holes and water the
+    lakes' outlines. Each surface belongs to the hole whose route lies nearest. A rough shapes the holes whose green or
+    fairway it mostly holds, and their surfaces within NATIVE_REACH_M of it lose the rough band round them: bare
+    native ground covers the band outside the rough, so the desert meets the rough's edge, and those of them outside
+    it stand in the desert. Their bunkers within BUNKER_REACH_M of its edge join the rough, grass on the hole's side
+    and desert behind (_join_bunkers). Other play and the lakes keep their band, BAND_REACH_M clear of bare ground;
+    where the bare ground would ring them, a "native" region gives the native ground back. A rough held under another surface,
+    such as a grass island in a bunker, is left out.
+
+    Returns the regions in drawing order (bare and native ground, the larger first, then the rough) and, by hole
+    number, the IDs of the shaped tees, greens and fairways that stand outside their rough.
+    """
+    shapes = [(r, _polygon(r["outline_m"])) for r in regions]
+    surfaces = [s for _, s in shapes]
+    lines, owners = _owners(surfaces, holes)
+
+    done = set()
+
+    def settle(rough):
+        # The bunkers of the holes this rough shapes join it, once; every other surface is settled round.
+        mine = _shaped_holes(rough, shapes, owners)
+        theirs = [region["surface"] == "bunker" and number in mine for (region, _), number in zip(shapes, owners)]
+        fresh = [i for i, t in enumerate(theirs) if t and i not in done]
+        rough, joined = _join_bunkers(rough, [surfaces[i] for i in fresh])
+        done.update(fresh[j] for j in joined)
+        return _settle_rough(rough, [(r["surface"], s) for (r, s), t in zip(shapes, theirs) if not t])
+
+    items = [(r["id"], p) for r in roughs
+             for p in _parts(_rounded(_polygon(_smoothed(r["outline_m"], 1.0)), ROUGH_ROUNDING_M))]
+    merged = [(ids[0], shape) for ids, shape in _merge_surface(items)]
+    # Two roughs can meet once settled, round a surface one grows round and the other gives way to: they become one,
+    # and settle again, so no two rough outlines cross.
+    for _ in range(3):
+        settled = [(rid, part) for rid, shape in merged for part in _parts(settle(shape))]
+        merged = [(ids[0], shape) for ids, shape in _merge_surface(settled)]
+        if len(merged) == len(settled):
+            break
+    rough, used = [], {}
+    for rid, part in merged:
+        if part.GetArea() >= MIN_AREA_M2:
+            used[rid] = used.get(rid, 0) + 1
+            rough.append((rid if used[rid] == 1 else f"{rid}#{used[rid]}", part))
+    rough_regions = [{"id": rid, "surface": "rough", "outline_m": _outline(p.SimplifyPreserveTopology(0.02))}
+                     for rid, p in rough]
+    shaping = {}
+    for index, (_, r) in enumerate(rough):
+        for number in _shaped_holes(r, shapes, owners):
+            shaping.setdefault(number, set()).add(index)
+    shaped, unshaped, outside = [], [], {}
+    for (region, s), number in zip(shapes, owners):
+        mine = [rough[i][1] for i in sorted(shaping.get(number, ()))]
+        # The hole's tees on its line of play stand in the desert however far back they are.
+        if mine and (min(s.Distance(r) for r in mine) <= NATIVE_REACH_M or
+                     (region["surface"] == "tee" and s.Distance(lines[number]) <= NATIVE_REACH_M)):
+            shaped.append(s)
+            if region["surface"] in ("tee", "green", "fairway") and not any(_held(r, s) for r in mine):
+                outside.setdefault(number, []).append(region["id"])
+        else:
+            unshaped.append(s)
+    if not shaped:
+        return rough_regions, {}
+    shaping_rough = [rough[i][1] for i in sorted(set().union(*shaping.values()))]
+    zone = _union([s.Buffer(NATIVE_REACH_M, 8) for s in shaped + shaping_rough])
+    clear = [s.Buffer(BAND_REACH_M, 8) for s in unshaped] + [_polygon(w).Buffer(BAND_REACH_M, 8) for w in water]
+    bare = zone.Difference(_union([r.Buffer(ROUGH_GAP_M, 4) for _, r in rough] + clear)).SimplifyPreserveTopology(0.05)
+    # The bare ground holds the bunkers that joined the rough, its edge running through the seam between their sand and
+    # the rough as drawn. Kept clear of them, it left native ground behind the sand, where the band grew rough.
+    joined = {id(surfaces[i]): surfaces[i] for i in done}
+    drawn = _union([_polygon(r["outline_m"]) for r in rough_regions]) if joined else None
+    if joined:
+        hold = _union([_desert_round(b, drawn) for b in joined.values()]).Intersection(zone)
+        bare = bare.Union(hold.Difference(_union(clear)) if clear else hold)
+    # The bare ground holds the shaped play outside the rough, which is drawn over it, so the desert comes up to a tee
+    # out in it. Where its edge would cut one, it keeps clear of it.
+    for _ in range(3):
+        cut = [s for s in shaped
+               if bare.Boundary().Distance(s) < (BUNKER_SEAM_EDGE_M / 2 if id(s) in joined else ROUGH_GAP_M / 2)]
+        if not cut:
+            break
+        bare = bare.Difference(_union([s.Buffer(GAP_M, 4) for s in cut]))
+    # A hole in the bare ground that holds only rough and shaped play is bare too: they are drawn over it.
+    drawn_over = _union([r for _, r in rough] + shaped).Buffer(GAP_M * 1.5, 4)
+    ground, filled = [], []
+    for polygon in _polygons(bare):
+        if polygon.GetArea() < MIN_AREA_M2:
+            continue
+        ground.append(("bare", _ring(polygon, 0)))
+        for index in range(1, polygon.GetGeometryCount()):
+            hole = _ring(polygon, index)
+            if hole.Difference(drawn_over).GetArea() >= MIN_AREA_M2:
+                ground.append(("native", hole))
+            else:
+                filled.append(hole)
+    # Where the bare ground lies under a joined bunker's rough too, its seam would show a line of desert between the
+    # grass and the sand: native ground is drawn over it.
+    for bunker in joined.values():
+        if any(hole.Distance(bunker) < BUNKER_SEAM_M for hole in filled):
+            ground.extend(("native", part) for part in _polygons(_seam(bunker, drawn)) if part.GetArea() > 1e-4)
+    ground.sort(key=lambda item: -item[1].GetArea())  # A region drawn inside another is smaller than it.
+    counts = {}
+    regions_out = []
+    for surface, shape in ground:
+        counts[surface] = counts.get(surface, 0) + 1
+        regions_out.append({"id": f"{surface}/{counts[surface]}", "surface": surface, "outline_m": _outline(shape)})
+    return regions_out + rough_regions, outside
+
+
 def make_layout(config, collection, slope_at=None, corrections=None):
     """The editable layout for config's holes; slope_at(x, y) reads the prepared ground in local metres.
 
@@ -612,6 +898,16 @@ def make_layout(config, collection, slope_at=None, corrections=None):
         water = [w for w in water if _polygon(w["outline_m"]).Intersects(area)]
     water = [{"id": w["id"], "outline_m": _outline(_polygon(_smoothed(w["outline_m"], 1.0)))} for w in water]
     regions = clean_regions(raw + pads)
+    ground, outside = shape_with_rough(regions, [r for r in raw if r["surface"] == "rough"], holes,
+                                       [w["outline_m"] for w in water])
+    shaped = _rough_shaped_holes(ground, regions, holes)
+    for hole in holes:
+        if hole["number"] in outside:
+            hole["review"].append(f"outside the mapped rough, in bare desert: {', '.join(outside[hole['number']])}")
+        if shaped and hole["number"] not in shaped:
+            hole["review"].append(NO_ROUGH_NOTE)
+    regions = ground + regions
+    _check_separate(regions)
     layout = {"version": 2, "name": config["name"], "crs": config["crs"], "origin_m": config["origin_m"],
               "attribution": collection["attribution"], "license": collection["license"], "boundary_m": boundary,
               "holes": holes, "regions": regions, "water": water,

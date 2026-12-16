@@ -299,6 +299,20 @@ double UOpenGolfTerrainDefinition::DistanceFromPlay(FVector2D PointM) const
     return Distance;
 }
 
+double UOpenGolfTerrainDefinition::PlayBandFill(FVector2D PointM) const
+{
+    double Fill = TNumericLimits<double>::Lowest();
+    for (const auto& Region : Regions)
+    {
+        if (Region.Surface && Region.Surface->bFillPlayBand && Region.OutlineM.Num() >= 3)
+        {
+            const double Edge = DistanceToOutline(Region.OutlineM, PointM);
+            Fill = FMath::Max(Fill, Contains(Region.OutlineM, PointM) ? Edge : -Edge);
+        }
+    }
+    return Fill;
+}
+
 bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset, const TArray<FVector2D>* AreaOutlineM, FGroundQuery Ground,
     TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg, const TSet<FIntPoint>* Squares) const
 {
@@ -374,7 +388,10 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
         if (bBanded)
         {
             const double FromPlay = Preset.bUseDistanceSurface ? DistanceFromSurface(P, Preset.DistanceSurface) : DistanceFromPlay(P);
-            if (FromPlay < Preset.MinimumDistanceFromPlayM || (Preset.MaximumDistanceFromPlayM > 0 && FromPlay > Preset.MaximumDistanceFromPlayM))
+            // A band measured from all play reaches all through a mapped rough (bFillPlayBand).
+            const bool bBeyond = Preset.MaximumDistanceFromPlayM > 0 && FromPlay > Preset.MaximumDistanceFromPlayM &&
+                (Preset.bUseDistanceSurface || PlayBandFill(P) < 0);
+            if (FromPlay < Preset.MinimumDistanceFromPlayM || bBeyond)
                 return;
         }
         if (Preset.FairwayClearanceM > 0 && DistanceFromSurface(P, EOpenFairwaySurface::Fairway) < Preset.FairwayClearanceM)

@@ -242,7 +242,8 @@ bool UOpenGolfTerrainBuilder::PlaceCourseTurf(AOpenGolfTerrainArea* Area, const 
             UOpenGolfTerrainDefinition* Window = Definition.MakeWindow(Box, Margin);
             // Each window copies its regions and elevation; hundreds of them should not wait for the next collection.
             ON_SCOPE_EXIT { Window->MarkAsGarbage(); };
-            if (bNearPlayOnly && Window->DistanceFromPlay(Box.GetCenter()) > FarCornerM)
+            // A mapped rough (bFillPlayBand) grows its band's blades however far it reaches from play.
+            if (bNearPlayOnly && Window->DistanceFromPlay(Box.GetCenter()) > FarCornerM && Window->PlayBandFill(Box.GetCenter()) < -FarCornerM)
                 continue;
             ++Squares;
             FBatches Batches;

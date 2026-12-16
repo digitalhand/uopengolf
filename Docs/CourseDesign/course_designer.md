@@ -9,6 +9,7 @@ alternative for hand-shaped terrain. Hunter Ranch (Paso Robles, California) is t
 - [What you need](#what-you-need)
 - [The files of a course](#the-files-of-a-course)
 - [1. Write the site recipe](#1-write-the-site-recipe)
+- [Map holes in iD as local edits](#map-holes-in-id-as-local-edits)
 - [2. Prepare the site](#2-prepare-the-site)
 - [3. Review the layout on the aerial](#3-review-the-layout-on-the-aerial)
 - [4. Build the course map](#4-build-the-course-map)
@@ -40,11 +41,38 @@ alternative for hand-shaped terrain. Hunter Ranch (Paso Robles, California) is t
 
 | File | Purpose | In Git |
 | --- | --- | --- |
-| `Assets/Data/CourseDesign/<Course>.json` | Site recipe: sources, origin, scorecard | Yes |
-| `Assets/Data/CourseDesign/<Course>/corrections.json` | Author fixes to tees, cups, aim points and outlines | Yes, under ODbL (see its `LICENSE.md`) |
+| `Assets/Data/CourseDesign/<Course>.json` | Site recipe: sources, origin, scorecard, name | Yes |
+| `Assets/Data/CourseDesign/<Course>/corrections.json` | Author fixes: cup, tee and aim positions, outlines, lakes, out-of-bounds lines ([below](#cup-tee-and-aim-positions)) | Yes, under ODbL (see its `LICENSE.md`) |
+| `Assets/Data/CourseDesign/<Course>/mapping/edits/hole_NN.osc` | Map edits made in iD and saved locally, one file per hole: its green, bunkers, tee boxes and rough outline ([Map holes in iD](#map-holes-in-id-as-local-edits)) | Yes, under ODbL |
+| `Assets/Data/CourseDesign/<Course>/mapping/helpers.geojson` | Helper layer for iD: lines of play, tees, cups and estimates. Made by `mapping_kit.py` | Yes |
+| `Assets/Data/CourseDesign/<Course>/mapping/mapping_checklist.md` | What to map on each hole and how to tag it. Made by `mapping_kit.py --checklist`, then edited by hand | Yes |
 | `Assets/Data/CourseDesign/<Course>/source_layout.json`, `source.geojson` | The prepared layout and map extract the map was last built from. `build_course.py` copies them here after every build; the release workflows publish them beside the pack | Yes, under ODbL; commit them with the map |
+| `Plugins/<Course>/Images/T_<Course>_Preview_D.png` | The course card image in **Courses**: 5:3, 1000 × 600. `build_course.py` imports it into the course definition | Yes |
 | `Saved/CourseDesign/<Course>/` | Downloads, prepared ground, layout and review images | No |
 | `Plugins/<Course>/` | Content plugin (category **Golf courses**) holding the course map and assets | Yes; packaged as a separate download |
+
+`Saved/` is not committed. It holds only what preparing and building make again from the files above, so never keep
+anything you author there: put map edits, corrections and images in the course's `Assets/Data/CourseDesign/<Course>/`
+folder or its plugin. Write the recipe and every JSON file as UTF-8. The tools read them as UTF-8 on every system, so a
+name such as "San José" survives.
+
+### Cup, tee and aim positions
+
+There is no separate file for pins. `corrections.json` holds them, by hole number:
+
+```json
+{"holes": {"2": {"cup_m": [512.4, -604.1],
+                 "tees_m": {"Blue": [455.0, -566.2], "Red": [470.3, -580.9]},
+                 "aim_m": [[480.0, -590.0]],
+                 "reviewed": "2026-12-15: cup moved to the back tier, as on the aerial"}}}
+```
+
+Positions are local metres east and north of the recipe's `origin_m`. `cup_m` replaces the cup, `tees_m` replaces
+the named tee sets and keeps the others, and `aim_m` replaces the aim points between the back tee and the cup. A
+hole without an entry gets its cup on flat ground at least 4 m inside the green, and its tees in the mapped tee boxes
+or along the route by yardage ([2. Prepare the site](#2-prepare-the-site)). The prepared `source_layout.json` records
+where each ended up. Moving the markers in the Course Designer and choosing **Save corrections** writes this file;
+editing it by hand works too. Prepare the site again after a hand edit.
 
 ## 1. Write the site recipe
 
@@ -68,6 +96,44 @@ Copy `Assets/Data/CourseDesign/HunterRanch.json` and change:
   `python Plugins/OpenGolfCourse/Scripts/course_bounds.py refresh Assets/Data/CourseDesign/<Course>.json` rewrites
   the committed layout beside the recipe.
 - `location` and `designer`: where the course is and who designed it, for the round setup's Course information.
+- `display_name`: the course's name on its card in **Courses** and in the round setup.
+- `osm_edits` (optional): a folder of iD edits saved as osmChange files, relative to the recipe, such as
+  `"<Course>/mapping/edits"` ([Map holes in iD](#map-holes-in-id-as-local-edits)).
+
+## Map holes in iD as local edits
+
+When the map data lacks greens, bunkers, tee boxes or the rough, draw them in the iD editor and save them as files
+instead of uploading. The course then builds from your edits before anyone reviews them on OpenStreetMap.
+
+Each hole's edits include its **rough outline** (`golf=rough`): one area round the hole's grass, along the line where
+it meets the native ground. It is part of the standard set for every hole, with the green, bunkers and tee boxes. A
+hole without one keeps the automatic band of rough, which fades into the native ground and looks soft next to the
+crisp edge of a mapped rough. Once a course maps a rough, the review flags every hole that lacks one ("no mapped rough
+outline").
+
+1. Prepare the site once (step 2), then make the mapping kit:
+
+   ```bash
+   python Plugins/OpenGolfCourse/Scripts/mapping_kit.py Saved/CourseDesign/<Course> Assets/Data/CourseDesign/<Course>/mapping --checklist
+   ```
+
+   It writes `helpers.geojson` and `mapping_checklist.md`, with an iD link per hole, and the `edits` folder. Run it
+   again without `--checklist` to refresh only the helper layer, so your notes in the checklist stay.
+2. Open a hole's link. Load `helpers.geojson` in iD's **Map Data** panel under **Custom Map Data**.
+3. Trace over **Esri World Imagery** or **Bing** only. Never trace from Google Maps or screenshots: their licence
+   does not allow it.
+4. Click **Save**, then **Download osmChange file** at the bottom of the upload panel. Save it as
+   `Assets/Data/CourseDesign/<Course>/mapping/edits/hole_NN.osc` (`hole_01.osc`, `hole_02.osc`). Before the next hole,
+   undo that hole's edits (or reload iD and decline to restore them), so each file holds one hole.
+5. Set the recipe's `"osm_edits": "<Course>/mapping/edits"` once, and prepare the site again.
+
+Preparing applies every `.osc` file in the folder in name order (`apply_osm_changes.py`) to the cached map extract,
+writes `Saved/CourseDesign/<Course>/source-edited.osm` and lays out from it; its summary lists the files applied. iD
+numbers new elements from −1 in every file, so each file's new elements are renumbered (the second file's −1 becomes
+−100001). Two files may delete the same element, as when two holes share an old fairway; the second delete is
+skipped. The prepare stops, naming the way, if the edits leave a way pointing at a node the extract lacks: edits made
+on a newer map than the cached extract can do that. JOSM opens osmChange files, if you upload them later; once they
+are on OpenStreetMap, remove the files and fetch the extract again (move `source.osm` aside before preparing).
 
 ## 2. Prepare the site
 
@@ -78,7 +144,7 @@ python3 Plugins/OpenGolfCourse/Scripts/prepare_course_site.py Assets/Data/Course
 The Course Designer's **Prepare site data…** button runs the same command. It:
 
 - clips and resamples the elevation to a 1 m grid and writes the Unreal copy to `ground_east_south.oge`
-- reads fairways, greens, bunkers, tees, hole routes and lakes from the map data, including multipolygon fairways,
+- reads fairways, greens, bunkers, tees, rough, hole routes and lakes from the map data, including multipolygon fairways,
   and adds the surfaces under `corrections.json` `features`: author outlines in local metres, such as an estimated
   green the map data lacks, cleaned with the mapped ones. A feature the map data now holds (30 % of it under a mapped
   surface of its kind) is left out, and the summary names it so you can delete it
@@ -86,7 +152,7 @@ The Course Designer's **Prepare site data…** button runs the same command. It:
   - every green gets a 2 m fringe ring, which narrows beside a close bunker or tee;
   - a fairway stops 1 m short of the fringe, as on Training;
   - a fairway grows a collar around a tee that crosses it and steps back from a bunker;
-  - a bunker or tee gives way to a green.
+  - a bunker or tee gives way to a green it crosses or comes nearer than the narrowest fringe, 1.1 m clear of it.
 - places one cup per green on flat ground at least 4 m from the edge
 - puts each tee set in the mapped tee box (`golf=tee`) beside the start of its route whose yardage to the green is
   within 20 m of the set's. A box needs no tee colour; several sets can share one. A box tagged with colours
@@ -97,6 +163,29 @@ The Course Designer's **Prepare site data…** button runs the same command. It:
   whose pad stays 7 m clear of every lake: up to 60 m away for a tee that lands in a lake or beside one.
 - adds a tee pad for every tee set outside a mapped tee box; the box is the pad of a set inside it. A tee you moved in
   `corrections.json` gets its pad where you put it.
+- makes a mapped rough (`golf=rough`) its hole's grass (`course_layout.shape_with_rough`). Without one, the native
+  ground draws rough within 12 m of every surface, fading to desert by 16 m. A rough that holds most of a hole's green
+  or fairway replaces that band for the hole:
+  - it is rough all through, its blades included, right up to its outline, whose hooks and notches narrower than
+    3 m are rounded off (a rough strip narrower than that all along is kept as mapped);
+  - bare desert (`bare` regions) lies right outside it, so the desert meets its edge;
+  - a bunker of the hole within 3 m of its edge, outside it or across it, joins it (`_join_bunkers`): the rough
+    closes the strip between and comes up to the sand, 5 cm off, on the hole's side, and the desert meets the sand
+    behind it. No outline may cross another, and a rough holding the sand kept a rim of grass behind it, so the sand
+    is drawn on the desert, which holds it: kept clear of the sand, the desert left native ground behind it, and the
+    band drew that as rough with blades. The desert's edge runs through the 5 cm seam, 1 cm off the sand, so the seam
+    is native ground and reads as grass; where the desert lies under the whole rough, a native region is drawn over the
+    seam. Past the bunker's ends, the strip of native ground between the rough and the desert narrows evenly into the
+    seam over 0.5 m. A bay of the sand up to 3 m wide that opens onto the grass is grass. A bunker just inside
+    the edge joins too: mapped grass thinner than 0.5 m between its sand and the desert goes. A bunker deeper inside
+    is left as mapped, with the grass traced behind it;
+  - the hole's surfaces outside it stand in that desert, which comes right up to them; so do its tees on its line
+    of play however far back they are. The review notes its tees, greens and fairways out there, and, once any hole
+    has a mapped rough, every hole without one.
+
+  Other holes keep their band, 16 m clear of the bare ground. A rough under another surface, such as grass in a
+  bunker, is left out. Reshape a rough in the map and prepare again; **Save corrections** does not keep rough or bare
+  outlines.
 - outlines the play area: the course boundary grown by 25 m and around any surface that reaches past it
 - writes `source_layout.json`, plus `route_review.json` for holes whose route was split in the map data
 
@@ -152,6 +241,9 @@ It creates, named by [Content naming](../ContentNaming.md):
 - an out-of-bounds actor for each line of the recipe's `out_of_bounds`, `OutOfBounds_<id>`, filed under
   `Rules/OutOfBounds`, with white stakes along it;
 - the range controller (`RangeSettings`) with daylight (`Environment_Daylight`) and flag;
+- the view the editor opens the map at: 25 m behind hole 1's back tee and 12 m above the ground, looking down its
+  line of play (`UOpenGolfTerrainBuilder::SetStartView`). It also replaces your own last view of the map, which the
+  editor otherwise prefers;
 - the course definition `DA_<Course>` with every hole, tee set, cup and the boundary. Its name is the course's ID
   in menus, saved setups and downloads, so keep it once the course is published. The definition also gets the round setup's Course information: the site recipe's `location` and `designer`,
 and the elevation, which preparing the site measures as the median ground height inside the course boundary. Move an
@@ -252,6 +344,7 @@ Change what they are built from, not the meshes themselves.
 | Where a surface ends | Drag outline points in the Course Designer ([section 5](#5-edit-and-play-in-the-course-designer)), then **Save** and **Save corrections** | Yes, through `corrections.json` |
 | A green's fringe ring | Move the green. The ring follows only after **Save corrections**, a new prepare and a new build, because the layout makes it ([map building standard](map_building_standard.md)) | Yes |
 | The look of every square of a surface | On a course with its own turf (Hunter Ranch), edit its instance under `/<Course>/Turf/Materials`, such as `MI_HunterRanch_TurfRough`; [Course turf](../CourseTurf.md#a-course-built-in-squares) makes them. Otherwise edit the kit's instance, such as `/OpenGolfCourse/Terrain/Materials/MI_TerrainSurface_Rough`, which every course using the kit shares | Yes. `build_course.py` takes each surface's preset from the site recipe's `turf` block, falling back to the kit's. A new `ApplyCourseTurf.py` run sets the course field settings and its own overrides again |
+| Where a hole's grass meets the desert | Map its rough (`golf=rough`) round the hole, then prepare and build again | Yes, from the map data |
 | The desert sand beyond the course | Name a sand from `BuildSavannaGround.SANDS` in the site recipe's `turf` block (`"native_sand": "Ground079L"`), then prepare and build again; `ApplyCourseTurf.native_ground` sets it on a built map without a rebuild | Yes. Every full build sets the recipe's sand; without one the ground is Training's red sand |
 | Which preset a surface uses | Change the site recipe's `turf` block (`surface_presets`), then prepare and build again. `ApplyCourseGrass.py --surface-preset` swaps one in place ([Course vegetation](course_vegetation.md)) | The recipe, yes. An in-place swap stays through Course Designer edits, but a full build sets the recipe's presets again |
 | Mesh build settings, such as **Distance Field Resolution Scale** | Filter the Content Browser for `SM_Rough_Tile`, select all, then **Asset Actions → Bulk Edit via Property Matrix** | No. Use it to try a value; to keep one, set it in `OpenGolfTerrainBuilder.cpp` where the square meshes are made |
@@ -300,8 +393,10 @@ before moving on.
    look in the next step.
 4. **Review every hole image**, not only the ones `checks.json` flags. Compare each tee and cup with the aerial.
    Yardage estimates put tees on banks, paths and wooded slopes; a tee box that is not visible on the aerial usually
-   shares the next longer set's box. Mapping the tee boxes in OpenStreetMap fixes this best, because the sets then
-   stand in them. Record each fix in `corrections.json` with a `reviewed` note.
+   shares the next longer set's box. Mapping the tee boxes fixes this best, because the sets then stand in them: map
+   them in iD, with each hole's rough outline, and keep the edits as `mapping/edits/hole_NN.osc`
+   ([Map holes in iD](#map-holes-in-id-as-local-edits)).
+   Record each other fix in `corrections.json` with a `reviewed` note.
 5. **Prepare again after corrections**, so tee pads follow the corrected tees, then review until `checks.json` is clean.
 6. **Back up and build.** Back up an existing course folder to `Saved/CourseDesign/Backups/`, empty it, and
    build. Close other editors first: two editors on one project break each other's shader compiles.
@@ -317,8 +412,10 @@ before moving on.
 8. **Look at it.** Capture still views and a slow pan of a few holes (`UOpenGolf.Visual.HunterRanch` does this for
    holes 1, 9 and 12 and saves the frames in `Saved/Automation/HunterReview/`), then walk the holes in Play. Check
    tee pads, green edges, bunkers, water and the horizon.
-9. **Commit and release.** Commit the map with its layout snapshot in `Assets/Data/CourseDesign/<Course>/`. Run
-   **Publish course** against a compatible released game (step 7).
+9. **Commit and release.** Give the course a card image, `Plugins/<Course>/Images/T_<Course>_Preview_D.png` (5:3,
+   1000 × 600; a still from step 8 with no labels), before the last build. Commit the map with its layout snapshot,
+   `corrections.json` and `mapping/` in `Assets/Data/CourseDesign/<Course>/`. Run **Publish course** against a
+   compatible released game (step 7).
 10. **Record it.** Add a dated entry with results and open items to [Phase status](../PhasesStatus.md), and the data
     licences to the notices.
 

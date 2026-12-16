@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from course_corrections import apply, capture, features, read
+from course_corrections import apply, capture, features, load_json, read
 
 LAYOUT = {
     "version": 1,
@@ -111,6 +111,13 @@ class ReadTests(unittest.TestCase):
             self.assertIsNone(read({}))
             self.assertIsNone(read({"corrections": str(Path(folder) / "corrections.json")}))
 
+    def test_a_recipe_is_read_as_utf8_whatever_the_system_code_page(self):
+        # Written as UTF-8 without escapes, as an editor saves it; Windows' default code page would read "JosÃ©".
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "Course.json"
+            path.write_bytes('{"location": "San José del Cabo"}'.encode("utf-8"))
+            self.assertEqual(load_json(path)["location"], "San José del Cabo")
+
 
 class CaptureTests(unittest.TestCase):
     def test_lake_corrections_survive_a_capture(self):
@@ -132,6 +139,15 @@ class CaptureTests(unittest.TestCase):
         result = capture(LAYOUT, holes, moved)
         self.assertEqual(result["holes"], {"1": {"aim_m": [[110, 25]]}})
         self.assertEqual(list(result["regions"]), ["way/2"])
+
+    def test_mapped_rough_and_bare_ground_are_never_corrections(self):
+        rough = {"id": "way/7", "surface": "rough", "outline_m": [[0, -30], [320, -30], [320, 30], [0, 30]]}
+        bare = {"id": "bare/1", "surface": "bare", "outline_m": [[-20, -50], [340, -50], [340, 50], [-20, 50]]}
+        layout = dict(LAYOUT, regions=[bare, rough] + LAYOUT["regions"])
+        holes = [{"number": 1, "cup_m": [300, 0], "tees_m": {"Blue": [0, 0], "Red": [40, 8]}, "aim_m": []},
+                 {"number": 2, "cup_m": [550, 0], "tees_m": {"Blue": [400, 0]}, "aim_m": []}]
+        moved = dict(rough, outline_m=[[0, -40], [320, -40], [320, 40], [0, 40]])
+        self.assertEqual(capture(layout, holes, [moved] + LAYOUT["regions"])["regions"], {}, "moved, and bare/1 gone")
 
     def test_existing_corrections_are_kept_when_capturing_again(self):
         holes = [{"number": 1, "cup_m": [300, 0], "tees_m": {"Blue": [0, 0], "Red": [40, 8]}, "aim_m": [[100, 20]]},

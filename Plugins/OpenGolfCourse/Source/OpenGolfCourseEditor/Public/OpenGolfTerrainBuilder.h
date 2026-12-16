@@ -170,4 +170,16 @@ public:
     // and the next vegetation rebuild removes it. Returns null, with a logged error, on failure.
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
     static AActor* AddVegetationHost(AOpenGolfTerrainArea* Area, const FString& Label);
+
+    /**
+     * Sets the view the editor opens the area's map at: StartViewBackM behind Tee and StartViewRiseM above the ground,
+     * looking down the line to Aim. Tee and Aim are world positions; their heights are ignored. The editor opens a map
+     * at the user's own last view of it when it has one (EditorPerProjectUserSettings), so that is replaced too, and so
+     * are the cameras of the level viewports showing the map. Save the map afterwards.
+     */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static bool SetStartView(AOpenGolfTerrainArea* Area, FVector Tee, FVector Aim, FString& Error);
+
+    static constexpr double StartViewBackM = 25;
+    static constexpr double StartViewRiseM = 12;
 };

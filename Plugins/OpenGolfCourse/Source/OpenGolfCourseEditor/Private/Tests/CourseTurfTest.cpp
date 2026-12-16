@@ -158,6 +158,9 @@ bool FCourseTurfTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("Blades are attached to the actor's root"), Component->GetAttachParent(), Actor->GetRootComponent());
             TestEqual(TEXT("Blades never collide"), Component->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
             TestFalse(TEXT("Blades cast no shadow"), Component->CastShadow);
+            // Millions of blades must not each become a distance-field object or a ray-tracing instance.
+            TestFalse(TEXT("Blades stay out of distance-field lighting"), Component->bAffectDistanceFieldLighting);
+            TestFalse(TEXT("Blades stay out of ray tracing"), Component->bVisibleInRayTracing);
             if (Component->GetStaticMesh() == EngineMesh(TEXT("Cube")))
                 Remapped += Component->GetMaterial(0) == CourseMaterial;
             for (int32 I = 0; I < Component->GetInstanceCount(); ++I)

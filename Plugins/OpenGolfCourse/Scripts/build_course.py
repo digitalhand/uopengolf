@@ -60,8 +60,8 @@ def position(point):
 
 
 def load_layout(source):
-    recipe = json.loads((source / "recipe.json").read_text())
-    layout = json.loads((source / "source_layout.json").read_text())
+    recipe = json.loads((source / "recipe.json").read_text(encoding="utf-8"))
+    layout = json.loads((source / "source_layout.json").read_text(encoding="utf-8"))
     return course_corrections.apply(layout, course_corrections.read(recipe))
 
 
@@ -122,8 +122,8 @@ def terrain_definition(root, layout, presets, source):
     for r in ([{"id": None, "surface": "rough", "outline_m": play_area}] if play_area else []) + layout["regions"]:
         region = ue.OpenGolfTerrainRegion()
         region.name = PLAY_AREA_NAME if r["id"] is None else f"{r['surface']}{REGION_NAME_SEPARATOR}{r['id']}"
-        # Native ground has rough ball physics and gets its course-specific desert material before the tile build.
-        surface = "rough" if r["surface"] == "native" else r["surface"]
+        # Native and bare ground have rough ball physics and get the course's desert material before the tile build.
+        surface = "rough" if r["surface"] in ("native", "bare") else r["surface"]
         region.surface = presets[surface]
         region.spacing_m = SPACING_M[surface]
         region.outline_m = [ue.Vector2D(*unreal_xy(p)) for p in r["outline_m"]]
@@ -174,7 +174,7 @@ def build(source, root):
         raise ValueError("Save your editor changes before building a new course.")
     if not level.new_level(map_path):
         raise RuntimeError("Could not create " + map_path)
-    recipe = json.loads((source / "recipe.json").read_text())
+    recipe = json.loads((source / "recipe.json").read_text(encoding="utf-8"))
     # The site recipe's "turf" block can give the course its own surface presets (course_recipe_turf.py).
     preset_paths = course_recipe_turf.surface_presets(recipe, {k: preset_path(v) for k, v in PRESETS.items()})
     if recipe.get("turf", {}).get("bake_from_layout"):
@@ -195,17 +195,20 @@ def build(source, root):
         import course_turf
         course_id = course_name(layout)
         ApplyCourseTurf.apply(course_id, area, verify_outlines=False)
-        native = ApplyCourseTurf.native_ground(course_id, terrain, course_recipe_turf.native_sand(recipe))
+        # The mask reads the mapped rough by its regions' names, so it is traced before they take their presets.
+        native, mapped_rough, bare = ApplyCourseTurf.native_ground(course_id, terrain, course_recipe_turf.native_sand(recipe))
         terrain.set_editor_property("default_surface", native)
         regions = list(terrain.regions)
         for region in regions:
             surface = course_turf.region_surface(str(region.name))
-            if str(region.name) == PLAY_AREA_NAME:
+            if str(region.name) == PLAY_AREA_NAME or surface == "native":
                 region.surface = native
+            elif surface == "rough":
+                region.surface = mapped_rough
+            elif surface == "bare":
+                region.surface = bare
             elif surface in course_turf.GROUND:
                 region.surface = ue.load_asset(course_turf.preset_path(course_id, surface))
-            elif surface == "native":
-                region.surface = native
         terrain.set_editor_property("regions", regions)
     for index, lake in enumerate(layout["water"], start=1):
         course_water.lake_body([ue.Vector2D(*unreal_xy(p, 100)) for p in lake["outline_m"]], index)
@@ -241,6 +244,11 @@ def build(source, root):
     course.set_editor_property("map", ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world())
     # The built area's edge, judged only on holes that no out-of-bounds line is played on.
     course.set_editor_property("InBoundsCm", [ue.Vector2D(*unreal_xy(p, 100)) for p in layout["boundary_m"]])
+    # The editor opens the map behind hole 1's back tee, looking down its line of play.
+    first = layout["holes"][0]
+    back = max(first["published_yards"], key=first["published_yards"].get)
+    require(ue.OpenGolfTerrainBuilder.set_start_view(area, position(first["tees_m"][back]), position(first["routing_m"][1])),
+            "Setting the start view")
     require(library.save_loaded_asset(terrain), "Saving terrain")
     require(library.save_loaded_asset(course), "Saving course")
     require(level.save_current_level(), "Saving map")

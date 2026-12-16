@@ -4,6 +4,8 @@
 The mapped geometry and `corrections.json` are available under the
 [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+The local map edits in `mapping/edits/` change that data, traced over Esri World Imagery for OpenStreetMap, and are
+available under the same licence.
 
 The author route, trial boundary, center bunker and tee positions are preliminary
 interpretations of public imagery and published yardages. They require on-site

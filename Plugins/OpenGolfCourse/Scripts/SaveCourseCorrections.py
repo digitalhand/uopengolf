@@ -53,7 +53,7 @@ def main(argv):
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--course", required=True)
     args = parser.parse_args(argv)
-    recipe = json.loads((args.source / "recipe.json").read_text())
+    recipe = json.loads((args.source / "recipe.json").read_text(encoding="utf-8"))
     if not recipe.get("corrections"):
         raise ValueError("The site recipe names no corrections file")
     course = ue.load_asset(args.course)
@@ -61,9 +61,9 @@ def main(argv):
     terrain = ue.load_asset(terrain_path)
     if not course or not terrain:
         raise ValueError(f"Could not load {args.course} and the {terrain_path} beside it")
-    layout = json.loads((args.source / "source_layout.json").read_text())
+    layout = json.loads((args.source / "source_layout.json").read_text(encoding="utf-8"))
     path = Path(recipe["corrections"])
-    previous = json.loads(path.read_text()) if path.is_file() else None
+    previous = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
     # Courses built before the axis fix stored north as positive Y.
     east_south = ue.EditorAssetLibrary.get_metadata_tag(course, AXES_TAG) == EAST_SOUTH
     world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()

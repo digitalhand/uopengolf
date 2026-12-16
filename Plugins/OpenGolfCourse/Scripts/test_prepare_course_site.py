@@ -12,7 +12,7 @@ except ImportError:
 
 if gdal:
     import numpy as np
-    from prepare_course_site import aerial_request, feature_kind, join_tiles, layout, recipe_record
+    from prepare_course_site import aerial_request, feature_kind, join_tiles, layout, map_data, recipe_record
 
 OSM = """<osm>
   <node id="1" lon="0" lat="0"/><node id="2" lon="1" lat="0"/><node id="3" lon="1" lat="1"/><node id="4" lon="0" lat="1"/>
@@ -86,6 +86,47 @@ class AerialTests(unittest.TestCase):
     def test_the_recipe_record_resolves_corrections_next_to_the_recipe(self):
         record = recipe_record(Path("/data/sites/Course.json"), {"corrections": "Course/corrections.json"})
         self.assertEqual(record["corrections"], "/data/sites/Course/corrections.json")
+
+
+@unittest.skipUnless(gdal, "GDAL Python bindings are not installed")
+class MapDataTests(unittest.TestCase):
+    """A recipe's osm_edits folder of iD exports, applied over the cached extract."""
+    EDIT = """<osmChange version="0.6"><modify>
+      <way id="12"><nd ref="5"/><nd ref="6"/><nd ref="7"/><nd ref="5"/><tag k="golf" v="bunker"/></way>
+    </modify></osmChange>"""
+
+    def test_without_edits_the_extract_is_read_as_fetched(self):
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            (folder / "source.osm").write_text(OSM, encoding="utf-8")
+            xml, applied = map_data(folder / "Course.json", {"osm_url": "unused"}, folder)
+            self.assertEqual(xml, folder / "source.osm")
+            self.assertEqual(applied, [])
+
+    def test_edits_are_applied_beside_the_extract_in_name_order(self):
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            (folder / "source.osm").write_text(OSM, encoding="utf-8")
+            edits = folder / "Course" / "mapping" / "edits"
+            edits.mkdir(parents=True)
+            (edits / "hole_02.osc").write_text(self.EDIT, encoding="utf-8")
+            (edits / "hole_01.osc").write_text('<osmChange version="0.6"/>', encoding="utf-8")
+            config = {"osm_url": "unused", "osm_edits": "Course/mapping/edits", **CONFIG}
+            xml, applied = map_data(folder / "Course.json", config, folder)
+            self.assertEqual(xml, folder / "source-edited.osm")
+            self.assertEqual(applied, ["hole_01.osc", "hole_02.osc"])
+            self.assertEqual(OSM, (folder / "source.osm").read_text(encoding="utf-8"))
+            collection, _ = layout(xml, config)
+        kinds = {f["id"]: f["properties"].get("kind") for f in collection["features"]}
+        self.assertEqual(kinds.get("way/12"), "bunker")
+
+    def test_an_empty_edits_folder_is_refused(self):
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            (folder / "source.osm").write_text(OSM, encoding="utf-8")
+            (folder / "edits").mkdir()
+            with self.assertRaises(ValueError):
+                map_data(folder / "Course.json", {"osm_url": "unused", "osm_edits": "edits"}, folder)
 
 
 @unittest.skipUnless(gdal, "GDAL Python bindings are not installed")

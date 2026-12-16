@@ -56,6 +56,13 @@ public:
      */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Surface")
     bool bKeepVegetationOff = false;
+
+    /**
+     * Vegetation banded by its distance from play (MaximumDistanceFromPlayM, measured from all play) reaches all through
+     * regions of this preset, however far they are from play: a mapped rough grows its rough's blades out to its edge.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Surface")
+    bool bFillPlayBand = false;
 };
 
 UCLASS(BlueprintType)
@@ -534,6 +541,11 @@ public:
      * SurroundedByTurf); 0 inside either, infinite when there is neither.
      */
     double DistanceFromPlay(FVector2D PointM) const;
+    /**
+     * Signed distance into the regions whose preset sets bFillPlayBand: inside one, the distance to its edge; outside,
+     * minus the distance to the nearest; the lowest double without any.
+     */
+    double PlayBandFill(FVector2D PointM) const;
     /** Signed distance from the tee box: negative inside, infinite without one. */
     double TeeBoxDistance(FVector2D PointM) const;
     /**

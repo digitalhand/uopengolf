@@ -10,6 +10,9 @@ import random
 # then fades to desert over ROUGH_FADE_M, so no wide strip of bare rough shows past the tiles.
 ROUGH_SOLID_M = 12.0
 ROUGH_FADE_M = 4.0
+# A course's mask texel, so the fade spans three texels and the rough's edge follows play smoothly. At Training's
+# 1024 x 512 over 2.3 km a texel was 2.2 x 4.7 m, wider than the fade, and the edge showed every texel as a step.
+COURSE_MASK_TEXEL_M = 1.25
 
 
 # Jacaranda canopy scale: each patch kind's scale range times the canopy ratio measured on
@@ -56,12 +59,44 @@ def tree_patches(prefix="SavannaTree"):
     return result
 
 
-def ground_mask(outlines, minimum, maximum, width=1024, height=512):
-    """White near play, black beyond ROUGH_SOLID_M + ROUGH_FADE_M. Texture row zero corresponds to minimum Y."""
+def _inside(outline, x, y):
+    inside = False
+    for (ax, ay), (bx, by) in zip(outline, outline[1:] + outline[:1]):
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+    return inside
+
+
+def mask_size(minimum, maximum, texel_m=COURSE_MASK_TEXEL_M, largest=4096):
+    """The smallest power-of-two width and height, at least 64, whose texels span at most texel_m of the bounds; never
+    more than largest a side."""
+    def side(length):
+        size = 64
+        while size < largest and length / size > texel_m:
+            size *= 2
+        return size
+    return side(maximum[0] - minimum[0]), side(maximum[1] - minimum[1])
+
+
+def ground_mask(outlines, minimum, maximum, width=1024, height=512, fills=()):
+    """White near play, black beyond ROUGH_SOLID_M + ROUGH_FADE_M. Texture row zero corresponds to minimum Y.
+
+    fills are outlines that are rough all through, however far from play: a course's mapped rough.
+    """
     reach = ROUGH_SOLID_M + ROUGH_FADE_M
     pixels = bytearray(width * height)
     sx = (maximum[0] - minimum[0]) / width
     sy = (maximum[1] - minimum[1]) / height
+    for outline in fills:
+        x0 = max(0, int(math.floor((min(p[0] for p in outline) - minimum[0]) / sx)))
+        x1 = min(width, int(math.ceil((max(p[0] for p in outline) - minimum[0]) / sx)))
+        y0 = max(0, int(math.floor((min(p[1] for p in outline) - minimum[1]) / sy)))
+        y1 = min(height, int(math.ceil((max(p[1] for p in outline) - minimum[1]) / sy)))
+        for row in range(y0, y1):
+            y = minimum[1] + (row + 0.5) * sy
+            for col in range(x0, x1):
+                if _inside(outline, minimum[0] + (col + 0.5) * sx, y):
+                    pixels[row * width + col] = 255
     for outline in outlines:
         for a, b in zip(outline, outline[1:] + outline[:1]):
             dx, dy = b[0] - a[0], b[1] - a[1]

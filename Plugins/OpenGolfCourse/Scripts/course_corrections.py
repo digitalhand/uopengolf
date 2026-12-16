@@ -85,10 +85,16 @@ def _corrected_hole(hole, fix):
     return result
 
 
+def load_json(path):
+    """A JSON file read as UTF-8. Python's default on Windows is the ANSI code page, which turns a recipe's "José"
+    into "JosÃ©" and carries it into the course's name."""
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
 def read(recipe):
     """The corrections file the recipe names, or None when it names none or the file is not written yet."""
     path = Path(recipe["corrections"]) if recipe.get("corrections") else None
-    return json.loads(path.read_text(encoding="utf-8")) if path and path.is_file() else None
+    return load_json(path) if path and path.is_file() else None
 
 
 def apply(layout, corrections):
@@ -175,8 +181,10 @@ def capture(source_layout, placed_holes, placed_regions, previous=None, placed_b
         if changes:
             holes[str(placed["number"])] = {**holes.get(str(placed["number"]), {}), **changes}
     result["holes"] = {number: fix for number, fix in holes.items() if fix}
-    source_regions = {r["id"]: r for r in source_layout["regions"]}
-    placed_by_id = {r["id"]: r for r in placed_regions}
+    # Mapped rough and the bare ground beside it (course_layout.shape_with_rough) are reshaped in the map and prepared
+    # again, never corrected here.
+    source_regions = {r["id"]: r for r in source_layout["regions"] if r["surface"] in SURFACES}
+    placed_by_id = {r["id"]: r for r in placed_regions if r["surface"] in SURFACES}
     regions = {rid: None for rid in source_regions if rid not in placed_by_id}
     for rid, region in placed_by_id.items():
         source = source_regions.get(rid)

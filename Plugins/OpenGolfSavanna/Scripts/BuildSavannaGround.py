@@ -230,6 +230,13 @@ def play_outlines(definition):
                       if bed.natural_bank and len(bed.outline_m) >= 3]
 
 
+def rough_fills(definition):
+    """The outlines of a course's mapped rough, which is rough all through: the regions build_course.py names
+    "rough|<map id>", in terrain metres."""
+    return [[(p.x, p.y) for p in region.outline_m] for region in definition.regions
+            if str(region.name).startswith('rough|') and len(region.outline_m) >= 3]
+
+
 def mask_source(name):
     """The grey TGA a course mask is imported from."""
     return PROJECT / 'Saved/AssetImport/CourseMasks' / f'{name}.tga'
@@ -244,8 +251,10 @@ def mask_values(name):
     return texels
 
 
-def course_mask(definition, folder, name):
-    """Write and import a course's rough mask (white near play) into folder/name of the current helpers.
+def course_mask(definition, folder, name, texel_m=None):
+    """Write and import a course's rough mask (white near play and all through its mapped rough) into folder/name of
+    the current helpers: MASK_SIZE, or with texel_m the power-of-two size whose texels span at most that
+    (savanna_layout.mask_size).
 
     Returns the texture and the definition's detail bounds, which the mask covers.
     """
@@ -255,8 +264,10 @@ def course_mask(definition, folder, name):
     minimum = definition.get_editor_property('detail_minimum_m')
     maximum = definition.get_editor_property('detail_maximum_m')
     outlines = play_outlines(definition)
-    width, height = MASK_SIZE
-    values = savanna_layout.ground_mask(outlines, (minimum.x, minimum.y), (maximum.x, maximum.y), width, height)
+    width, height = (savanna_layout.mask_size((minimum.x, minimum.y), (maximum.x, maximum.y), texel_m) if texel_m
+                     else MASK_SIZE)
+    values = savanna_layout.ground_mask(outlines, (minimum.x, minimum.y), (maximum.x, maximum.y), width, height,
+                                        rough_fills(definition))
     source = mask_source(name)
     source.parent.mkdir(parents=True, exist_ok=True)
     header = struct.pack('<BBBHHBHHHHBB', 0, 0, 2, 0, 0, 0, 0, 0, width, height, 24, 0x20)

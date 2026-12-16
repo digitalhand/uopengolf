@@ -1,7 +1,7 @@
 {
   "publish_definition": "/CampestreSanJose/Course/DA_CampestreSanJose.DA_CampestreSanJose",
   "name": "Campestre San Jose",
-  "display_name": "Club Campestre San José",
+  "display_name": "Club Campestre San Jose",
   "location": "San José del Cabo, Baja California Sur, Mexico",
   "designer": "Nicklaus Design",
   "crs": "EPSG:32612",
@@ -148,6 +148,7 @@
     ]
   },
   "corrections": "CampestreSanJose/corrections.json",
+  "osm_edits": "CampestreSanJose/mapping/edits",
   "turf": {
     "bake_from_layout": true,
     "mowing_collection": "/OpenGolfSavanna/CutTurf/Materials/MPC_TurfMowing",

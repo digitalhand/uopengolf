@@ -1,6 +1,10 @@
-# Club Campestre San José
+# Club Campestre San Jose
 
-The installed course picker lists **Club Campestre San José**: 18 holes, par 71 (35 out, 36 in), with five tee sets.
+The installed course picker lists **Club Campestre San Jose**: 18 holes, par 71 (35 out, 36 in), with five tee sets.
+The name is plain ASCII (`display_name` in the recipe, `FriendlyName` in the plugin); the location keeps "San José del
+Cabo". The course card shows hole 17's approach, the green on its rise with the sea behind
+(`Plugins/CampestreSanJose/Images/T_CampestreSanJose_Preview_D.png`, 1000 × 600, captured 2026-12-15 by
+`UOpenGolf.Visual.CampestreSanJose` with `-HunterCaptureHideHud`).
 Its Unreal assets live in the `CampestreSanJose` course plugin. The site recipe is
 `Assets/Data/CourseDesign/CampestreSanJose.json`. Data credits are in `Plugins/CampestreSanJose/NOTICE.md`. The course
 was first built as a one-hole trial of hole 17; the sections on elevation, turf and surroundings record what that trial
@@ -19,14 +23,21 @@ established, and they hold for the whole course.
   that keeps it: on holes 8 and 9 the line from the back tee crosses a lake.
 - **Surfaces.** Greens, fairways, bunkers and lakes come from OpenStreetMap, as cleaned by the
   [map building standard](map_building_standard.md); the tee pads are made at the tees.
-- **Estimated surfaces.** The greens of holes 1 and 2 are not mapped yet. Hole 5's fairway is mapped, but tagged
-  `golf=tee` (way 1057791189, 15,000 m²), so it builds as tee turf and no tee set stands in it. Until these are fixed
-  in OpenStreetMap,
-  `CampestreSanJose/corrections.json` holds estimates under `features`: each green an ellipse from the published green
-  front and back with the course's median mapped green area (533 m²), the fairway a band along the route from 125 m
-  off the back tee to the green front, 61 m wide, the median of the course's mapped par 4 and 5 fairways. When they are
-  mapped, delete the estimate from `features`, prepare the site again and rebuild.
-- **Bunkers.** Holes 1–4, 6–8 and 11 have no mapped bunkers yet; the other holes have the 31 mapped ones.
+- **Mapped by hand.** Holes 1–3 are mapped in iD and kept as local edits, not uploaded:
+  `Assets/Data/CourseDesign/CampestreSanJose/mapping/edits/hole_01.osc` to `hole_03.osc`, applied by the recipe's
+  `osm_edits` to the 2026-12-03 extract. Each has its green, bunkers, fairway and tee boxes tagged by colour; holes 2
+  and 3 have their rough outline. The mapping checklist and the iD helper layer are beside them
+  ([Map holes in iD](course_designer.md#map-holes-in-id-as-local-edits)). A rough outline is part of every hole's
+  edits from now on. **Hole 1 still lacks one:** its one `golf=rough` is the grass island inside its big greenside
+  bunker, which builds as sand, so the hole keeps the soft automatic band. The review flags it, with holes 4–18.
+- **Estimated surfaces.** Hole 5's fairway is mapped, but tagged `golf=tee` (way 1057791189, 15,000 m²), so it builds
+  as tee turf and no tee set stands in it. Until it is fixed in OpenStreetMap, `CampestreSanJose/corrections.json`
+  holds an estimate under `features`: a band along the route from 125 m off the back tee to the green front, 61 m
+  wide, the median of the course's mapped par 4 and 5 fairways. When it is mapped, delete the estimate from
+  `features`, prepare the site again and rebuild. The estimated greens of holes 1 and 2 were deleted on 2026-12-15,
+  once the edits mapped them.
+- **Bunkers.** Holes 4, 6–8 and 11 have no mapped bunkers yet; holes 1–3 have theirs in the edits, and the other
+  holes have the 31 mapped ones.
 - **Out of bounds.** The build places the club's property line (`OutOfBounds_Property`). Lines per hole are drawn by
   the author in the editor and kept by `SaveCourseCorrections.py`.
 - **Review notes left** (`review_course_layout.py`): back tees on a slope on holes 6 (Black, Gold), 7 (Gold, Blue) and
@@ -85,14 +96,59 @@ existing surface behavior. Outside the maintained surfaces the ground is dry nat
 ground with rough ball physics. It uses Training's rough underlay
 (`T_CampestreSanJose_RoughMask`): solid rough ground within 12 m of play, fading to
 desert by 16 m. That band is where the rough blades grow, so the blades no longer
-stand on bare sand around the tees and fairway.
+stand on bare sand around the tees and fairway. The mask is 2048 × 2048 over the
+course, 1.1 m a texel (2026-12-15). At Training's 1024 × 512 a texel was 2.2 × 4.7 m,
+wider than the 4 m fade, and the band's edge stepped at every texel.
+
+A hole with mapped rough (`golf=rough`, holes 2 and 3 from 2026-12-14) has its grass where the map puts it, in place
+of the band ([Course Designer](course_designer.md)):
+- the rough is solid rough ground with blades all through it, right up to its outline
+  (`DA_CampestreSanJose_NativeRough`, whose `MI_CampestreSanJose_NativeRough` reads a white mask). The outline is
+  rounded off where it was traced with hooks narrower than 3 m, as on hole 3's south edge;
+- the desert comes right to its edge (`bare` regions, `DA_CampestreSanJose_NativeBare`: no underlay, no blades);
+- the hole's bunkers within 3 m of the edge, outside it or across it, join the rough: the grass comes up to the sand on
+  the hole's side and the desert meets the sand behind it, as at hole 2's long green-side bunker (way/-100009, 0.25 m
+  outside the traced edge). Its 2 m bay facing the green is grass. Bunkers traced inside the edge keep the grass
+  traced behind them, 0.7–1.5 m on holes 2 and 3. Before 2026-12-15 a bunker within 1 m of the edge opened onto the
+  desert, with a strip of desert between it and the grass. A first fix that day held the sand in the rough, which
+  left a 25 cm rim of grass behind it; the next kept the desert 0.5 m off the sand, and the native ground between
+  grew rough blades. The desert now holds the sand, its edge in the seam between sand and rough, and the strip of
+  native ground beyond the rough narrows into the seam past the bunker's ends;
+- tees outside the rough, such as hole 2's Black and Gold, are grass islands in the desert.
+
+Both presets play as rough. Five small rough patches already in OpenStreetMap, by the tees of holes 11 and 12, are
+built the same way.
 
 The desert beyond is ambientCG's Ground079L, a pale sandy gravel, in place of Training's red sand (2026-12-14).
 The recipe's `"turf": {"native_sand": "Ground079L"}` picks it, so every full build keeps it. It is in its own
 colour at 4K and tiles every 3 m; the far backdrop uses the same ground
 ([Savanna reference](../../Plugins/OpenGolfSavanna/Docs/Reference.md#desert-ground)). To change the sand in
-place, without a rebuild, run `ApplyCourseTurf.native_ground` on the open map; it rewrites
-`MI_CampestreSanJose_NativeGround` and its preset only.
+place, without a rebuild, run `ApplyCourseTurf.native_ground` on the open map; it rewrites the rough mask, the
+native ground instances (`MI_CampestreSanJose_NativeGround`, `_NativeRough`, `_NativeBare`) and their presets.
+
+## Memory
+
+The blade bake places about 7.2 million grass blades in 240 actors, which makes `L_CampestreSanJose` a 940 MB map
+(Hunter Ranch has 0.6 million). Measured on 2026-12-15 in the game on the course, once the map had loaded
+(`rhi.DumpResourceMemory`; before: Play in Standalone Game, after: `-game` at 800 × 600):
+
+| | Before | After |
+| --- | --- | --- |
+| GPU memory, non-transient | 5,105 MB | 2,779 MB |
+| Distance-field buffers | 2,344 MB | 8 MB |
+| GPU-Scene instance data | 464 MB | 464 MB |
+
+(Transient memory, about 1.6 GB, depends on the window size.)
+
+Until then every blade was a distance-field object and a ray-tracing instance. `ConfigureGrassComponent` now turns
+both off, so every blade bake leaves them out (Hunter Ranch gets it at its next `--blades` bake). The blades' instance
+data still takes about 0.9 GB of the game's 6.2 GB of RAM (`memreport -full`: 2,890 instanced mesh components,
+883 MB). If memory runs short again, streaming or thinning the blades is the next step.
+
+The editor holds the map too, and Play in Editor duplicates it. Don't start **Standalone Game** while the editor has
+the course open: that loads another full copy in a second process, and on a 32 GB computer already running other
+programs the editor then warns that the system is low on memory (its Memory Pressure notice). Use Play in Editor, or
+open an empty map in the editor first.
 
 ## Surroundings: land to the horizon and the sea
 
@@ -155,8 +211,10 @@ On Windows the site tools run in the uv environment `Saved/Python/CourseGis` (GD
 [Course designer](course_designer.md#what-you-need)). Call it `<gis>`: `Saved/Python/CourseGis/Scripts/python.exe`.
 
 1. Prepare the site: `<gis> Plugins/OpenGolfCourse/Scripts/prepare_course_site.py Assets/Data/CourseDesign/CampestreSanJose.json Saved/CourseDesign/CampestreSanJose`.
-   It downloads and caches the elevation tiles and the map extract in that folder, outside Git. Move `source.osm`
-   aside first to fetch the map data again. About 4 minutes.
+   It downloads and caches the elevation tiles and the map extract in that folder, outside Git, then applies the
+   hole edits in `mapping/edits` (`osm_edits`) to the extract and lays out from `source-edited.osm`. Its summary lists
+   the edits applied. Move `source.osm` aside first to fetch the map data again; keep the edits, which are not on
+   OpenStreetMap. About 4 minutes.
 2. Review it: `<gis> Plugins/OpenGolfCourse/Scripts/review_course_layout.py Saved/CourseDesign/CampestreSanJose`.
    There is no aerial image, so each hole is drawn over shaded relief of the survey.
 3. Bake the course field: `<gis> Plugins/OpenGolfSavanna/Scripts/course_turf.py bake CampestreSanJose`.
@@ -171,6 +229,15 @@ On Windows the site tools run in the uv environment `Saved/Python/CourseGis` (GD
 6. To rebuild only the backdrop and the ocean on the built map:
    `BuildCourseBackdrop.py --source Saved/CourseDesign/CampestreSanJose --root /CampestreSanJose/Course`.
 
+The build sets the view the editor opens the map at, behind hole 1's back tee looking down the hole. Before
+2026-12-15 the map opened at the editor's default view near the world origin, under the ground.
+
 Checks: `ue.ps1 Test -Filter UOpenGolf.Course` covers the round, the surroundings and
 the ocean. Run `UOpenGolf.Course.Water.Ocean` with `-Rendered`, because the plugin
 builds no ocean mesh without a renderer.
+
+The rendered review `UOpenGolf.Visual.CampestreSanJose` writes stills to `Saved/Automation/CampestreReview/`. It shoots
+hole 17 unless `-CampestreReviewHoles=1,2,3` names others, from above, the tee, the approach and the green.
+`-CampestreReviewSpots=515.4:-573.9` adds close looks, from 15 m above and from beside, at points given in the
+layout's metres (east:north, as in `source_layout.json`). Check an edge bunker there: the overheads are too far away
+to show a strip of grass behind the sand.

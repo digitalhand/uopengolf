@@ -111,8 +111,8 @@ def turf_folder(course):
 def built_layout(course):
     """The layout as build_course.py builds it: the prepared layout with the author's corrections."""
     folder = source_folder(course)
-    recipe = json.loads((folder / 'recipe.json').read_text())
-    layout = json.loads((folder / 'source_layout.json').read_text())
+    recipe = json.loads((folder / 'recipe.json').read_text(encoding="utf-8"))
+    layout = json.loads((folder / 'source_layout.json').read_text(encoding="utf-8"))
     return course_corrections.apply(layout, course_corrections.read(recipe))
 
 

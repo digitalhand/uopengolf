@@ -32,13 +32,13 @@ LIGHT_AZIMUTH_DEG = 315  # Shaded relief is lit from the north-west, at 45 degre
 LIGHT_ALTITUDE_DEG = 45
 RELIEF_MAX_SCALE = 4  # The survey's samples are metres apart: enlarge them so a hole's shapes can be read.
 COLOURS = {"fairway": (120, 230, 120), "tee": (80, 220, 255), "fringe": (160, 245, 90), "green": (200, 255, 60),
-           "bunker": (255, 225, 150),
+           "bunker": (255, 225, 150), "rough": (70, 150, 70), "bare": (200, 120, 60), "native": (150, 110, 80),
            "water": (60, 140, 255), "boundary": (255, 255, 255), "route": (255, 230, 0), "cup": (255, 40, 40)}
 
 
 def load(folder):
-    recipe = json.loads((folder / "recipe.json").read_text())
-    layout = json.loads((folder / "source_layout.json").read_text())
+    recipe = json.loads((folder / "recipe.json").read_text(encoding="utf-8"))
+    layout = json.loads((folder / "source_layout.json").read_text(encoding="utf-8"))
     return recipe, course_corrections.apply(layout, course_corrections.read(recipe))
 
 
@@ -174,7 +174,7 @@ def main():
     ground = GroundGrid.open(args.source / "ground.tif", recipe["origin_m"])
     if (args.source / "aerial.jpg").is_file():
         aerial = Image.open(args.source / "aerial.jpg").convert("RGB")
-        georeference = json.loads((args.source / "aerial.json").read_text())
+        georeference = json.loads((args.source / "aerial.json").read_text(encoding="utf-8"))
         max_scale = 1.0
     else:
         aerial, georeference = hillshade(ground, recipe["origin_m"])

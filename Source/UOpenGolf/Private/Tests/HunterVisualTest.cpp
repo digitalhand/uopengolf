@@ -4,6 +4,9 @@
 // captures run off screen and save a file every frame. Also checks that building the hole's minimap picture never holds
 // the game thread for long, since a hole change builds one while the camera moves to the next tee. Club Campestre's
 // trial (hole 17) adds its coast from above the green, the surf at the nearest beach and the land horizon to the west.
+// -HunterCaptureHideHud leaves out the canvas HUD (the distance tile over the flag), for a clean still such as a course
+// card; the Slate HUD is never in the captures. -CampestreReviewSpots=east:north,... adds close looks at Club Campestre
+// spots given in its layout's metres, such as where a bunker meets the rough's edge.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Camera/CameraActor.h"
 #include "TestMaps.h"
@@ -13,6 +16,7 @@
 #include "DynamicRHI.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/HUD.h"
 #include "FileHelpers.h"
 #include "GolfCourseDefinition.h"
 #include "HAL/FileManager.h"
@@ -98,6 +102,28 @@ namespace HunterVisualTestDetail
         return Holes.IsEmpty() ? TArray<int32>{17} : Holes;
     }
 
+    /**
+     * Close looks at the spots -CampestreReviewSpots=east:north,... names in the layout's metres (source_layout.json;
+     * north is -Y): from 15 m straight above, and from 8 m south and 5 m up, as a player standing by it.
+     */
+    void AddSpots(TArray<FView>& Result, const UOpenGolfTerrainDefinition& D)
+    {
+        FString Listed;
+        if (!FParse::Value(FCommandLine::Get(), TEXT("CampestreReviewSpots="), Listed, false))
+            return;
+        TArray<FString> Parts;
+        Listed.ParseIntoArray(Parts, TEXT(","));
+        for (int32 I = 0; I < Parts.Num(); ++I)
+        {
+            FString East, North;
+            if (!Parts[I].Split(TEXT(":"), &East, &North))
+                continue;
+            const FVector2D Spot(FCString::Atod(*East) * 100, -FCString::Atod(*North) * 100);
+            Result.Add({FString::Printf(TEXT("Spot%02d-Above"), I + 1), OnGround(D, Spot + FVector2D(-1, 0), 1500), OnGround(D, Spot, 0)});
+            Result.Add({FString::Printf(TEXT("Spot%02d-Side"), I + 1), OnGround(D, Spot + FVector2D(0, 800), 500), OnGround(D, Spot, 0)});
+        }
+    }
+
     /** Behind the back tee looking down the opening line, 110 m out from the cup, and beside the green. */
     TArray<FView> Views(const UGolfCourseDefinition& Course, const UOpenGolfTerrainDefinition& D, bool bTrial, const AOpenGolfOcean* Sea)
     {
@@ -138,6 +164,8 @@ namespace HunterVisualTestDetail
             if (bTrial && Number == 17)
                 AddSurroundings(Result, D, Cup, Sea);
         }
+        if (bTrial)
+            AddSpots(Result, D);
         return Result;
     }
 
@@ -201,6 +229,9 @@ namespace HunterVisualTestDetail
             ViewList = Views(*Course, *Mode.GetRange()->Terrain->Definition, bTrial, Sea);
             auto* PC = Cast<AUOpenGolfPlayerController>(World.GetFirstPlayerController());
             PC->SetReplayPanelOpen(false);
+            AHUD* Hud = PC->GetHUD();
+            if (Hud && FParse::Param(FCommandLine::Get(), TEXT("HunterCaptureHideHud")))
+                Hud->bShowHUD = false;
             Camera = World.SpawnActor<ACameraActor>();
             Camera->GetCameraComponent()->SetFieldOfView(65);
             Camera->GetCameraComponent()->bConstrainAspectRatio = false;

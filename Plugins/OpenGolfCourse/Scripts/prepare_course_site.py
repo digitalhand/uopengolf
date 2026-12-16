@@ -5,7 +5,8 @@
 
 Downloads are cached in the source folder, so a second run works offline. The recipe names the
 elevation tile, the OpenStreetMap extract, the course boundary way, the scorecard and optionally an
-aerial image service and an author corrections file (relative to the recipe).
+aerial image service, an author corrections file and a folder of local map edits (osm_edits: iD osmChange files,
+hole_01.osc, ..., applied in name order over the cached extract), both relative to the recipe.
 """
 import argparse
 from collections import defaultdict
@@ -22,6 +23,7 @@ from zipfile import ZipFile
 import numpy as np
 from osgeo import gdal
 
+import apply_osm_changes
 from course_coordinates import GRID_FILE
 import course_corrections
 from prepare_course_elevation import prepare
@@ -184,6 +186,24 @@ def recipe_record(site_path, config):
     return record
 
 
+def map_data(site_path, config, folder):
+    """The cached map extract, with the recipe's local edits applied over it when it names any.
+
+    The edits are written to source-edited.osm beside the extract, which stays as fetched: move source.osm aside to
+    fetch the map again (after the edits are uploaded, drop osm_edits from the recipe)."""
+    xml = folder / "source.osm"
+    cache(config["osm_url"], xml)
+    if not config.get("osm_edits"):
+        return xml, []
+    edits_folder = site_path.parent / config["osm_edits"]
+    edits = sorted(edits_folder.glob("*.osc"))
+    if not edits:
+        raise ValueError(f"The recipe's osm_edits folder {edits_folder} holds no .osc files.")
+    edited = folder / "source-edited.osm"
+    apply_osm_changes.write(xml, edits, edited)
+    return edited, [path.name for path in edits]
+
+
 def build(site_path, config, folder):
     folder.mkdir(parents=True, exist_ok=True)
     dem_urls = config.get("elevation_urls") or [config["elevation_url"]]
@@ -199,13 +219,12 @@ def build(site_path, config, folder):
             terrain_sources.append(f"/vsizip/{dem.resolve().as_posix()}/{tiffs[0]}")
         else:
             terrain_sources.append(str(dem))
-    xml = folder / "source.osm"
-    cache(config["osm_url"], xml)
+    xml, edits = map_data(site_path, config, folder)
     if config.get("aerial"):
         url, georeference = aerial_request(config)
         sidecar = folder / "aerial.json"
         # A cached image taken for other bounds or size would be placed wrongly; fetch it again.
-        if not sidecar.is_file() or json.loads(sidecar.read_text()) != georeference:
+        if not sidecar.is_file() or course_corrections.load_json(sidecar) != georeference:
             (folder / "aerial.jpg").unlink(missing_ok=True)
         cache(url, folder / "aerial.jpg")
         (folder / "aerial.json").write_text(json.dumps(georeference, indent=2), encoding="utf-8")
@@ -248,6 +267,8 @@ def build(site_path, config, folder):
     flagged = [h["number"] for h in result["holes"] if h["review"]]
     print(f'{len(features["features"])} features, {len(result["regions"])} surfaces, {len(result["water"])} lakes. '
           f'Holes with review notes: {flagged}. Joined split routes: {list(review)}')
+    if edits:
+        print(f"Local map edits applied: {', '.join(edits)}")
     for estimate, mapped in result.get("mapped_estimates", {}).items():
         print(f"{estimate} is now mapped as {mapped} and was left out: delete it from the corrections' features.")
 
@@ -258,4 +279,4 @@ if __name__ == "__main__":
     parser.add_argument("cache", type=Path, help="Dedicated source folder for this site")
     args = parser.parse_args()
     gdal.UseExceptions()
-    build(args.site.resolve(), json.loads(args.site.read_text()), args.cache)
+    build(args.site.resolve(), course_corrections.load_json(args.site), args.cache)

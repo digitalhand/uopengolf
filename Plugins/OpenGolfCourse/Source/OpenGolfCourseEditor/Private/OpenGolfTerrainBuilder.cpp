@@ -18,6 +18,9 @@
 #include "CompGeom/Delaunay2.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
+#include "Editor/UnrealEdTypes.h"
+#include "LevelEditorViewport.h"
+#include "Settings/LevelEditorViewportSettings.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -763,6 +766,54 @@ bool UOpenGolfTerrainBuilder::BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPo
     Area->MarkPackageDirty();
     // New ground meshes are the water's ground too.
     AOpenGolfWaterBody::EnsureWaterZone(Area->GetWorld());
+    return true;
+}
+
+bool UOpenGolfTerrainBuilder::SetStartView(AOpenGolfTerrainArea* Area, FVector Tee, FVector Aim, FString& Error)
+{
+    UWorld* World = IsValid(Area) ? Area->GetWorld() : nullptr;
+    if (!World || !Area->Definition)
+    {
+        Error = TEXT("Select a terrain area with a definition in a map.");
+        return false;
+    }
+    const FTransform Frame = Area->GetActorTransform();
+    const UOpenGolfTerrainDefinition& D = *Area->Definition;
+    auto OnGround = [&](const FVector& WorldCm)
+    {
+        const FVector LocalCm = Frame.InverseTransformPosition(WorldCm);
+        return Frame.TransformPosition(FVector(LocalCm.X, LocalCm.Y, D.HeightAt(FVector2D(LocalCm.X, LocalCm.Y) / 100) * 100));
+    };
+    const FVector TeeCm = OnGround(Tee), AimCm = OnGround(Aim);
+    const FVector Along = (AimCm - TeeCm).GetSafeNormal2D();
+    if (Along.IsNearlyZero())
+    {
+        Error = TEXT("The aim point must lie away from the tee.");
+        return false;
+    }
+    // Above the tee and the ground under the eye, so a bank behind the tee neither hides the hole nor holds the camera.
+    FVector Eye = TeeCm - Along * StartViewBackM * 100;
+    Eye.Z = FMath::Max(TeeCm.Z, OnGround(Eye).Z) + StartViewRiseM * 100;
+    const FRotator Look = (AimCm - Eye).Rotation();
+    if (World->EditorViews.Num() < LVT_MAX)
+        World->EditorViews.SetNum(LVT_MAX);
+    World->EditorViews[LVT_Perspective] = FLevelViewportInfo(Eye, Look, World->EditorViews[LVT_Perspective].CamOrthoZoom);
+    World->MarkPackageDirty();
+    ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>();
+    if (FLevelEditorViewporEditorViews* Saved = Settings->EditorViews.Find(World))
+    {
+        Saved->LevelViewportsInfo = World->EditorViews;
+        Settings->SaveConfig();
+    }
+    // An open viewport writes its own camera into the map when the map is saved.
+    if (GEditor)
+        for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
+            if (Client && Client->IsPerspective() && Client->GetWorld() == World)
+            {
+                Client->SetViewLocation(Eye);
+                Client->SetViewRotation(Look);
+                Client->Invalidate();
+            }
     return true;
 }
 
