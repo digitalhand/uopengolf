@@ -151,8 +151,8 @@ checked.
     - The lines' colours are a height map of the green: red on its lowest ground, orange and yellow partway up, and
       blue on its highest. White lines mark flat ground. The colours stay put whichever way you look or putt from,
       so a putt from red towards blue runs uphill and one from blue towards red runs downhill.
-    - White dots run downhill along the lines. They barely move where the green is nearly flat and run faster the
-      steeper it is. An edge without a dot is level.
+    - Short white glows run downhill along the lines. They barely move where the green is nearly flat and run faster
+      the steeper it is. An edge without a glow is level.
 
     Under it, the heat map icon switches the **green heat map** on and off. It is drawn on the hole map only, never
     on the course:

@@ -212,9 +212,11 @@ The training target's selected 3 ft, 6 ft, or 10 ft ring uses `M_TargetRingLine`
 that editor session). From the tee camera the 5 cm edges are thinner than a pixel, and as translucency
 TSR does not average them, so a still camera showed their far arcs as flickering dashes. In the vertex
 shader the material grows each edge, across the drawn line and away from the ground, to at least
-`MinPixels` (2) on screen; the pixel shader fades it to zero at both rows. `MinOpacityScale` (0.6)
-dims an edge drawn wider than it is. Its colour is `Color` times the vertex colour: the rings pass none
-(white), and the green grid's lines carry their height colours that way. The fill and the putting-green
+`MinPixels` (2) on screen; the pixel shader fades it to zero at both rows. `Softness` (0) sets how: at 0
+it fades within a pixel each side, a hard edge; at 1 it fades from the band's middle. `MinOpacityScale` (0.6)
+dims an edge drawn wider than it is. Its colour is `Color` times the vertex colour, and its opacity is also scaled
+by the vertex alpha. The rings pass no colours (opaque white). The green grid's lines carry their height colours that
+way, and its moving glows fade out at both ends through the alpha and set `Softness` to 1. The fill and the putting-green
 gimme ring keep `M_ShotTrail`.
 `UTargetRingMesh` pads the ring mesh's bounds by 1 m so the grown edges are never culled as hidden
 behind the ground; with flat bounds a 150 yd target blinked on and off.
