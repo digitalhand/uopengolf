@@ -327,14 +327,18 @@ bool FOpenFairwayRolloutRegressionTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("78 mph, 23.5 deg, 7,528 rpm holds within 0.5-5 yd"), RollYd(High) > 0.5f && RollYd(High) < 5.0f);
     }
 
-    // Turf speed: fairway is slower than a 10 ft green on the stimpmeter, and rough slower again.
+    // Turf speed: fairway and the green's collar are slower than a 10 ft green on the stimpmeter, and rough slower again.
     {
         const float FairwayFeet = RollMeters(Fairway, GreenSpeed::StimpmeterSpeedMps) / MetersPerFoot;
         const float GreenFeet = RollMeters(Shot.ResolveSurface(ESurface::Green, Current), GreenSpeed::StimpmeterSpeedMps) / MetersPerFoot;
+        const float FringeFeet = RollMeters(Shot.ResolveSurface(ESurface::Fringe, Current), GreenSpeed::StimpmeterSpeedMps) / MetersPerFoot;
         const float RoughFeet = RollMeters(Shot.ResolveSurface(ESurface::Rough, Current), GreenSpeed::StimpmeterSpeedMps) / MetersPerFoot;
-        AddInfo(FString::Printf(TEXT("Stimpmeter: green %.1f ft, fairway %.1f ft, rough %.1f ft"), GreenFeet, FairwayFeet, RoughFeet));
+        AddInfo(FString::Printf(TEXT("Stimpmeter: green %.1f ft, fairway %.1f ft, fringe %.1f ft, rough %.1f ft"), GreenFeet, FairwayFeet,
+            FringeFeet, RoughFeet));
         TestTrue(TEXT("Fairway is slower than the green"), FairwayFeet < GreenFeet);
+        TestTrue(TEXT("Fringe is slower than the green"), FringeFeet < GreenFeet);
         TestTrue(TEXT("Rough is slower than fairway"), RoughFeet < FairwayFeet);
+        TestTrue(TEXT("Rough is slower than the fringe"), RoughFeet < FringeFeet);
     }
 
     // Green and sand are not part of the turf recalibration: they keep the bounce profile's landing.

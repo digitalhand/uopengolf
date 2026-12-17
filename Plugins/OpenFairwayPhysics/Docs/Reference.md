@@ -325,17 +325,23 @@ The catalog (`SurfaceCatalog`, `Private/OpenFairway/Surfaces.cpp`):
 
 | Surface | Kinetic friction | Rolling friction | Grass drag η | Form drag, 1/m | Critical angle, rad | Stimpmeter |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Fairway | 0.50 | 0.0469 | 0.0242 | 0.0086 | 0.29 | 7.4 ft |
+| Fairway | 0.50 | from the setting (0.1345 at 4.0 ft) | 0.0242 | 0.0086 | 0.29 | 4.0 ft (setting, 2.5–6.0) |
 | Soft fairway | 0.56 | 0.0657 | 0.0342 | 0.0121 | 0.32 | |
-| Rough | 0.62 | 0.0891 | 0.0456 | 0.0162 | 0.35 | 3.9 ft |
+| Rough | 0.62 | 0.6665 | 0.0456 | 0.0162 | 0.35 | 1.0 ft (fixed) |
 | Firm | 0.30 | 0.0281 | 0.0142 | 0.0051 | 0.25 | |
-| Fringe | 0.56 | 0.0680 | 0.0349 | 0.0124 | 0.29 | |
+| Fringe | 0.56 | 0.1100 | 0.0349 | 0.0124 | 0.29 | 4.0 ft (fixed) |
 | Green | 0.58 | from the stimp (0.0747 at 10 ft) | 0.0009 | 0 | 0.36 | the stimp |
 | Sand | 0.65 | 0.45 (`SandRollingFriction`) | 0.012 | 0 | 0.45 | |
 
 - **Turf** (fairway, soft fairway, rough, firm, fringe) shares the landing law (k 0.665, c 0.464) and the struck
   drag scales; impact spin does not multiply its friction. Only fairway was fitted (see [Calibration](#calibration));
-  the others keep their ported ratios of rolling friction and grass drag to fairway's.
+  the others keep their ported ratios of grass drag to fairway's. Fairway, fringe and rough take their rolling friction
+  from a stimp reading, solved with their own grass drag as the green's is (`SetRollDistance` in `BuildCatalog`). Soft
+  fairway and firm keep their ported ratios of rolling friction to the fitted fairway's 0.0469.
+- **Fringe** (the green's collar) reads a fixed 4.0 ft (`TurfSpeed::FringeStimpFeet`). A collar is mown at about
+  fairway height, so it reads the standard fairway. Its grass drag is higher than fairway's, so a faster ball slows more
+  on it: one rolling at 4 m/s goes about 3.8 m on fringe and 4.2 m on a 4.0 ft fairway. Rough reads a fixed 1.0 ft
+  (`TurfSpeed::RoughStimpFeet`).
 - **Sand** has restitution 0.60, grazing retention 0.25, its own bounce thresholds, the plow and a high rolling
   friction, so a ball that rolls in at 4 m/s stops within 2 m.
 - The ball profile (`FBallPhysicsProfile`) can scale every surface's kinetic friction, rolling friction and grass
@@ -343,22 +349,23 @@ The catalog (`SurfaceCatalog`, `Private/OpenFairway/Surfaces.cpp`):
 
 ## Fairway speed
 
-- **One setting for every fairway.** The ball's **Fairway Stimp Feet** (5–12, default 7.4;
+- **One setting for every fairway.** The ball's **Fairway Stimp Feet** (2.5–6.0, default 4.0;
   `FBallPhysicsProfile::FairwayStimpFeet` headless) sets the Fairway surface's rolling friction from the next launch. The
-  game's **Settings › Game › Fairway speed** offers 6, 7.4, 8, 9 and 10 ft. Soft fairway, rough, firm, fringe,
-  green and sand are unchanged, as is the fairway's grass drag.
-- **The standard is the fit.** At 7.4 ft (`FairwaySpeed::StandardStimpFeet`, what the fitted fairway reads) the rolling
-  friction is exactly the catalog's 0.0469. Any other reading scales it by the stimp solve's ratio,
-  `RollingFriction(s) = 0.0469 * Solve(s) / Solve(7.4)`. The solve is the green's, run with the fairway's linear and
-  speed-squared grass drag (both reach a rolling ball through 5/7, as the air drag does), so the solve's own error near
-  the standard cancels.
+  game's **Settings › Game › Fairway speed** sets Training and the starting choice for new rounds, and a round's setup has
+  its own slider; both step by half a foot. Soft fairway, rough, firm, fringe, green and sand are unchanged, as is the
+  fairway's grass drag.
+- **The reading is solved directly.** `FairwaySpeed::RollingFriction` runs the green's stimp solve with the fairway's
+  linear and speed-squared grass drag (both reach a rolling ball through 5/7, as the air drag does). At the 4.0 ft
+  standard (`FairwaySpeed::StandardStimpFeet`) it returns the catalog value, which is the same solve.
 
-  | Fairway stimp, ft | 6 | 7.4 | 8 | 9 | 10 |
-  | --- | ---: | ---: | ---: | ---: | ---: |
-  | Rolling friction | 0.0701 | 0.0469 | 0.0396 | 0.0298 | 0.0221 |
+  | Fairway stimp, ft | 2.5 | 3.0 | 3.5 | 4.0 | 4.5 | 5.0 | 5.5 | 6.0 |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Rolling friction | 0.2510 | 0.1991 | 0.1621 | 0.1345 | 0.1132 | 0.0962 | 0.0823 | 0.0709 |
 
   A stimpmeter roll on level fairway measures each reading within 0.1 m (`UOpenGolf.Physics.FairwayStimp`). A faster
   fairway also holds a resting ball on less slope, since the holding slope scales with rolling friction.
+- **The collar does not follow.** The fringe stays at 4.0 ft and rough at 1.0 ft, so a fairway set below 4.0 ft rolls
+  slower than the collar around its green.
 
 ## Greens
 
@@ -571,7 +578,9 @@ values only, and writes every candidate to `Saved/ShotLibrary/calibration.csv`. 
 2. **Struck drag:** the two struck-along-the-ground scales, on the shots launched below 0°.
 
 The catalog holds the result (`Private/OpenFairway/Surfaces.cpp`). The other turf surfaces follow fairway by their
-ported ratios.
+ported ratios of grass drag. The catalog then sets the rolling friction of fairway (4.0 ft), fringe (4.0 ft) and rough
+(1.0 ft) from stimp readings, so their roll no longer comes from the fit; soft fairway and firm keep their ported ratios
+of rolling friction to the fitted fairway's.
 
 ## Known gaps
 

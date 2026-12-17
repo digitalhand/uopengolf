@@ -1,5 +1,46 @@
 # Phase status
 
+## Fringe plays at a fixed 4 ft · 2026-12-16
+
+The owner asked what speed the green's collar plays at. The collar is `ESurface::Fringe`, and its rolling friction
+(0.0680) was still scaled from the old 7.4 ft fitted fairway, so it read about 5.2 ft on a stimpmeter. When the
+fairway moved to a 4.0 ft standard and rough to 1.0 ft (see
+[Course fairway speed and fixed rough roll](#course-fairway-speed-and-fixed-rough-roll)), the fringe was left behind and
+rolled faster than the default fairway. No published average exists for collar speed. A collar is mown at about fairway
+height, so the owner chose a fixed 4.0 ft that does not follow the fairway setting.
+
+### What changed
+
+- **Fringe speed.** `BuildCatalog` solves the fringe's rolling friction for 4.0 ft (`TurfSpeed::FringeStimpFeet`) with
+  its own grass drag, as it already did for fairway and rough. Rolling friction goes from 0.0680 to about 0.1100. Grass
+  drag (0.0349, form drag 0.0124), the landing law and the struck drag are unchanged. Rough's 1.0 ft is now
+  `TurfSpeed::RoughStimpFeet`, with the same value.
+- **Feel.** At putt pace the collar rolls like the default fairway. Its grass drag is higher, so a faster ball slows
+  more: one rolling at 4 m/s goes about 3.8 m on fringe and 4.2 m on fairway (it went about 4.6 m on the old fringe).
+  A fairway set below 4.0 ft now rolls slower than its collar; the owner chose a static collar.
+- **Tests.** `FairwayStimp` checks that the fringe measures 4 ft within 0.1 m and logs its rolling friction.
+  `RolloutRegression` logs the fringe's stimp and checks that it is slower than the green and faster than rough. The
+  existing check that the fairway setting leaves the fringe alone is unchanged.
+- **Docs.** The OpenFairway [Reference](../Plugins/OpenFairwayPhysics/Docs/Reference.md#surfaces) still gave the
+  7.4 ft fairway, the 3.9 ft rough and the 5–12 ft fairway setting. Its surface table, Fairway speed section and
+  calibration note now give 4.0 ft fairway (2.5–6.0), 4.0 ft fringe and 1.0 ft rough, with a new friction table for
+  the setting. [Playing](Playing.md) adds the Club House's Fairway speed row and the fixed collar speed. It no longer
+  says that fairway speed is not part of the round setup.
+- **Values.** The friction values in the docs come from a Python mirror of `StimpRollingFriction`. It gives the old
+  docs' 7.4 ft fairway and 3.9 ft rough, and the pinned stimp-10 green.
+
+### Verified
+
+- The `UOpenGolf` Game target builds with `-DisableAdaptiveUnity`. This covers the catalog change, but not the editor-only
+  tests.
+
+### Not yet run
+
+- `GameplayPins` must be re-recorded for its two fringe rows, `bump_and_run` (58.60 yd total before) and
+  `putt_fringe` (2.96 yd before). Both should come out shorter, and no other row may change.
+- The editor build and the `UOpenGolf.Physics` tests, because the owner's editor was open. A Live Coding patch would
+  not rebuild the catalog, which is a function-local static built once, so the editor must be restarted.
+
 ## Putts skid before they roll · 2026-12-16
 
 The owner asked for our physics to be checked against OpenTeeGolf commit `bfe7421` ("Putts skid before they roll"),

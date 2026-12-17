@@ -42,9 +42,10 @@ namespace OpenFairway
         // and Coulomb-capped friction impulse, then loses tangential speed by its own angle and load-bounded backspin
         // grip (LandingAngleLoss, LandingSpinLoss) instead of the bounce profile's retention and the landing bucket's
         // bite. On the ground: rolling resistance, linear and speed-squared grass drag, and impact spin does not
-        // multiply turf friction. Every other turf surface keeps the ported ratio of its grass drag and rolling
-        // friction to fairway's; the landing loss is the same on all of them, for want of reference shots on any but
-        // fairway.
+        // multiply turf friction. Every other turf surface keeps the ported ratio of its grass drag to fairway's; the
+        // landing loss is the same on all of them, for want of reference shots on any but fairway. Fairway, fringe and
+        // rough then take their rolling friction from a stimp reading (SetRollDistance below); soft fairway and firm
+        // keep the ported ratio of their rolling friction to fairway's.
         // Stage 1 of the fit, on the shots that leave the ground.
         constexpr float TurfLandingAngleLoss = 0.665f;
         constexpr float TurfLandingSpinLoss = 0.464f;
@@ -113,7 +114,8 @@ namespace OpenFairway
                 Turf.RollingFriction = StimpRollingFriction(Feet * MetersPerFoot, Turf.GrassViscosity, Turf.GrassFormDrag);
             };
             SetRollDistance(ESurface::Fairway, FairwaySpeed::StandardStimpFeet);
-            SetRollDistance(ESurface::Rough, 1.0f);
+            SetRollDistance(ESurface::Fringe, TurfSpeed::FringeStimpFeet);
+            SetRollDistance(ESurface::Rough, TurfSpeed::RoughStimpFeet);
             return Catalog;
         }
     } // namespace SurfacesDetail
