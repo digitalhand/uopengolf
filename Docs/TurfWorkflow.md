@@ -21,7 +21,7 @@ Lighting and exposure change how these colors appear in a screenshot.
 | Primary rough | `#344721` | `#202A0A` |
 | Deep rough | `#364A22` | |
 | Green fringe | `#42592B` | |
-| Green | `#4A6330` | |
+| Green | `#576944` | `#657542` |
 | Tee | `#4E6933` | |
 
 The rough and fairway collar share the same hue. The collar uses the rough's dry and lush patch pattern with its
@@ -38,7 +38,7 @@ exposure to the viewport image.
 | Fairway | `#50612E` | `#646E35` | `#425429` |
 | Rough | `#435126` | `#535C2C` | `#374622` |
 | Tee | `#667843` | `#707C42` | `#576E3A` |
-| Green | `#607140` | `#69753F` | `#556A39` |
+| Green | `#576944` | `#5C6C45` | `#475A34` |
 | Green fringe | `#5F6F37` | `#717837` | `#4D612E` |
 
 The fairway and rough blade gradient uses `#1F2609` at the roots and `#5A6630` at the tips. The generator defines
@@ -90,9 +90,10 @@ Now:
 - **Any number of boundaries per kind.** Each green gets its own collar, and each stretch of fairway its own first cut.
 - **Coverage up to the line.** A larger tile that leaves its kind and crosses the line is now split into smaller
   tiles rather than dropped. The smallest tiles overlap the line by 5 cm.
-- **Fairway and collar blades fold at the line.** They fold like the rooted families, through Training-only
-  instances: `MI_TurfFairwayTrainingBlades` and `MI_TurfCollarTrainingBlades` (`BladeRooted` 0 folds each vertex). The
-  shared presets other courses use are unchanged.
+- **Green fringe.** The collar meshes have no root offsets. `MI_TurfCollarBlades` masks their pixels at the
+  mowing line. Training uses both tile lines at convex corners and either line at concave corners. Region-based
+  courses use the green distance field's zero crossing. The ground blends over 5 mm, widening for antialiasing.
+  `DA_TurfCollarGrass` overlaps only onto green by 5 cm. Rebuild course blades after changing this overlap.
 - **Tee boxes.** Tee boxes are their own kind, `teebox`, with ground cut 6, the tee colour and fairway blades.
 
 [Turf boundaries](TurfBoundaries.md) explains how to use them.

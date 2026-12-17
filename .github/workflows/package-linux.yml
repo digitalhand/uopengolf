@@ -52,7 +52,7 @@ jobs:
   package-linux:
     name: Linux package
     needs: prepare
-    runs-on: [self-hosted, Linux, X64, ue-5.8]
+    runs-on: [self-hosted, Linux, X64, ue-5.9]
     timeout-minutes: 180
     concurrency:
       group: package-linux
@@ -253,7 +253,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.prepare.outputs.is_release == 'true' && needs.package-linux.result == 'success' &&
       (needs.publish-course-linux.result == 'success' || needs.package-linux.outputs.course_skip == 'true') }}
-    runs-on: [self-hosted, Linux, X64, ue-5.8]
+    runs-on: [self-hosted, Linux, X64, ue-5.9]
     timeout-minutes: 45
     # No concurrency group: a pending job in package-linux would be cancelled by a later package run.
     defaults:

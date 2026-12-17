@@ -545,6 +545,11 @@ void UOpenGolfTerrainBuilder::ConfigureGrassComponent(UInstancedStaticMeshCompon
     Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Component.SetCanEverAffectNavigation(false);
     Component.SetCastShadow(false);
+    // A course bakes millions of blades. Each would otherwise be a distance-field object and a ray-tracing instance
+    // (Campestre's 7.2 million cost 2.3 GB of GPU memory in distance fields alone), and blades too small for the
+    // distance-field grid only add noise to Lumen.
+    Component.bAffectDistanceFieldLighting = false;
+    Component.bVisibleInRayTracing = false;
     Component.bEvaluateWorldPositionOffset = Preset.bWindMotion;
     Component.WorldPositionOffsetDisableDistance = Preset.bWindMotion ? FMath::RoundToInt(Preset.WindMotionDisableDistanceM * 100) : 0;
     Component.InstanceStartCullDistance = FMath::RoundToInt(Preset.CullDistanceM * 75);

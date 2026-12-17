@@ -46,6 +46,13 @@ FAMILY_BLADES.update({family: {**FAMILY_BLADES.get(base, {}), **training.EDGE_FO
                       for family, base in training.EDGE_FOLDED.items()})
 
 
+def ground_finish(family):
+    # Ground instances share the Fairway relief input, including the putting green.
+    if family == 'Green':
+        return {'FairwayReliefStrength': .34, 'Roughness': .94}
+    return {'FairwayReliefStrength': .55, 'Roughness': .90}
+
+
 def surface_color(material):
     """Course ground (fairway, collar, green meshes): the field, with the rough beyond the fairway."""
     return field.field_color(material)
@@ -215,6 +222,36 @@ def blade_mowing(material):
     return switch
 
 
+def fringe_mask(material):
+    """Clip the collar quads even on Nanite tiles with no root offsets or vertex motion.
+    Interpolate both signed distances separately so corners stay sharp inside a triangle.
+    Region-based courses have no tile lines and use the ground's green channel instead.
+    """
+    position = a.node(material, ue.MaterialExpressionWorldPosition, 'TurfWorldPosition')
+    inputs = field.field_inputs(material, position)
+    edge = boundary_edge(material)
+    lines = a.custom(material, 'FringeLines',
+                     'float2 q=(P.xy-O.xy)/100.0; float2 L=float2(dot(q,F.xy),dot(q,float2(-F.y,F.x)));'
+                     'return float3(dot(A.xy,L)-A.z,dot(B.xy,L)-B.z,Edge);',
+                     {**{k: inputs[k] for k in ('P', 'O', 'F')}, **{k: edge[k] for k in ('A', 'B', 'Edge')}},
+                     ue.CustomMaterialOutputType.CMOT_FLOAT3)
+    interp = a.node(material, ue.MaterialExpressionVertexInterpolator, 'FringePixelLines')
+    a.connect(lines, interp, '')
+    return a.custom(material, 'FringeMask',
+                    'if (D.z<0.5) return step(0.5,S.y);'
+                    'if (D.z>2.5) return 1.0;'
+                    'return step(D.z<1.5?max(D.x,D.y):min(D.x,D.y),0.0);',
+                    {'D': (interp, ''), 'S': inputs['S']}, ue.CustomMaterialOutputType.CMOT_FLOAT1)
+
+
+def enable_fringe_mask(instance):
+    # Only the fringe pays for masked rendering. Course and Training children inherit it.
+    overrides = instance.get_editor_property('base_property_overrides')
+    overrides.set_editor_property('override_blend_mode', True)
+    overrides.set_editor_property('blend_mode', ue.BlendMode.BLEND_MASKED)
+    instance.set_editor_property('base_property_overrides', overrides)
+
+
 def build_blade_material(material):
     """Rebuilt from an empty graph: upward world normals on both faces, high roughness and no vertex offset for the
     maintained blades; the Training sample's instances switch on per-blade normals and the static mowing fold."""
@@ -224,6 +261,7 @@ def build_blade_material(material):
     a.output(material, blade_color(material), ue.MaterialProperty.MP_BASE_COLOR)
     a.output(material, blade_normal(material), ue.MaterialProperty.MP_NORMAL)
     a.output(material, blade_mowing(material), ue.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    a.output(material, fringe_mask(material), ue.MaterialProperty.MP_OPACITY_MASK)
     a.output(material, a.scalar(material, 'Roughness', .94, 'Turf'), ue.MaterialProperty.MP_ROUGHNESS)
     a.output(material, a.scalar(material, 'Specular', .08, 'Turf'), ue.MaterialProperty.MP_SPECULAR)
     return a.finish_material(material)
@@ -316,6 +354,8 @@ def configure_all(area, source):
 
 
 def configure_blade(instance, family):
+    if family == 'Collar':
+        enable_fringe_mask(instance)
     for key, value in {**BLADE_FADE, **BLADE_GRADIENT, **BLADE_SAMPLE, **FAMILY_BLADES.get(family, {})}.items():
         if isinstance(value, tuple):
             _set_vector(instance, key, value)

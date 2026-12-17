@@ -1,0 +1,13 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1",
+  "FriendlyName": "Club Campestre San Jose",
+  "Description": "San Jose del Cabo, Baja California Sur, Mexico. 18 holes.",
+  "Category": "Golf courses",
+  "CanContainContent": true,
+  "Plugins": [
+    {"Name": "OpenGolfCourse", "Enabled": true},
+    {"Name": "OpenGolfSavanna", "Enabled": true}
+  ]
+}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfWaterBody.h"
+#include "OpenGolfOcean.h"
 #include "OpenGolfOutline.h"
 #include "OpenGolfTerrain.h"
 #include "OpenGolfWaterFill.h"
@@ -15,6 +16,7 @@
 #include "Materials/MaterialInterface.h"
 #include "WaterBodyComponent.h"
 #include "WaterBodyLakeActor.h"
+#include "WaterMeshComponent.h"
 #include "WaterRuntimeSettings.h"
 #include "WaterSplineComponent.h"
 #include "WaterSplineMetadata.h"
@@ -176,6 +178,9 @@ FOpenGolfWaterBed AOpenGolfWaterBody::MakeBed(const AOpenGolfTerrainArea& Area) 
     Bed.ShoreMinWidthM = ShoreMinWidthCm / 100.0;
     Bed.ShoreMaxWidthM = ShoreMaxWidthCm / 100.0;
     Bed.UpdateBounds();
+    // A bank taller than its face is graded down to it, as far out as the designed ground stands over the slope.
+    if (const UOpenGolfTerrainDefinition* Terrain = Area.Definition; Terrain && Bed.CrestReachM() > 0)
+        Bed.GradeReachM = Bed.MeasureGradeReach([Terrain](FVector2D PointM) { return Terrain->HeightBeforeWaterBeds(PointM); });
     return Bed;
 }
 
@@ -362,9 +367,18 @@ AWaterZone* AOpenGolfWaterBody::EnsureWaterZone(UWorld* World)
             for (const FOpenGolfWaterEdge& Edge : It->GetFilledEdges())
                 for (const FVector2D& Point : Edge.PointsCm)
                     Water += Point;
+    if (Water.bIsValid)
+        Water = Water.ExpandBy(ZoneMarginCm);
+    // An ocean brings its own zone, already reaching past its shore, and the far sea beyond it.
+    const AOpenGolfOcean* Sea = nullptr;
+    for (TActorIterator<AOpenGolfOcean> It(World); It; ++It)
+        if (IsValid(*It) && It->HasShore())
+        {
+            Water += It->ZoneCm;
+            Sea = Sea ? Sea : *It;
+        }
     if (!Water.bIsValid)
         return nullptr;
-    Water = Water.ExpandBy(ZoneMarginCm);
 
     AWaterZone* Zone = nullptr;
     for (TActorIterator<AWaterZone> It(World); It && !Zone; ++It)
@@ -414,6 +428,15 @@ AWaterZone* AOpenGolfWaterBody::EnsureWaterZone(UWorld* World)
             Surface->AddInstanceComponent(Ground);
             Ground->RegisterComponent();
         }
+    if (Sea)
+    {
+        Zone->SetFarMeshMaterial(Sea->GetFarMaterial());
+        if (UWaterMeshComponent* Mesh = Zone->GetWaterMeshComponent(); Mesh && Mesh->FarDistanceMeshExtent != Sea->FarExtentCm)
+        {
+            Mesh->Modify();
+            Mesh->FarDistanceMeshExtent = Sea->FarExtentCm;
+        }
+    }
     Zone->MarkForRebuild(EWaterZoneRebuildFlags::All);
     return Zone;
 #else

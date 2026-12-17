@@ -8,11 +8,13 @@
 #include "GeneralProjectSettings.h"
 #include "GlobalShader.h"
 #include "HAL/FileManager.h"
+#include "HAL/PreprocessorHelpers.h"
 #include "Interfaces/IPluginManager.h"
 #include "IVulkanDynamicRHI.h"
 #include "LegacyScreenPercentageDriver.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneViewExtension.h"
@@ -105,7 +107,8 @@ public:
         Info.PathListInfo.Path = RuntimePaths;
         Info.PathListInfo.Length = UE_ARRAY_COUNT(RuntimePaths);
         const auto Result = NVSDK_NGX_VULKAN_Init_with_ProjectID(TCHAR_TO_UTF8(*ProjectId), NVSDK_NGX_ENGINE_TYPE_UNREAL,
-            "5.8", WideLog.Get(), RHI->RHIGetVkInstance(), RHI->RHIGetVkPhysicalDevice(), RHI->RHIGetVkDevice(),
+            UE_STRINGIZE(ENGINE_MAJOR_VERSION) "." UE_STRINGIZE(ENGINE_MINOR_VERSION),
+            WideLog.Get(), RHI->RHIGetVkInstance(), RHI->RHIGetVkPhysicalDevice(), RHI->RHIGetVkDevice(),
             reinterpret_cast<PFN_vkGetInstanceProcAddr>(RHI->RHIGetVkInstanceGlobalProcAddr("vkGetInstanceProcAddr")),
             reinterpret_cast<PFN_vkGetDeviceProcAddr>(RHI->RHIGetVkInstanceProcAddr("vkGetDeviceProcAddr")), &Info);
         if (NVSDK_NGX_FAILED(Result))

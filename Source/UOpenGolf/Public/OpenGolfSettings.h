@@ -82,6 +82,8 @@ namespace GolfSettings
          * steps of 5 (45, 4.5 s, by default), or 0 for off.
          */
         int32 AutoFastForwardTenths = 45;
+        /** Distances while the ball is on the green: 0 putting units (feet), 1 distance units (yards). */
+        int32 GreenUnits = 0;
 
         // Settings › Data & system.
         /** Folder for diagnostic logs; empty for the default (DiagnosticPath). */
@@ -117,6 +119,8 @@ namespace GolfSettings
     UOPENGOLF_API FString Speed(float Mps);
     UOPENGOLF_API float DistanceFactor(bool bShort = false);
     UOPENGOLF_API FString DistanceUnit(bool bShort = false);
+    /** The bShort argument for a distance shown on the green: putting units unless Settings › Game › Green distances says yards. */
+    UOPENGOLF_API bool ShortOnGreen(bool bOnGreen);
     UOPENGOLF_API float SpeedFactor();
     UOPENGOLF_API FString SpeedUnit();
     UOPENGOLF_API bool BypassStartupMenu();

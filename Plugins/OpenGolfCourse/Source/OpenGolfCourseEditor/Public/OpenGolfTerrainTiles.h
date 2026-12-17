@@ -10,8 +10,10 @@ class UOpenGolfTerrainDefinition;
 /**
  * The ground of an imported course is built in 64 m squares so one edit rebuilds only the squares it touches.
  * Each square is triangulated on its own, with every surface outline as a constrained edge, so surface borders
- * follow the outlines exactly and greens get their own fine spacing. Neighbouring squares place identical
- * vertices along their shared edge, so the ground and its collision have no gaps or T-junctions.
+ * follow the outlines exactly and greens get their own fine spacing. A water bed with a cut or a natural bank's face
+ * gets the bank's fine rows and grid (OpenGolfWaterBanks), as Training's boundary ground does. Neighbouring squares
+ * place identical vertices along their shared edge, the bank's row crossings among them, so the ground and its
+ * collision have no gaps or T-junctions.
  */
 namespace OpenGolfTerrainTiles
 {

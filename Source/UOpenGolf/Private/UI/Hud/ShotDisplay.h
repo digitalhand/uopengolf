@@ -28,9 +28,11 @@ namespace ShotDisplay
      * Tiles in display order, two per row: Total and Carry first, then the other results, the
      * club data and the raw launch-monitor values. Labels and order never change. Missing values
      * show a dash, values that arrive later in the shot show an ellipsis, and launch-monitor
-     * values derived from other measurements end in "*".
+     * values derived from other measurements end in "*". With bShortDistances (a putt) Total, Carry, Roll and Offline use
+     * putting units (ft) in place of distance units (yd).
      */
-    TArray<FTile> BuildTiles(const FOpenFairwayShotResult* Result, const FLaunchMonitorShot* Shot, const FLaunchMonitorClubData* Club);
+    TArray<FTile> BuildTiles(const FOpenFairwayShotResult* Result, const FLaunchMonitorShot* Shot, const FLaunchMonitorClubData* Club,
+        bool bShortDistances = false);
 
     /** The club picker's standard abbreviation: DR, 3W, 7i, PW, LW, PT. */
     FString ClubLabel(ELaunchMonitorClub Club);

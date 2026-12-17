@@ -119,6 +119,18 @@ bool FShotDisplayTest::RunTest(const FString& Parameters)
     Tiles = ShotDisplay::BuildTiles(&Rest, &Shot, &Club);
     TestEqual(TEXT("Carry at rest"), ShotTileValue(Tiles, TEXT("Carry (yd)")), FString(TEXT("109.4")));
     TestEqual(TEXT("Roll at rest"), ShotTileValue(Tiles, TEXT("Roll (yd)")), FString(TEXT("10.9")));
+
+    // A putt: the distances read in putting units; Apex and the order stay as they are.
+    const TArray<ShotDisplay::FTile> PuttTiles = ShotDisplay::BuildTiles(&Rest, &Shot, &Club, true);
+    const TArray<FString> PuttLabels = ShotTileLabels(PuttTiles);
+    TestEqual(TEXT("Putt top row"), PuttLabels[0] + TEXT(" | ") + PuttLabels[1], FString(TEXT("Total (ft) | Carry (ft)")));
+    TestEqual(TEXT("Putt second row"), PuttLabels[2] + TEXT(" | ") + PuttLabels[3], FString(TEXT("Roll (ft) | Apex (ft)")));
+    TestEqual(TEXT("Putt offline"), PuttLabels[4], FString(TEXT("Offline (ft)")));
+    TestEqual(TEXT("A putt keeps the tile count"), PuttLabels.Num(), Labels.Num());
+    TestEqual(TEXT("Putt carry in feet"), ShotTileValue(PuttTiles, TEXT("Carry (ft)")), FString(TEXT("328.1")));
+    TestEqual(TEXT("Putt roll in feet"), ShotTileValue(PuttTiles, TEXT("Roll (ft)")), FString(TEXT("32.8")));
+    TestEqual(TEXT("Putt offline in feet"), ShotTileValue(PuttTiles, TEXT("Offline (ft)")), FString(TEXT("L9.8")));
+
     Rest.bLanded = false;
     TestEqual(TEXT("No landing, no roll"), ShotTileValue(ShotDisplay::BuildTiles(&Rest, &Shot, &Club), TEXT("Roll (yd)")), Dash);
 

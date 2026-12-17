@@ -36,7 +36,7 @@ namespace GolfSettings
             FIELD(FixedCamera), FIELD(CupZoom), FIELD(Tracer), FIELD(ShotData), FIELD(HudPercent), FIELD(TextPercent),
             FIELD(HighContrast), FIELD(ReducedMotion), FIELD(CalculatedSpin), FIELD(Reconnect), FIELD(Stimp), FIELD(GimmieFeet), FIELD(WindMph),
             FIELD(DiagnosticLevel), FIELD(RecordingDetail), FIELD(Provider), FIELD(OpenConnectPort), FIELD(OpenConnectLan), FIELD(AutoClub),
-            FIELD(FairwayStimpTenths), FIELD(AutoFastForwardTenths)
+            FIELD(FairwayStimpTenths), FIELD(AutoFastForwardTenths), FIELD(GreenUnits)
 #undef FIELD
         };
     }
@@ -72,7 +72,7 @@ namespace GolfSettings
     bool BypassStartupMenu() { return FParse::Param(FCommandLine::Get(), TEXT("NoMainMenu")); }
     void FPreferences::Validate()
     {
-        for (int32* Value : {&MotionBlur, &DepthOfField, &LeftHanded, &DistanceUnits, &PuttingUnits, &FixedCamera, &CupZoom, &HighContrast, &ReducedMotion, &CalculatedSpin, &Reconnect, &Provider, &OpenConnectLan, &AutoClub})
+        for (int32* Value : {&MotionBlur, &DepthOfField, &LeftHanded, &DistanceUnits, &PuttingUnits, &FixedCamera, &CupZoom, &HighContrast, &ReducedMotion, &CalculatedSpin, &Reconnect, &Provider, &OpenConnectLan, &AutoClub, &GreenUnits})
             *Value = FMath::Clamp(*Value, 0, 1);
         DiagnosticLevel = FMath::Clamp(DiagnosticLevel, 0, 4);
         RecordingDetail = FMath::Clamp(RecordingDetail, 0, 1);
@@ -182,6 +182,7 @@ namespace GolfSettings
     }
     float DistanceFactor(bool bShort) { return (bShort ? Current.PuttingUnits : Current.DistanceUnits) ? 1.f : (bShort ? 3.28084f : 1.0936133f); }
     FString DistanceUnit(bool bShort) { return (bShort ? Current.PuttingUnits : Current.DistanceUnits) ? TEXT("m") : (bShort ? TEXT("ft") : TEXT("yd")); }
+    bool ShortOnGreen(bool bOnGreen) { return bOnGreen && Current.GreenUnits == 0; }
     float SpeedFactor() { return Current.SpeedUnits == 0 ? 2.2369363f : Current.SpeedUnits == 1 ? 3.6f : 1.f; }
     FString SpeedUnit() { return Current.SpeedUnits == 0 ? TEXT("mph") : Current.SpeedUnits == 1 ? TEXT("km/h") : TEXT("m/s"); }
     FString Distance(float Meters, bool bShort) { return FString::Printf(TEXT("%.1f %s"), Meters * DistanceFactor(bShort), *DistanceUnit(bShort)); }

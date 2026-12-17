@@ -3,7 +3,6 @@
 #include "GreenGrid/GreenGround.h"
 
 #include "Camera/PlayerCameraManager.h"
-#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
@@ -25,14 +24,26 @@ namespace GreenGridDetail
         return FMath::Fmod(FMath::Fmod(Degrees, 90.0) + 90.0, 90.0);
     }
 
-    /**
-     * The dots share the lines' material, so they draw in the same pass and can sort above them. A band this wide is
-     * never grown or faded as too thin; the profile across UV1.x (0.5 at the centre, 0 on the rim) still draws a smooth
-     * round edge.
-     */
-    constexpr double DotBandWidthCm = 1.0e4;
+    /** Across a glow's edge, unit, in XY: the edge runs from Path[0] to its last point. */
+    FVector2D GlowAcross(const GreenGrid::FFlow& Flow)
+    {
+        const FVector2D Along = FVector2D(Flow.Path.Last() - Flow.Path[0]).GetSafeNormal();
+        return FVector2D(-Along.Y, Along.X);
+    }
 
-    /** The layout as mesh sections relative to Origin: a two-row ribbon per strip, a fan per dot. */
+    /** A line's height colour blended GreenGridLook::LinePaleness of the way to white, in sRGB as HeightColor blends. */
+    FLinearColor PaleLineColor(const FLinearColor& Height)
+    {
+        const FColor Srgb = Height.ToFColorSRGB();
+        const auto Channel = [](uint8 Value)
+        {
+            const double Pale = FMath::Lerp(double(Value), 255.0, double(GreenGridLook::LinePaleness));
+            return uint8(FMath::Clamp(FMath::RoundToInt32(Pale), 0, 255));
+        };
+        return FLinearColor::FromSRGBColor(FColor(Channel(Srgb.R), Channel(Srgb.G), Channel(Srgb.B)));
+    }
+
+    /** The layout as mesh sections relative to Origin: a two-row ribbon per strip, a GlowRows-row ribbon per glow. */
     FGreenGridBuilt MakeMeshes(GreenGrid::FLayout& Layout, const FVector& Origin)
     {
         using namespace GreenGridLook;
@@ -42,7 +53,7 @@ namespace GreenGridDetail
         Built.bCapped = Layout.bCapped;
         // M_TargetRingLine's vertex shader reads UV1 (0 or 1 across the band, its width) and UV2 (across, in XY), as
         // GroundBands writes them; it grows the band to MinPixels along the ground normal's side. Its colour is the
-        // material's Color times the vertex colour.
+        // material's Color times the vertex colour: the height colour, paled.
         const double Half = LineWidthCm * 0.5;
         FGreenGridSection& Section = Built.Lines;
         for (const GreenGrid::FStrip& Strip : Layout.Strips)
@@ -53,7 +64,7 @@ namespace GreenGridDetail
             {
                 const int32 Left = Section.Vertices.Num();
                 const FVector Point = Strip.Points[Index] - Origin;
-                const FColor Color = Strip.Colors[Index].QuantizeRound();
+                const FColor Color = PaleLineColor(Strip.Colors[Index]).QuantizeRound();
                 Section.Vertices.Append({Point - Offset, Point + Offset});
                 Section.Normals.Append({Strip.Normals[Index], Strip.Normals[Index]});
                 Section.UV0.Append({FVector2D(0.5, 0.5), FVector2D(0.5, 0.5)});
@@ -64,22 +75,34 @@ namespace GreenGridDetail
                     Section.Triangles.Append({Left - 2, Left, Left - 1, Left - 1, Left, Left + 1});
             }
         }
-        FGreenGridSection& Dots = Built.Dots;
+        // A glow is laid out as a line is, a band across its edge, so the material keeps it GlowMinPixels wide. Its rows
+        // run from tail to head; their vertex alpha, which the material multiplies into its opacity, is a sin² bell:
+        // nothing at either end, full only in the middle, so it has no flat stretch. Its sides fade through the
+        // material's Softness. Greens are near level, so the normal is up.
+        FGreenGridSection& Glows = Built.Glows;
+        TArray<FColor, TInlineAllocator<16>> RowColors;
+        for (int32 Row = 0; Row < GlowRows; ++Row)
+        {
+            const double Fade = FMath::Square(FMath::Sin(UE_DOUBLE_PI * Row / FMath::Max(GlowRows - 1, 1)));
+            RowColors.Emplace(255, 255, 255, uint8(FMath::Clamp(FMath::RoundToInt32(255.0 * Fade), 0, 255)));
+        }
         for (GreenGrid::FFlow& Flow : Layout.Flows)
         {
             for (FVector& Point : Flow.Path)
                 Point -= Origin;
-            const int32 Center = Dots.Vertices.Num();
-            for (int32 Corner = 0; Corner <= DotSegments; ++Corner)
+            const FVector2D Across = GlowAcross(Flow);
+            for (int32 Row = 0; Row < GlowRows; ++Row)
             {
-                Dots.Vertices.Add(Flow.Path[0]);
-                Dots.Normals.Add(FVector::UpVector);
-                Dots.UV0.Emplace(0.5, 0.5);
-                Dots.UV1.Emplace(Corner == 0 ? 0.5 : 0.0, DotBandWidthCm);
-                Dots.UV2.Emplace(1.0, 0.0);
+                const int32 Left = Glows.Vertices.Num();
+                Glows.Vertices.Append({Flow.Path[0], Flow.Path[0]});
+                Glows.Normals.Append({FVector::UpVector, FVector::UpVector});
+                Glows.UV0.Append({FVector2D(0.5, 0.5), FVector2D(0.5, 0.5)});
+                Glows.UV1.Append({FVector2D(0.0, double(GlowWidthCm)), FVector2D(1.0, double(GlowWidthCm))});
+                Glows.UV2.Append({Across, Across});
+                Glows.Colors.Append({RowColors[Row], RowColors[Row]});
+                if (Row > 0)
+                    Glows.Triangles.Append({Left - 2, Left, Left - 1, Left - 1, Left, Left + 1});
             }
-            for (int32 Corner = 0; Corner < DotSegments; ++Corner)
-                Dots.Triangles.Append({Center, Center + 1 + Corner, Center + 1 + (Corner + 1) % DotSegments});
         }
         Built.Flows = MoveTemp(Layout.Flows);
         return Built;
@@ -100,7 +123,7 @@ bool AGreenGrid::FKey::SameAxis(const FKey& Other) const
 AGreenGrid::AGreenGrid()
 {
     PrimaryActorTick.bCanEverTick = true;
-    // After the camera has moved this frame, so the dots face where it looks now.
+    // After the camera has moved this frame, so the fade measures where it stands now.
     PrimaryActorTick.TickGroup = TG_PostUpdateWork;
     SetCanBeDamaged(false);
     RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
@@ -118,9 +141,9 @@ AGreenGrid::AGreenGrid()
         return Mesh;
     };
     Lines = MakeMesh(TEXT("Lines"));
-    Dots = MakeMesh(TEXT("Dots"));
-    // The dots run along the lines and draw over them.
-    Dots->TranslucencySortPriority = 1;
+    Glows = MakeMesh(TEXT("Glows"));
+    // The glows run along the lines in the same material and pass, and draw over them.
+    Glows->TranslucencySortPriority = 1;
 }
 
 void AGreenGrid::BeginPlay()
@@ -228,7 +251,7 @@ void AGreenGrid::Tick(float DeltaSeconds)
             const FVector Eye = Camera->GetCameraLocation();
             UpdateNearness(Eye);
             if (bShown && bNear)
-                UpdateDots(*Camera, Eye);
+                UpdateGlows(Eye);
         }
     }
 }
@@ -250,7 +273,7 @@ void AGreenGrid::Publish(FGreenGridBuilt& Built)
     // Vertices are relative to the cup, so they keep their precision far from the world origin.
     SetActorLocation(Built.Origin);
     Lines->ClearAllMeshSections();
-    Dots->ClearAllMeshSections();
+    Glows->ClearAllMeshSections();
     const FGreenGridSection& Section = Built.Lines;
     Lines->CreateMeshSection(0, Section.Vertices, Section.Triangles, Section.Normals, Section.UV0, Section.UV1, Section.UV2,
         TArray<FVector2D>(), Section.Colors, TArray<FProcMeshTangent>(), false);
@@ -258,18 +281,24 @@ void AGreenGrid::Publish(FGreenGridBuilt& Built)
     Tint(*Lines, 0, FLinearColor::White, GreenGridLook::LineOpacity * NearScale);
     LineVertexCount = Section.Vertices.Num();
     Flows = MoveTemp(Built.Flows);
-    DotVertices = MoveTemp(Built.Dots.Vertices);
-    bDotsPlaced = false;
+    GlowVertices = MoveTemp(Built.Glows.Vertices);
+    bGlowsPlaced = false;
     if (!Flows.IsEmpty())
     {
-        Dots->CreateMeshSection(0, DotVertices, Built.Dots.Triangles, Built.Dots.Normals, Built.Dots.UV0, Built.Dots.UV1, Built.Dots.UV2,
-            TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>(), false);
-        Tint(*Dots, 0, GreenGridLook::DotColor(), GreenGridLook::DotOpacity * NearScale);
+        const FGreenGridSection& GlowSection = Built.Glows;
+        // The vertex alphas fade each glow's ends; ticks move only the vertices.
+        Glows->CreateMeshSection(0, GlowVertices, GlowSection.Triangles, GlowSection.Normals, GlowSection.UV0, GlowSection.UV1,
+            GlowSection.UV2, TArray<FVector2D>(), GlowSection.Colors, TArray<FProcMeshTangent>(), false);
+        if (UMaterialInstanceDynamic* Instance = Tint(*Glows, 0, GreenGridLook::GlowColor(), GreenGridLook::GlowOpacity * NearScale))
+        {
+            Instance->SetScalarParameterValue(TEXT("MinPixels"), GreenGridLook::GlowMinPixels);
+            Instance->SetScalarParameterValue(TEXT("Softness"), GreenGridLook::GlowSoftness);
+        }
     }
     Published = Requested;
     ++PublishCount;
     ApplyVisibility();
-    UE_LOG(LogUOpenGolfGreenGrid, Log, TEXT("Green grid published %.0f ms after it started: %d grid points%s, %d line vertices, %d dots. "
+    UE_LOG(LogUOpenGolfGreenGrid, Log, TEXT("Green grid published %.0f ms after it started: %d grid points%s, %d line vertices, %d glows. "
         "Worker %.1f ms; game thread %.2f ms (terrain window), %.2f ms (meshes)."),
         MillisecondsSince(BuildStartedAt), Built.Nodes, Built.bCapped ? TEXT(" (capped)") : TEXT(""), LineVertexCount, Flows.Num(),
         Built.WorkerMs, BuildGameThreadMs, MillisecondsSince(Start));
@@ -278,11 +307,11 @@ void AGreenGrid::Publish(FGreenGridBuilt& Built)
 void AGreenGrid::Clear()
 {
     Lines->ClearAllMeshSections();
-    Dots->ClearAllMeshSections();
+    Glows->ClearAllMeshSections();
     Flows.Reset();
-    DotVertices.Reset();
+    GlowVertices.Reset();
     LineVertexCount = 0;
-    bDotsPlaced = false;
+    bGlowsPlaced = false;
     Published = FKey();
     // The next green stays hidden until the camera's distance to its cup is measured.
     bNear = false;
@@ -293,7 +322,7 @@ void AGreenGrid::Clear()
 void AGreenGrid::ApplyVisibility()
 {
     Lines->SetVisibility(bShown && bNear && LineVertexCount > 0);
-    Dots->SetVisibility(bShown && bNear && !Flows.IsEmpty());
+    Glows->SetVisibility(bShown && bNear && !Flows.IsEmpty());
 }
 
 UMaterialInstanceDynamic* AGreenGrid::Tint(UProceduralMeshComponent& Mesh, int32 Section, const FLinearColor& Color, float Opacity)
@@ -336,49 +365,44 @@ void AGreenGrid::ApplyOpacity()
     using namespace GreenGridLook;
     if (auto* Instance = Cast<UMaterialInstanceDynamic>(Lines->GetMaterial(0)))
         Instance->SetScalarParameterValue(TEXT("Opacity"), LineOpacity * NearScale);
-    if (auto* Instance = Cast<UMaterialInstanceDynamic>(Dots->GetMaterial(0)))
-        Instance->SetScalarParameterValue(TEXT("Opacity"), DotOpacity * NearScale);
+    if (auto* Instance = Cast<UMaterialInstanceDynamic>(Glows->GetMaterial(0)))
+        Instance->SetScalarParameterValue(TEXT("Opacity"), GlowOpacity * NearScale);
 }
 
-void AGreenGrid::UpdateDots(const APlayerCameraManager& Camera, const FVector& Eye)
+void AGreenGrid::UpdateGlows(const FVector& Eye)
 {
     using namespace GreenGridLook;
-    // Off screen the dots stand still; they are placed at least once so their bounds cover the green.
-    if (Flows.IsEmpty() || (bDotsPlaced && !Dots->WasRecentlyRendered(0.5f)))
+    // Off screen the glows stand still; they are placed at least once so their bounds cover the green.
+    if (Flows.IsEmpty() || (bGlowsPlaced && !Glows->WasRecentlyRendered(0.5f)))
         return;
-    const FVector EyeLocal = Eye - GetActorLocation();
-    const FRotationMatrix View(Camera.GetCameraRotation());
-    const FVector Right = View.GetScaledAxis(EAxis::Y), Up = View.GetScaledAxis(EAxis::Z);
-    FVector2D ViewSize(1920, 1080);
-    if (const UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
-        Viewport->GetViewportSize(ViewSize);
-    // One pixel's width at a distance of 1 cm, from the horizontal field of view.
-    const double PixelPerCm = 2.0 * FMath::Tan(FMath::DegreesToRadians(Camera.GetFOVAngle() * 0.5)) / FMath::Max(ViewSize.X, 1.0);
-    FVector Rim[DotSegments];
-    for (int32 Corner = 0; Corner < DotSegments; ++Corner)
-    {
-        const double Angle = 2.0 * UE_DOUBLE_PI * Corner / DotSegments;
-        Rim[Corner] = Right * FMath::Cos(Angle) + Up * FMath::Sin(Angle);
-    }
-    // Real time, so fast-forward's time dilation leaves the dots at their reading pace.
+    // A pass slides the whole glow in at the edge's high end and out at its low end, so it covers the edge and the glow's
+    // own length; at Flow.SpeedCmPerS along the ground. A stretched glow keeps the pass's time, so it runs a little faster.
+    const double PassCm = SpacingCm + GlowLengthCm;
+    const double Half = GlowWidthCm * 0.5;
+    // Real time, so fast-forward's time dilation leaves the glows at their reading pace.
     const double Seconds = FPlatformTime::Seconds();
-    for (int32 Dot = 0; Dot < Flows.Num(); ++Dot)
+    // The paths are relative to the actor, which sits on the cup.
+    const FVector LocalEye = Eye - GetActorLocation();
+    for (int32 Glow = 0; Glow < Flows.Num(); ++Glow)
     {
-        const GreenGrid::FFlow& Flow = Flows[Dot];
-        const double Run = FMath::Frac(Flow.Phase + Seconds * Flow.SpeedCmPerS / SpacingCm);
-        const double Along = Run * (Flow.Path.Num() - 1);
-        const int32 Index = FMath::Clamp(FMath::FloorToInt32(Along), 0, Flow.Path.Num() - 2);
-        const FVector Point = FMath::Lerp(Flow.Path[Index], Flow.Path[Index + 1], Along - Index);
-        const double Distance = FVector::Dist(EyeLocal, Point);
-        const double Grow = FMath::SmoothStep(0.0, DotWrapFade, Run) * FMath::SmoothStep(0.0, DotWrapFade, 1.0 - Run);
-        const double Radius = FMath::Max(double(DotRadiusCm), DotMinRadiusPx * Distance * PixelPerCm) * Grow;
-        // Facing the camera, the dot's lower half would dip into the turf; it sits on its line instead.
-        const FVector Center = Point + FVector(0, 0, Radius * FMath::Abs(Up.Z));
-        FVector* Fan = &DotVertices[Dot * (DotSegments + 1)];
-        Fan[0] = Center;
-        for (int32 Corner = 0; Corner < DotSegments; ++Corner)
-            Fan[1 + Corner] = Center + Rim[Corner] * Radius;
+        const GreenGrid::FFlow& Flow = Flows[Glow];
+        const int32 Last = Flow.Path.Num() - 1;
+        const FVector Offset(GreenGridDetail::GlowAcross(Flow) * Half, 0);
+        // Measured at the edge's middle, so a glow keeps one length through its pass.
+        const FVector Along = Flow.Path.Last() - Flow.Path[0];
+        const double Length = GlowLengthCm * GreenGrid::GlowStretch(Along, Flow.Path[0] + Along * 0.5 - LocalEye);
+        const FVector2D Span = GreenGrid::GlowSpan(FMath::Frac(Flow.Phase + Seconds * Flow.SpeedCmPerS / PassCm), SpacingCm, Length);
+        FVector* Ribbon = &GlowVertices[Glow * GlowRows * 2];
+        for (int32 Row = 0; Row < GlowRows; ++Row)
+        {
+            // The path's samples are evenly spaced along the edge, so a distance along it maps straight to a sample.
+            const double Sample = FMath::Lerp(Span.X, Span.Y, double(Row) / FMath::Max(GlowRows - 1, 1)) / SpacingCm * Last;
+            const int32 Index = FMath::Clamp(FMath::FloorToInt32(Sample), 0, Last - 1);
+            const FVector Point = FMath::Lerp(Flow.Path[Index], Flow.Path[Index + 1], Sample - Index);
+            Ribbon[Row * 2] = Point - Offset;
+            Ribbon[Row * 2 + 1] = Point + Offset;
+        }
     }
-    Dots->UpdateMeshSection(0, DotVertices, TArray<FVector>(), TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>());
-    bDotsPlaced = true;
+    Glows->UpdateMeshSection(0, GlowVertices, TArray<FVector>(), TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>());
+    bGlowsPlaced = true;
 }

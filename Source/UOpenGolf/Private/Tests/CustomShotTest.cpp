@@ -36,7 +36,7 @@ bool FVerifyCustomShot::Update()
     auto* Monitor = World->GetGameInstance()->GetSubsystem<UOpenLaunchMonitorSubsystem>();
     FLaunchMonitorShot Shot;
 
-    // Defaults: a basic straight shot, with the presets still selected until Custom is chosen.
+    // The straight shot, with the presets still selected until Custom is chosen.
     const FOpenGolfCustomShot Defaults = Controller->GetCustomShot();
     Test->TestFalse(TEXT("Presets selected at start"), Controller->IsCustomShotSelected());
     Test->TestEqual(TEXT("Default speed 100 mph"), Defaults.BallSpeedMps * LaunchMonitorMphPerMps, 100.0f, 0.001f);
@@ -45,8 +45,13 @@ bool FVerifyCustomShot::Update()
     Test->TestEqual(TEXT("Default spin"), Defaults.TotalSpinRpm, 5000);
     Test->TestEqual(TEXT("Default straight axis"), Defaults.SpinAxisDeg, 0.0f);
 
-    // A custom shot is a manual shot: without the admin permission it never reaches the ball.
+    // Custom starts from the selected preset, the low wood at first; Reset goes back to the straight shot.
     Controller->SelectCustomShot();
+    Test->TestEqual(TEXT("Custom starts at the low wood's speed"), Controller->GetCustomShot().BallSpeedMps * LaunchMonitorMphPerMps, 114.46f, 0.01f);
+    Test->TestEqual(TEXT("Custom starts at the low wood's spin"), Controller->GetCustomShot().TotalSpinRpm, 1933);
+    Controller->ResetCustomShot();
+
+    // A custom shot is a manual shot: without the admin permission it never reaches the ball.
     const int32 Before = Mode->GetBall()->GetShotNumber();
     Controller->InjectReplayShot();
     Test->TestEqual(TEXT("Non-admin cannot hit a custom shot"), Mode->GetBall()->GetShotNumber(), Before);
@@ -104,7 +109,7 @@ bool FVerifyCustomShot::Update()
     Controller->ResetCustomShot();
     Test->TestEqual(TEXT("Reset restores the straight shot"), Controller->GetCustomShot().TotalSpinRpm, Defaults.TotalSpinRpm);
 
-    // A preset leaves the custom shot; its values stay for the next time Custom is chosen.
+    // A preset leaves the custom shot, and Custom then starts from that preset instead of the earlier values.
     Controller->SetCustomShot(Edited);
     Test->TestTrue(TEXT("Preset selectable"), Controller->SelectReplayShot(3));
     Test->TestFalse(TEXT("Preset leaves custom"), Controller->IsCustomShotSelected());
@@ -113,10 +118,32 @@ bool FVerifyCustomShot::Update()
     Test->TestEqual(TEXT("Preset hits again"), Shot.GetBallSpeedMph(), 75.7f, 0.02f);
     Test->TestFalse(TEXT("Bad preset rejected"), Controller->SelectReplayShot(999));
     Controller->SelectCustomShot();
+    const FOpenGolfCustomShot Loaded = Controller->GetCustomShot();
+    Test->TestEqual(TEXT("Preset speed loaded"), Loaded.BallSpeedMps, Shot.BallSpeedMps);
+    Test->TestEqual(TEXT("Preset launch loaded"), Loaded.VerticalLaunchDeg, Shot.VerticalLaunchDeg);
+    Test->TestEqual(TEXT("Preset direction loaded"), Loaded.HorizontalLaunchDeg, Shot.HorizontalLaunchDeg);
+    Test->TestEqual(TEXT("Preset spin loaded"), Loaded.TotalSpinRpm, Shot.TotalSpinRpm);
+    Test->TestEqual(TEXT("Preset axis loaded"), Loaded.SpinAxisDeg, Shot.SpinAxisDeg);
+
+    // One value adjusted: the rest stay the preset's, and nothing short of picking a preset loads over it.
+    FOpenGolfCustomShot Adjusted = Loaded;
+    Adjusted.BallSpeedMps = 80.0f / LaunchMonitorMphPerMps;
+    Controller->SetCustomShot(Adjusted);
+    Controller->SelectCustomShot();
     Test->TestTrue(TEXT("Bad preset keeps a custom selection"), !Controller->SelectReplayShot(-1) && Controller->IsCustomShotSelected());
     Controller->InjectReplayShot();
     Monitor->GetLastShot(Shot);
-    Test->TestEqual(TEXT("Custom values kept across selections"), Shot.GetBallSpeedMph(), 120.0f, 0.001f);
+    Test->TestEqual(TEXT("Adjusted shot is custom"), Shot.Source, FString(LaunchMonitorCustomSource));
+    Test->TestEqual(TEXT("Adjusted speed hit"), Shot.GetBallSpeedMph(), 80.0f, 0.001f);
+    Test->TestEqual(TEXT("Preset launch kept"), Shot.VerticalLaunchDeg, Loaded.VerticalLaunchDeg);
+    Test->TestEqual(TEXT("Preset direction kept"), Shot.HorizontalLaunchDeg, Loaded.HorizontalLaunchDeg);
+    Test->TestEqual(TEXT("Preset spin kept"), Shot.TotalSpinRpm, Loaded.TotalSpinRpm);
+    Test->TestEqual(TEXT("Preset axis kept"), Shot.SpinAxisDeg, Loaded.SpinAxisDeg);
+    Controller->SelectCustomShot();
+    Test->TestEqual(TEXT("Adjustment kept after the hit"), Controller->GetCustomShot().BallSpeedMps, Adjusted.BallSpeedMps);
+    Controller->SelectReplayShot(3);
+    Controller->SelectCustomShot();
+    Test->TestEqual(TEXT("Picking the preset again starts over"), Controller->GetCustomShot().BallSpeedMps, Loaded.BallSpeedMps);
 
     FOpenGolfPermissionTestAccess::Set(World, false);
     const int32 After = Mode->GetBall()->GetShotNumber();

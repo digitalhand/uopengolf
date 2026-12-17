@@ -54,7 +54,7 @@ def record(ue, map_path, file):
 
 
 def restore(ue, file):
-    entries = json.loads(Path(file).read_text())["actors"]
+    entries = json.loads(Path(file).read_text(encoding="utf-8"))["actors"]
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
     for entry in entries:
         cls = ue.load_class(None, entry["class"])

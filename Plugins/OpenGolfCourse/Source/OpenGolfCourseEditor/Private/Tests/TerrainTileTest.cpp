@@ -118,4 +118,150 @@ bool FTerrainTileTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A square outside the elevation grid is refused"), OpenGolfTerrainTiles::Triangulate(*D, {5, 5}, Outside, Error));
     return true;
 }
+
+namespace TerrainTileTestDetail
+{
+    /** Course ground with a pond whose natural bank (Training's maintained pond) straddles the edge x = 0. */
+    UOpenGolfTerrainDefinition* Pond()
+    {
+        UOpenGolfSurfacePreset* Unused = nullptr;
+        auto* D = Course(Unused);
+        D->Regions.Reset();
+        for (float& Height : D->ElevationM)
+            Height = 0.0f;
+        FOpenGolfWaterBed Bed;
+        Bed.OutlineM = Circle(FVector2D(0, -34), 15, 120);
+        Bed.LevelM = -0.16;
+        Bed.DepthM = 1.95;
+        Bed.BankWidthM = 4.0;
+        Bed.bNaturalBank = true;
+        Bed.BankSlopeWidthM = 0.17;
+        Bed.BankHeightM = 0.16;
+        Bed.EdgeHeightMinM = 0.02;
+        Bed.EdgeHeightMaxM = 0.07;
+        Bed.ShoreMaxWidthM = 0.04;
+        Bed.UpdateBounds();
+        D->WaterBeds = {Bed};
+        return D;
+    }
+
+    /** The mesh's height at P: HeightAt at the corners of the triangle holding P, interpolated, as the ground draws it. */
+    TOptional<double> MeshHeight(const UOpenGolfTerrainDefinition& D, const OpenGolfTerrainTiles::FTile& Tile, FVector2D P)
+    {
+        for (const auto& T : Tile.Triangles)
+        {
+            const FVector2D A = Tile.Points[T.A], B = Tile.Points[T.B], C = Tile.Points[T.C];
+            const double Area = FVector2D::CrossProduct(B - A, C - A);
+            if (FMath::Abs(Area) < 1e-12)
+                continue;
+            const double U = FVector2D::CrossProduct(B - P, C - P) / Area, V = FVector2D::CrossProduct(C - P, A - P) / Area;
+            const double W = 1.0 - U - V;
+            if (U >= -1e-9 && V >= -1e-9 && W >= -1e-9)
+                return U * D.HeightAt(A) + V * D.HeightAt(B) + W * D.HeightAt(C);
+        }
+        return {};
+    }
+} // namespace TerrainTileTestDetail
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainTileWaterBankTest, "UOpenGolf.Course.Terrain.TilesWaterBank",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerrainTileWaterBankTest::RunTest(const FString& Parameters)
+{
+    namespace Detail = TerrainTileTestDetail;
+    const auto* D = Detail::Pond();
+    const FOpenGolfWaterBed& Bed = D->WaterBeds[0];
+    if (!TestTrue(TEXT("The pond has a natural bank's face"), Bed.CrestReachM() > 0.05))
+        return false;
+    OpenGolfTerrainTiles::FTile West, East;
+    FString Error;
+    if (!TestTrue(TEXT("West square triangulates"), OpenGolfTerrainTiles::Triangulate(*D, {-1, -1}, West, Error)) ||
+        !TestTrue(TEXT("East square triangulates"), OpenGolfTerrainTiles::Triangulate(*D, {0, -1}, East, Error)))
+    {
+        AddError(Error);
+        return false;
+    }
+
+    // The face is sampled as Training's boundary ground samples it: many points across its run, on both squares.
+    for (const auto& [Name, Tile] : {TPair<const TCHAR*, const OpenGolfTerrainTiles::FTile*>(TEXT("West"), &West), {TEXT("East"), &East}})
+    {
+        int32 OnFace = 0;
+        for (const FVector2D& P : Tile->Points)
+        {
+            const double Edge = Bed.SignedDistance(P);
+            OnFace += Edge > -Bed.FaceFootInsetM() - 0.01 && Edge < Bed.CrestReachM() + 0.01;
+        }
+        TestTrue(FString::Printf(TEXT("%s square samples the face (%d points)"), Name, OnFace), OnFace > 2000);
+    }
+
+    // The face crosses the seam as finely: both squares put the same vertices on it, a few centimetres apart there.
+    const TSet<FVector2D> WestEdge = Detail::EdgeVertices(West, 0), EastEdge = Detail::EdgeVertices(East, 0);
+    TestEqual(TEXT("Both squares place the same vertices along their shared edge"), WestEdge.Num(), EastEdge.Num());
+    TestTrue(TEXT("The shared edge vertices match exactly"), WestEdge.Difference(EastEdge).IsEmpty());
+    int32 SeamFace = 0;
+    for (const FVector2D& P : WestEdge)
+    {
+        const double Edge = Bed.SignedDistance(P);
+        SeamFace += Edge > -Bed.FaceFootInsetM() - 0.01 && Edge < Bed.CrestReachM() + 0.01;
+    }
+    TestTrue(FString::Printf(TEXT("The seam carries the face's rows (%d vertices on it)"), SeamFace), SeamFace >= 8);
+
+    // Across the face, at the seam and in the middle of each square, the mesh draws the carved ground within a centimetre.
+    double Worst = 0;
+    for (const FVector2D& Across : {FVector2D(0, 1), FVector2D(-1, 0), FVector2D(1, 0)})
+    {
+        const FVector2D OnEdge = FVector2D(0, -34) + Across * FVector2D(15, 12) * (Across.X == 0 ? FVector2D(0, 1) : FVector2D(1, 0));
+        const FVector2D From = Across.X == 0 ? FVector2D(0.0, OnEdge.Y) : OnEdge;
+        for (double X = -Bed.FaceFootInsetM(); X <= Bed.CrestReachM(); X += 0.005)
+        {
+            const FVector2D P = From + Across * X;
+            const auto* Tile = P.X < 0 ? &West : &East;
+            if (const TOptional<double> Mesh = Detail::MeshHeight(*D, *Tile, P))
+                Worst = FMath::Max(Worst, FMath::Abs(*Mesh - D->HeightAt(P)));
+        }
+    }
+    TestTrue(FString::Printf(TEXT("The mesh draws the face within 1 cm (worst %.4f m)"), Worst), Worst < 0.01);
+
+    // The same pond with its turf 2 m over the water, taller than the face: the bank is graded down to the face's top,
+    // and the fine ground covers the slope, so the mesh draws a slope rather than a step.
+    auto* Tall = Detail::Pond();
+    FOpenGolfWaterBed& Graded = Tall->WaterBeds[0];
+    Graded.LevelM = -2.0;
+    Graded.GradeReachM = Graded.MeasureGradeReach([Tall](FVector2D P) { return Tall->HeightBeforeWaterBeds(P); });
+    if (!TestTrue(FString::Printf(TEXT("The tall bank is graded (reach %.2f m)"), Graded.GradeReachM), Graded.ReachM() > Graded.CrestReachM() + 1.5))
+        return false;
+    OpenGolfTerrainTiles::FTile TallWest, TallEast;
+    if (!TestTrue(TEXT("West square triangulates on the tall bank"), OpenGolfTerrainTiles::Triangulate(*Tall, {-1, -1}, TallWest, Error)) ||
+        !TestTrue(TEXT("East square triangulates on the tall bank"), OpenGolfTerrainTiles::Triangulate(*Tall, {0, -1}, TallEast, Error)))
+    {
+        AddError(Error);
+        return false;
+    }
+    int32 OnSlope = 0;
+    for (const FVector2D& P : TallWest.Points)
+    {
+        const double Edge = Graded.SignedDistance(P);
+        OnSlope += Edge > Graded.CrestReachM() + 0.2 && Edge < Graded.ReachM() - 0.2;
+    }
+    TestTrue(FString::Printf(TEXT("The slope is finely sampled (%d points)"), OnSlope), OnSlope > 1000);
+    const TSet<FVector2D> TallWestEdge = Detail::EdgeVertices(TallWest, 0), TallEastEdge = Detail::EdgeVertices(TallEast, 0);
+    TestTrue(TEXT("The squares still meet exactly"), TallWestEdge.Num() == TallEastEdge.Num() && TallWestEdge.Difference(TallEastEdge).IsEmpty());
+    double WorstSlope = 0, Highest = -1e9;
+    for (const FVector2D& Across : {FVector2D(0, 1), FVector2D(-1, 0), FVector2D(1, 0)})
+    {
+        const FVector2D OnEdge = FVector2D(0, -34) + Across * FVector2D(15, 12) * (Across.X == 0 ? FVector2D(0, 1) : FVector2D(1, 0));
+        const FVector2D From = Across.X == 0 ? FVector2D(0.0, OnEdge.Y) : OnEdge;
+        for (double X = -Graded.FaceFootInsetM(); X <= Graded.ReachM() + 0.5; X += 0.005)
+        {
+            const FVector2D P = From + Across * X;
+            const auto* Tile = P.X < 0 ? &TallWest : &TallEast;
+            if (const TOptional<double> Mesh = Detail::MeshHeight(*Tall, *Tile, P))
+                WorstSlope = FMath::Max(WorstSlope, FMath::Abs(*Mesh - Tall->HeightAt(P)));
+            Highest = FMath::Max(Highest, Tall->HeightAt(P));
+        }
+    }
+    TestTrue(FString::Printf(TEXT("The mesh draws the face and slope within 4 cm (worst %.4f m)"), WorstSlope), WorstSlope < 0.04);
+    TestTrue(TEXT("And the slope meets the turf"), FMath::IsNearlyEqual(Highest, 0.0, 1e-9));
+    return true;
+}
 #endif

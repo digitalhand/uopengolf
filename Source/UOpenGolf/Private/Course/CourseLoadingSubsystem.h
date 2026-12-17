@@ -83,6 +83,7 @@ private:
     void Hide(bool bRemoveTicker = true);
 
     void HandlePreLoadMap(const FWorldContext& Context, const FString& MapName);
+    void MapMilestone(UWorld* World, const TCHAR* Status);
     void HandlePostLoadMap(UWorld* World);
     void HandleTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Error);
 
@@ -95,6 +96,9 @@ private:
     FString PendingOptions;
     FTSTicker::FDelegateHandle TickHandle;
     FDelegateHandle PreLoadHandle;
+    FDelegateHandle PreWorldHandle;
+    FDelegateHandle PostWorldHandle;
+    FDelegateHandle ActorsHandle;
     FDelegateHandle PostLoadHandle;
     FDelegateHandle TravelFailureHandle;
     EPhase Phase = EPhase::Idle;

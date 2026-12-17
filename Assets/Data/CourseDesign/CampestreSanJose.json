@@ -1,0 +1,436 @@
+{
+  "publish_definition": "/CampestreSanJose/Course/DA_CampestreSanJose.DA_CampestreSanJose",
+  "name": "Campestre San Jose",
+  "display_name": "Club Campestre San Jose",
+  "location": "San José del Cabo, Baja California Sur, Mexico",
+  "designer": "Nicklaus Design",
+  "crs": "EPSG:32612",
+  "origin_m": [
+    631600,
+    2549000,
+    50
+  ],
+  "sample_bounds_m": [
+    630360,
+    2547590,
+    632758.5,
+    2550138.5
+  ],
+  "spacing_m": 1.5,
+  "elevation_urls": [
+    "https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/geografia/imagen_cartografica/1_10_000/lidar/1_5m/terreno/794551178652_t.zip",
+    "https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/geografia/imagen_cartografica/1_10_000/lidar/1_5m/terreno/794551178669_t.zip"
+  ],
+  "osm_url": "https://api.openstreetmap.org/api/0.6/map?bbox=-109.726,23.033,-109.706,23.052",
+  "boundary_way": "1057524682",
+  "hole_count": 18,
+  "scorecard": "https://questrogolf.com/campestre/",
+  "par": [
+    4,
+    3,
+    4,
+    5,
+    4,
+    3,
+    5,
+    4,
+    3,
+    4,
+    3,
+    4,
+    5,
+    4,
+    3,
+    4,
+    5,
+    4
+  ],
+  "tee_yards": {
+    "Black": [
+      444,
+      179,
+      409,
+      553,
+      343,
+      170,
+      541,
+      350,
+      228,
+      400,
+      216,
+      461,
+      565,
+      422,
+      193,
+      464,
+      606,
+      422
+    ],
+    "Gold": [
+      419,
+      166,
+      389,
+      532,
+      321,
+      162,
+      500,
+      333,
+      208,
+      379,
+      202,
+      444,
+      531,
+      392,
+      181,
+      435,
+      565,
+      393
+    ],
+    "Blue": [
+      402,
+      150,
+      375,
+      453,
+      305,
+      144,
+      485,
+      298,
+      192,
+      366,
+      173,
+      370,
+      515,
+      380,
+      160,
+      411,
+      542,
+      369
+    ],
+    "White": [
+      352,
+      150,
+      275,
+      420,
+      293,
+      125,
+      415,
+      283,
+      123,
+      314,
+      156,
+      340,
+      476,
+      330,
+      155,
+      384,
+      505,
+      320
+    ],
+    "Red": [
+      314,
+      119,
+      250,
+      380,
+      228,
+      117,
+      372,
+      268,
+      100,
+      285,
+      143,
+      260,
+      430,
+      300,
+      135,
+      324,
+      405,
+      290
+    ]
+  },
+  "corrections": "CampestreSanJose/corrections.json",
+  "osm_edits": "CampestreSanJose/mapping/edits",
+  "turf": {
+    "bake_from_layout": true,
+    "mowing_collection": "/OpenGolfSavanna/CutTurf/Materials/MPC_TurfMowing",
+    "native_sand": "Ground079L"
+  },
+  "author_routes_lonlat": {
+    "1": [
+      [
+        -109.71483,
+        23.040098
+      ],
+      [
+        -109.713123,
+        23.038776
+      ],
+      [
+        -109.711405,
+        23.03857
+      ]
+    ],
+    "2": [
+      [
+        -109.711815,
+        23.039278
+      ],
+      [
+        -109.710295,
+        23.038825
+      ]
+    ],
+    "3": [
+      [
+        -109.709177,
+        23.039173
+      ],
+      [
+        -109.711132,
+        23.040165
+      ],
+      [
+        -109.712481,
+        23.040571
+      ]
+    ],
+    "4": [
+      [
+        -109.711602,
+        23.041336
+      ],
+      [
+        -109.710572,
+        23.043412
+      ],
+      [
+        -109.710576,
+        23.045678
+      ]
+    ],
+    "5": [
+      [
+        -109.70957,
+        23.047112
+      ],
+      [
+        -109.711317,
+        23.048386
+      ],
+      [
+        -109.711763,
+        23.049034
+      ]
+    ],
+    "6": [
+      [
+        -109.711379,
+        23.050698
+      ],
+      [
+        -109.710017,
+        23.050079
+      ]
+    ],
+    "7": [
+      [
+        -109.711208,
+        23.050094
+      ],
+      [
+        -109.709172,
+        23.048892
+      ],
+      [
+        -109.708816,
+        23.046689
+      ]
+    ],
+    "8": [
+      [
+        -109.711818,
+        23.045814
+      ],
+      [
+        -109.712756,
+        23.043947
+      ],
+      [
+        -109.71324,
+        23.043253
+      ]
+    ],
+    "9": [
+      [
+        -109.713852,
+        23.043917
+      ],
+      [
+        -109.715501,
+        23.042816
+      ]
+    ],
+    "10": [
+      [
+        -109.714883,
+        23.040862
+      ],
+      [
+        -109.717078,
+        23.040466
+      ],
+      [
+        -109.718,
+        23.039576
+      ]
+    ],
+    "11": [
+      [
+        -109.718911,
+        23.039593
+      ],
+      [
+        -109.717857,
+        23.038104
+      ]
+    ],
+    "12": [
+      [
+        -109.717211,
+        23.037921
+      ],
+      [
+        -109.715205,
+        23.038827
+      ],
+      [
+        -109.713781,
+        23.037687
+      ]
+    ],
+    "13": [
+      [
+        -109.713122,
+        23.0372
+      ],
+      [
+        -109.715639,
+        23.037394
+      ],
+      [
+        -109.718155,
+        23.037514
+      ]
+    ],
+    "14": [
+      [
+        -109.718902,
+        23.03697
+      ],
+      [
+        -109.720666,
+        23.035706
+      ],
+      [
+        -109.720594,
+        23.034295
+      ]
+    ],
+    "15": [
+      [
+        -109.720924,
+        23.033817
+      ],
+      [
+        -109.721732,
+        23.035215
+      ]
+    ],
+    "16": [
+      [
+        -109.721807,
+        23.03636
+      ],
+      [
+        -109.72277,
+        23.038214
+      ],
+      [
+        -109.723237,
+        23.03992
+      ]
+    ],
+    "17": [
+      [
+        -109.72359,
+        23.04038
+      ],
+      [
+        -109.7219,
+        23.0404
+      ],
+      [
+        -109.72045,
+        23.04025
+      ],
+      [
+        -109.7192,
+        23.04045
+      ],
+      [
+        -109.718149,
+        23.040473
+      ]
+    ],
+    "18": [
+      [
+        -109.718552,
+        23.040918
+      ],
+      [
+        -109.716334,
+        23.041165
+      ],
+      [
+        -109.714852,
+        23.041543
+      ]
+    ]
+  },
+  "out_of_bounds": [
+    {
+      "id": "Property",
+      "from": "course_boundary"
+    }
+  ],
+  "backdrop": {
+    "elevation_urls": [
+      "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N23_00_W110_00_DEM/Copernicus_DSM_COG_10_N23_00_W110_00_DEM.tif",
+      "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N22_00_W110_00_DEM/Copernicus_DSM_COG_10_N22_00_W110_00_DEM.tif"
+    ],
+    "half_size_m": 20000,
+    "spacing_m": 30,
+    "feather_m": 300,
+    "credit": "Copernicus DEM GLO-30: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
+  },
+  "ocean": {
+    "materials": {
+      "water_material": "/CampestreSanJose/Water/MI_CampestreOcean",
+      "static_mesh_material": "/CampestreSanJose/Water/MI_CampestreOcean_LOD",
+      "far_material": "/CampestreSanJose/Water/MI_CampestreOcean_Far"
+    },
+    "swell": {
+      "waves": 23,
+      "min_wavelength_cm": 1850,
+      "max_wavelength_cm": 14100,
+      "min_amplitude_cm": 3,
+      "max_amplitude_cm": 85,
+      "spread_deg": 54,
+      "steepness": 0.49
+    },
+    "sea_level_m": 0.0,
+    "shore_slope": 0.0667,
+    "max_depth_m": 40.0,
+    "zone_m": 4096,
+    "inland_m": 800
+  }
+}

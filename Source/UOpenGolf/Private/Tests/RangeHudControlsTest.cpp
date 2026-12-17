@@ -587,7 +587,7 @@ private:
             Test->TestTrue(TEXT("Training recording is available"), IsShown(Window.ToSharedRef(), TEXT("RecordToggle")));
             {
                 FVector Ground, Normal;
-                FVector2D Screen;
+                FVector2D Screen = FVector2D::ZeroVector;
                 const FVector Spot = Mode->GetCupLocation() - FVector(150, 0, 0);
                 if (!Test->TestTrue(TEXT("The nearby green is in view"), Mode->GetRange()->Terrain->GroundAt(Spot, Ground, Normal) &&
                     Player->ProjectWorldLocationToScreen(Ground, Screen)))

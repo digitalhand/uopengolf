@@ -1,5 +1,135 @@
 # Phase status
 
+## Fringe plays at a fixed 4 ft · 2026-12-16
+
+The owner asked what speed the green's collar plays at. The collar is `ESurface::Fringe`, and its rolling friction
+(0.0680) was still scaled from the old 7.4 ft fitted fairway, so it read about 5.2 ft on a stimpmeter. When the
+fairway moved to a 4.0 ft standard and rough to 1.0 ft (see
+[Course fairway speed and fixed rough roll](#course-fairway-speed-and-fixed-rough-roll)), the fringe was left behind and
+rolled faster than the default fairway. No published average exists for collar speed. A collar is mown at about fairway
+height, so the owner chose a fixed 4.0 ft that does not follow the fairway setting.
+
+### What changed
+
+- **Fringe speed.** `BuildCatalog` solves the fringe's rolling friction for 4.0 ft (`TurfSpeed::FringeStimpFeet`) with
+  its own grass drag, as it already did for fairway and rough. Rolling friction goes from 0.0680 to about 0.1100. Grass
+  drag (0.0349, form drag 0.0124), the landing law and the struck drag are unchanged. Rough's 1.0 ft is now
+  `TurfSpeed::RoughStimpFeet`, with the same value.
+- **Feel.** At putt pace the collar rolls like the default fairway. Its grass drag is higher, so a faster ball slows
+  more: one rolling at 4 m/s goes about 3.8 m on fringe and 4.2 m on fairway (it went about 4.6 m on the old fringe).
+  A fairway set below 4.0 ft now rolls slower than its collar; the owner chose a static collar.
+- **Tests.** `FairwayStimp` checks that the fringe measures 4 ft within 0.1 m and logs its rolling friction.
+  `RolloutRegression` logs the fringe's stimp and checks that it is slower than the green and faster than rough. The
+  existing check that the fairway setting leaves the fringe alone is unchanged.
+- **Docs.** The OpenFairway [Reference](../Plugins/OpenFairwayPhysics/Docs/Reference.md#surfaces) still gave the
+  7.4 ft fairway, the 3.9 ft rough and the 5–12 ft fairway setting. Its surface table, Fairway speed section and
+  calibration note now give 4.0 ft fairway (2.5–6.0), 4.0 ft fringe and 1.0 ft rough, with a new friction table for
+  the setting. [Playing](Playing.md) adds the Club House's Fairway speed row and the fixed collar speed. It no longer
+  says that fairway speed is not part of the round setup.
+- **Values.** The friction values in the docs come from a Python mirror of `StimpRollingFriction`. It gives the old
+  docs' 7.4 ft fairway and 3.9 ft rough, and the pinned stimp-10 green.
+
+### Verified
+
+- The `UOpenGolf` Game target builds with `-DisableAdaptiveUnity`. This covers the catalog change, but not the editor-only
+  tests.
+
+### Not yet run
+
+- `GameplayPins` must be re-recorded for its two fringe rows, `bump_and_run` (58.60 yd total before) and
+  `putt_fringe` (2.96 yd before). Both should come out shorter, and no other row may change.
+- The editor build and the `UOpenGolf.Physics` tests, because the owner's editor was open. A Live Coding patch would
+  not rebuild the catalog, which is a function-local static built once, so the editor must be restarted.
+
+## Putts skid before they roll · 2026-12-16
+
+The owner asked for our physics to be checked against OpenTeeGolf commit `bfe7421` ("Putts skid before they roll"),
+and chose its realistic putt start. Our `GolfPhysics::LaunchSpin` had the same behaviour that commit fixed. A putt
+with no spin measured left the face already rolling at the launch monitor's ball speed, so it rolled as far as a
+stimpmeter ball at that speed. A real putt leaves the face sliding, with a few tens of rpm of roll, and loses over a
+quarter of its pace before true roll.
+
+### What changed
+
+- **Launch spin.** A putt with no measured spin now leaves the face with `PuttLaunchRollShare` (5%) of its rolling
+  spin (`GolfPhysics.h`, `Impact.cpp`). The green turns it over in its first few tenths of a metre, and it goes
+  0.54–0.57 of the way a ball already rolling at that speed would.
+  - A 6.4 mph putt on stimp 10 goes 3.95 m. The 8 mph `putt` pin went from 11.88 yd to 6.69 yd.
+  - On stimp 11, 3.9 / 6.0 / 9.5 / 12.5 mph putts go 5.4 / 12.6 / 30.0 / 49.2 ft. Before, they went
+    10.0 / 22.7 / 52.6 / 84.0 ft, close to the sim putting charts in common use.
+- **No jump at 0 rpm.** Measured spin was already used as given, so a putt with even 10 rpm measured skidded and went
+  about half as far as the same putt with none measured. Now 20 rpm of backspin measured plays within 5% of none, and
+  40 rpm of topspin within 1%.
+- **Unchanged.** The green's stimp calibration: a ball rolling at stimpmeter speed still goes the stimp distance.
+  Shots of 18 m/s and over already started with no rolling spin, so full and topped shots are unchanged. Every other
+  gameplay pin is the same.
+- **Manual shot "Skid putt - 5 mph".** It sits under "Straight putt - 5 mph" (`OpenLaunchMonitorSubsystem.cpp`), so a
+  putt with no spin can be compared with one that skids harder. It is the same Square frame with 300 rpm of total
+  spin at a 0° axis, which decodes to 300 rpm of backspin.
+  - `UOpenGolf.LaunchMonitor.Replay` now expects 11 presets and checks both putts.
+  - `UOpenGolf.Physics.GreenPlay` checks that the backspin stops a 5 mph putt 15–35% shorter on stimp 10.
+- **Not ported.** OpenTeeGolf's `PuttLaunchSpeed` helper (we have no putt-for-distance button) and its slope grid
+  changes (our green grid colours by height, and its glows are already capped at 4%).
+
+### Tests
+
+- `UOpenGolf.Physics.GreenPlay`:
+  - The stimp and speed-dependent-resistance checks now launch a ball measured rolling (`MakeRollingPutt`).
+  - New checks: a skidding putt goes 0.4–0.65 of a rolling one, and 20 rpm and −40 rpm measured play within 10% of
+    none measured. The 6.4 mph → 4 m check from OpenTeeGolf was replaced by a measured putt (see Review follow-up).
+- `UOpenGolf.Physics.GameplayPins`: the `putt` and `putt_sidehill` rows are refreshed for this intended physics change.
+- **Range tests that putt.** Their speeds were tuned for a ball that left the face rolling. They now use about 1.37×
+  that speed, the launch pace that rolls the same once the skid is over: 7 / (5 + 2 × 0.05).
+  - CupThirtyFoot: 8.6 → 11.8 mph. The putt reaches the cup at 1.92 m/s with 858 rpm, fully rolling.
+  - AutoFastForward: 6 → 8.2 mph. It rolls 4.84 s on the green.
+  - CupZoomCamera: 8 → 11 mph and 3 → 4.1 mph.
+  - HolePlay: the dying 3 mph putts → 4.1 mph. Its 9 mph firm putt still lips out and is unchanged.
+  - GreenContour's 4 mph putt still passes. It now rolls 1.59 m across the slope.
+
+### Review follow-up
+
+A review called the shorter putts unvalidated, said the change reaches past putts, and said the tests check it only
+through final distances.
+
+- **Checked against a measured putt.** Quintic Ball Roll recorded ten 12 ft putts by a top-60 tour pro on a flat
+  stimp-11 green (Hurrion et al., WSCG 2016). `GreenPlay` now plays the average one: 6.16 mph off the face, 26 rpm of
+  roll, 2.14°.
+
+  | | Model | Measured |
+  |---|---|---|
+  | Total | 13.1 ft | 12 ft putt |
+  | Speed 16 in out | 4.25 mph | 4.22 mph (4.05–4.46) |
+  | Speed lost before true roll | 30% | about 31% |
+  | True roll starts at | 13.1 in | 19 in (15–23) |
+
+  Started rolling, the same putt goes about 24 ft, and the sim charts give about 20 ft for 6 mph. TrackMan's putting
+  guide shows a 25% drop from ball speed to roll speed.
+- **The skid itself is tested.** With no spin, 4, 6 and 9 mph putts roll on at 0.70 of their launch speed. They reach
+  true roll 4.9, 10.4 and 23.3 in out. 300 rpm of backspin skids longer, and a ball started rolling does not skid.
+- **Scope.** Shots with measured spin are never touched. With none measured, only launches that meet the ground at
+  under 2 m/s and leave at under 18 m/s start sliding. `GreenPlay` checks this on `GolfPhysics::LaunchSpin` itself.
+  New `GameplayPins` rows pin a no-spin putt from the fringe (2.96 yd), a 25 mph bump at 5° (14.25 yd) and a 20 mph
+  chip at 20° (11.22 yd). The chip leaves with no spin either way.
+- **Known gap, left alone (owner's call).** The skid ends early: 13 in, against 19 measured. The green's sliding
+  friction (0.58) grips harder than the ~0.4 these measurements imply. It changes distance only a few percent, and the
+  same friction shapes the bite and spin-back of approach shots on the green, so retuning it is a separate change.
+  `Reference.md` records it under Known gaps.
+- The game tests' higher putt speeds stay. Those tests check scenarios (reaching the cup, fast-forward, a dying
+  putt), not realism.
+
+### Verified
+
+- Full-unity UBT build (`-DisableAdaptiveUnity`) and `ue.ps1 Build`: succeeded.
+- `ue.ps1 Test -Filter UOpenGolf.Physics`: 32 passed, with the measured-putt, skid and scope checks and the new pins.
+- `ue.ps1 Test -Filter UOpenGolf.LaunchMonitor`: 19 passed, including the "Skid putt - 5 mph" preset.
+- `ue.ps1 Test -Filter UOpenGolf.Range`: 45 passed.
+
+### Not yet run
+
+- The "Skid putt - 5 mph" manual shot in game. The owner is trying it.
+- Putting with a real launch monitor. Players used to sim putting charts will need more pace: about 5.4 mph for 10 ft
+  on stimp 11, where those charts give about 4 mph.
+
 ## Golfer names edit in place · 2026-12-07
 
 The owner asked for names to be edited by clicking them, with no pencil and no Edit or Save buttons, the same way in

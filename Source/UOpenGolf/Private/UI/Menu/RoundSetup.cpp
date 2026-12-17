@@ -551,7 +551,7 @@ TSharedRef<SWidget> SRoundSetup::MakeHoles()
                 .IsChecked_Lambda([this, Number] { return Setup.Holes.Contains(Number) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
                 .OnCheckStateChanged_Lambda([this, Number](ECheckBoxState) { ToggleHole(Number); })
                 [
-                    SNew(STextBlock).Text(FText::AsNumber(Number)).Font_Lambda([] { return HudStyle::Font("Regular", MenuStyle::SmallSize); })
+                    SNew(STextBlock).Text(FText::AsNumber(Course->ScorecardNumber(Number - 1))).Font_Lambda([] { return HudStyle::Font("Regular", MenuStyle::SmallSize); })
                     .ColorAndOpacity(HudStyle::TextColor())
                 ]
             ]

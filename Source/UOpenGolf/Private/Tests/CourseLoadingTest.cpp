@@ -163,10 +163,31 @@ bool FCourseLoadingWidgetTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Done reads Ready"), Screen->GetStatus().ToString(), FString(TEXT("Ready")));
 
     // While the level itself loads nothing reports progress: the bar is a marquee (still under Reduced motion).
-    const TSharedRef<SCourseLoadingScreen> Loading = SNew(SCourseLoadingScreen).Info(Info).State(StateAt(ECourseLoadStage::Map, ELaunchMonitorConnectionState::Disconnected));
+    const TSharedRef<FCourseLoadState> MapState = StateAt(ECourseLoadStage::Map, ELaunchMonitorConnectionState::Disconnected);
+    FCourseLoadSnapshot Map = MapState->Get();
+    Map.MapStart = 100.0;
+    MapState->Set(Map);
+    const TSharedRef<SCourseLoadingScreen> Loading = SNew(SCourseLoadingScreen).Info(Info).State(MapState);
     TestEqual(TEXT("The level load shows a marquee"), Loading->GetPercent().IsSet(), GolfSettings::Get().ReducedMotion != 0);
     TestEqual(TEXT("The first stage is the level"), Loading->GetStatus().ToString(), FString(TEXT("Loading the course…")));
     TestEqual(TEXT("No monitor says so"), Loading->GetMonitor().ToString(), FString(TEXT("Launch monitor not connected")));
+    Loading->Tick(FGeometry(), 102.0, 0.016f);
+    TestEqual(TEXT("Short loads omit the timer"), Loading->GetStep().ToString(), FString(TEXT("1 of 6")));
+    TestEqual(TEXT("Sweep starts at the left"), Loading->GetSweepPosition(), 0.0f, 1e-4f);
+    Loading->Tick(FGeometry(), 103.0, 0.016f);
+    TestEqual(TEXT("Slate time advances without game updates"), Loading->GetStep().ToString(), FString(TEXT("1 of 6 · 3s")));
+    TestEqual(TEXT("Only normal motion moves the segment"), Loading->GetSweepPosition(), GolfSettings::Get().ReducedMotion ? 0.0f : 1.0f, 1e-4f);
+    Map.MapStatus = FText::FromString(TEXT("Preparing course objects…"));
+    MapState->Set(Map);
+    Loading->Tick(FGeometry(), 108.9, 0.016f);
+    TestEqual(TEXT("Map milestones update the status"), Loading->GetStatus().ToString(), Map.MapStatus.ToString());
+    TestEqual(TEXT("Milestones preserve elapsed time"), Loading->GetStep().ToString(), FString(TEXT("1 of 6 · 8s")));
+    Map.Stage = ECourseLoadStage::Hole;
+    MapState->Set(Map);
+    Loading->Tick(FGeometry(), 109.0, 0.016f);
+    TestEqual(TEXT("The next stage drops the timer"), Loading->GetStep().ToString(), FString(TEXT("2 of 6")));
+    TestEqual(TEXT("The next stage drops the milestone"), Loading->GetStatus().ToString(), FString(TEXT("Setting up hole 10…")));
+    TestEqual(TEXT("The sweep gives way to measured progress"), Loading->GetPercent().Get(0.0f), CourseLoad::FractionBefore(ECourseLoadStage::Hole));
     const TSharedRef<FCourseLoadState> After = StateAt(ECourseLoadStage::Hole, ELaunchMonitorConnectionState::Disconnected);
     const TSharedRef<SCourseLoadingScreen> Settling = SNew(SCourseLoadingScreen).Info(Info).State(After);
     Settling->Tick(FGeometry(), 0.0, 0.016f);

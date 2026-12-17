@@ -12,8 +12,7 @@
  *
  * Two copies show during one load: one in the game viewport, and one the movie player draws on its own thread while
  * the game thread is blocked loading the level. So after Construct, which resolves every font, color and text on the
- * game thread, it reads only State: no UObjects and no settings. The one text built later, the status line naming what
- * the engine is preparing, is formatted from State alone.
+ * game thread, it reads only State and Slate time, never UObjects or settings.
  */
 class SCourseLoadingScreen : public SCompoundWidget
 {
@@ -37,6 +36,7 @@ public:
 
     /** The bar: unset (a moving marquee) while the level itself loads, then a fill that eases to each stage's share. */
     TOptional<float> GetPercent() const;
+    float GetSweepPosition() const { return SweepPosition; }
     FText GetStatus() const;
     FText GetStep() const;
     FText GetMonitor() const;
@@ -53,6 +53,9 @@ private:
     ECourseLoadStage PreparingStage = ECourseLoadStage::Done;
     FText PreparingFor;
     float Fill = 0.0f;
+    float SweepPosition = 0.0f;
+    int32 ElapsedSeconds = 0;
+    FText TimedStep;
     bool bReducedMotion = false;
     FSlateBrush PreviewBrush;
     FSlateBrush CardEdge;

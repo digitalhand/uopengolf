@@ -37,7 +37,7 @@ if [[ -n "$release_version" ]]; then
     [[ "$action" == package ]] || { echo '--release-version only applies to package.' >&2; exit 2; }
     [[ "$release_version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo 'Release version must start with a letter or digit and use letters, digits, ., _ or -.' >&2; exit 2; }
 fi
-[[ -n "$engine_root" ]] || { echo 'Set UE_ROOT or supply --engine-root pointing to Unreal Engine 5.8.' >&2; exit 2; }
+[[ -n "$engine_root" ]] || { echo 'Set UE_ROOT or supply --engine-root pointing to your Unreal Engine installation.' >&2; exit 2; }
 
 script_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 project_root="$(cd -- "$script_root/../.." && pwd)"

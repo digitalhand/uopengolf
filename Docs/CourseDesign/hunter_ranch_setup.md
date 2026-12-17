@@ -25,9 +25,8 @@ documentation did not install tools or alter the game project.
 3. Obtain Blender from [blender.org/download](https://www.blender.org/download/). Start with
    its default keymap so shortcuts in the Blender guide have their normal meanings. Record whether
    you use a different keymap or emulate the numpad.
-4. Follow the repository's [root README](../../README.md) for Unreal and C++ prerequisites.
-   At inspection, it documents Unreal 5.8.4, and `UOpenGolf.uproject` associates with 5.8.
-   Open the project using its intended engine rather than accepting an unplanned upgrade.
+4. Follow the [development guide](../Development.md) for Unreal and C++ prerequisites.
+   Open the project with Unreal Engine 5.9 to match `UOpenGolf.uproject`.
 5. Establish that the existing game opens before importing Hunter Ranch. Any existing startup
    or build failure is a separate problem; keep it out of the course-data diagnosis.
 

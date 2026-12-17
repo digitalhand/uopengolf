@@ -420,7 +420,7 @@ void SMainMenu::BuildDialog(TSharedRef<SVerticalBox> Body)
     if(bConfirmDisplay)
     {
         Body->AddSlot().AutoHeight().Padding(0,0,0,16)[SNew(STextBlock).Font(HudStyle::Font("Regular",MenuStyle::BodySize)).ColorAndOpacity(Style.TextColor)
-            .Text_Lambda([this]{return FText::FromString(FString::Printf(TEXT("Reverting in %d seconds"),FMath::Max(0,FMath::CeilToInt(ConfirmDeadline-FPlatformTime::Seconds()))));})];
+            .Text_Lambda([this]{return FText::FromString(FString::Printf(TEXT("Reverting in %d seconds"),FMath::Max(0,FMath::CeilToInt32(ConfirmDeadline-FPlatformTime::Seconds()))));})];
         AddMenuButton(Body, TEXT("Keep"), [this]
         {
             if (Video.bHDR != SavedVideo.bHDR)

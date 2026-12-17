@@ -2,7 +2,7 @@
 
 Paths in this reference are relative to the plugin root unless stated otherwise.
 
-Launch-monitor input for Unreal Engine 5.8: a native C++ port of the
+Launch-monitor input for Unreal Engine 5.9: a native C++ port of the
 [open-lm-connector](https://github.com/digitalhand/open-lm-connector) Square protocol and
 session, Bluetooth LE transports for Windows and Linux, and hardware-free replay shots, all delivered
 through one game-instance subsystem with Blueprint and C++ events.
@@ -47,7 +47,7 @@ threading are documented below.
 
 ## Requirements
 
-- Unreal Engine 5.8 with C++.
+- Unreal Engine 5.9 with C++.
 - Windows: the Windows SDK's C++/WinRT headers (`Include/<version>/cppwinrt`), installed with
   the SDK. The plugin's `Build.cs` adds them and `WindowsApp.lib` to this module only.
 - For a real device: Windows 10/11 with Bluetooth LE on, and a Square Home. No pairing or

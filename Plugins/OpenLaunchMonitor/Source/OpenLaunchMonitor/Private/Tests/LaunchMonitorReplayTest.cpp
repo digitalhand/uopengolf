@@ -66,7 +66,7 @@ bool FLaunchMonitorReplayTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Error recorded"), Subsystem->GetLastError().Contains(TEXT("not a plausible")));
 
     const TArray<FString> Names = Subsystem->GetReplayShotNames();
-    TestEqual(TEXT("Replay catalog has ten presets"), Names.Num(), 10);
+    TestEqual(TEXT("Replay catalog has eleven presets"), Names.Num(), 11);
     TestFalse(TEXT("Negative preset rejected"), Subsystem->InjectReplayShotAt(-1));
     TestFalse(TEXT("Past-end preset rejected"), Subsystem->InjectReplayShotAt(Names.Num()));
     TestEqual(TEXT("Browsing and invalid selection do not fire shots"), Shots.Num(), 3);
@@ -74,13 +74,38 @@ bool FLaunchMonitorReplayTest::RunTest(const FString& Parameters)
     {
         TestFalse(TEXT("Preset name present"), Names[Index].IsEmpty());
         TestFalse(TEXT("Preset decodes for description"), Subsystem->GetReplayShotDescription(Index).IsEmpty());
+        // Reading a preset's values fires no shot, and they are the ones it then delivers.
+        const int32 Delivered = Shots.Num();
+        FLaunchMonitorShot Preset;
+        TestTrue(TEXT("Preset values readable"), UOpenLaunchMonitorSubsystem::GetReplayShot(Index, Preset));
+        TestEqual(TEXT("Reading a preset does not fire it"), Shots.Num(), Delivered);
         TestTrue(TEXT("Each preset delivers"), Subsystem->InjectReplayShotAt(Index));
+        const FLaunchMonitorShot& Hit = Shots.Last();
+        TestEqual(Names[Index] + TEXT(" speed"), Preset.BallSpeedMps, Hit.BallSpeedMps);
+        TestEqual(Names[Index] + TEXT(" VLA"), Preset.VerticalLaunchDeg, Hit.VerticalLaunchDeg);
+        TestEqual(Names[Index] + TEXT(" HLA"), Preset.HorizontalLaunchDeg, Hit.HorizontalLaunchDeg);
+        TestEqual(Names[Index] + TEXT(" spin"), Preset.TotalSpinRpm, Hit.TotalSpinRpm);
+        TestEqual(Names[Index] + TEXT(" axis"), Preset.SpinAxisDeg, Hit.SpinAxisDeg);
     }
-    TestTrue(TEXT("Straight putt type"), Shots.Last().ShotType == ELaunchMonitorShotType::Putt);
-    TestEqual(TEXT("Straight putt speed at packet precision"), Shots.Last().GetBallSpeedMph(), 5.0f, 0.02f);
-    TestEqual(TEXT("Straight putt horizontal launch"), Shots.Last().HorizontalLaunchDeg, 0.0f);
-    TestEqual(TEXT("Straight putt vertical launch"), Shots.Last().VerticalLaunchDeg, 0.0f);
-    TestEqual(TEXT("Straight putt spin"), Shots.Last().TotalSpinRpm, 0);
+    FLaunchMonitorShot Outside;
+    TestFalse(TEXT("No values before the catalog"), UOpenLaunchMonitorSubsystem::GetReplayShot(-1, Outside));
+    TestFalse(TEXT("No values past the catalog"), UOpenLaunchMonitorSubsystem::GetReplayShot(Names.Num(), Outside));
+    // The last two presets: the straight putt with no spin, then the same putt with backspin, which skids.
+    const FLaunchMonitorShot Straight = Shots[Shots.Num() - 2];
+    TestEqual(TEXT("Straight putt name"), Names[Names.Num() - 2], FString(TEXT("Straight putt - 5 mph")));
+    TestTrue(TEXT("Straight putt type"), Straight.ShotType == ELaunchMonitorShotType::Putt);
+    TestEqual(TEXT("Straight putt speed at packet precision"), Straight.GetBallSpeedMph(), 5.0f, 0.02f);
+    TestEqual(TEXT("Straight putt horizontal launch"), Straight.HorizontalLaunchDeg, 0.0f);
+    TestEqual(TEXT("Straight putt vertical launch"), Straight.VerticalLaunchDeg, 0.0f);
+    TestEqual(TEXT("Straight putt spin"), Straight.TotalSpinRpm, 0);
+    const FLaunchMonitorShot Skid = Shots.Last();
+    TestEqual(TEXT("Skid putt name"), Names.Last(), FString(TEXT("Skid putt - 5 mph")));
+    TestTrue(TEXT("Skid putt type"), Skid.ShotType == ELaunchMonitorShotType::Putt);
+    TestEqual(TEXT("Skid putt speed matches the straight putt"), Skid.BallSpeedMps, Straight.BallSpeedMps);
+    TestEqual(TEXT("Skid putt vertical launch"), Skid.VerticalLaunchDeg, 0.0f);
+    TestEqual(TEXT("Skid putt total spin"), Skid.TotalSpinRpm, 300);
+    TestEqual(TEXT("Skid putt backspin"), Skid.BackSpinRpm, 300);
+    TestEqual(TEXT("Skid putt side spin"), Skid.SideSpinRpm, 0);
     TestTrue(TEXT("Mid iron preset selected"), Subsystem->InjectReplayShotAt(3));
     const FLaunchMonitorShot Previous = Shots.Last();
     TestEqual(TEXT("Earlier speed"), Previous.GetBallSpeedMph(), 75.7f, 0.02f);

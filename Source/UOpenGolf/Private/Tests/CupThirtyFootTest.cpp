@@ -61,7 +61,8 @@ bool FCupThirtyFootTest::RunTest(const FString& Parameters)
         for (int32 Variant = 0; Variant < 3; ++Variant)
         {
             FOpenFairwayLaunch Launch;
-            Launch.BallSpeedMph = 8.6f;
+            // About 1.37x the 8.6 mph this test used while putts left the face rolling: a putt skids first.
+            Launch.BallSpeedMph = 11.8f;
             Launch.bHasTotalSpin = true;
             Launch.VerticalLaunchDeg = Variant == 0 ? 0 : -0.26f;
             Launch.HorizontalLaunchDeg = Variant == 0 ? 0 : 4.01f;
@@ -72,7 +73,7 @@ bool FCupThirtyFootTest::RunTest(const FString& Parameters)
             {
                 Ball->PlaceAt(Start + FVector(0, 0, 5));
                 Ball->AimYawDeg = Aim;
-                TestTrue(TEXT("The 8.6 mph putt launches"), Ball->Launch(Launch));
+                TestTrue(TEXT("The 11.8 mph putt launches"), Ball->Launch(Launch));
                 FVector Previous = Ball->GetActorLocation();
                 double MissCm = 0;
                 bool bPassedCup = false;
@@ -98,7 +99,7 @@ bool FCupThirtyFootTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("An aimed 30 ft putt reaches the aperture"), Result.bOverCup || Result.bHoled);
             const FString Label = FString::Printf(TEXT("%s / %s"), bSaved ? TEXT("saved green") : TEXT("flat green"),
                 Variant == 0 ? TEXT("straight launch, aimed") : Variant == 1 ? TEXT("replay angles, unadjusted aim") : TEXT("replay angles, aimed"));
-            AddInfo(FString::Printf(TEXT("%s: 30 ft, 8.6 mph, stimp 10; aim %.3f deg; cup normal %s; crossed=%d holed=%d; entry %.3f m/s, offset %.4f m, spin %.1f rpm; exit %s m/s; max height above cup plane %.2f cm."),
+            AddInfo(FString::Printf(TEXT("%s: 30 ft, 11.8 mph, stimp 10; aim %.3f deg; cup normal %s; crossed=%d holed=%d; entry %.3f m/s, offset %.4f m, spin %.1f rpm; exit %s m/s; max height above cup plane %.2f cm."),
                 *Label, Aim, *Cup.Normal.ToString(), Result.bOverCup, Result.bHoled, Result.OverCupSpeedMps,
                 Result.CupEntryOffsetM, Result.CupEntrySpinRpm, *Result.CupExitVelocityMps.ToString(), Result.CupMaxHeightM * 100));
         }

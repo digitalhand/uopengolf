@@ -13,17 +13,24 @@ UOpenGolfWaterEffects); these are the course kit's own parts.
   the way the ball travels, the jet that rises as the hole closes, a fast ball's mist and the froth left behind; a
   skip's spray ahead. Its shape comes from OpenGolfSplash::ShapeFor through user parameters; Niagara only flies and
   draws it.
-- lake_body places a surveyed lake in the open level as a water body.
+- lake_body places a surveyed lake in the open level as a water body; set_outline reshapes one. squares and
+  rebuild_squares rebuild the ground squares a bed reaches (bed_box), after its bed is carved again.
 
 Python cannot set Niagara module inputs, so the splash is built through UOpenGolfNiagaraAuthoring (C++). It
 keeps to edits that save cleanly: plain and expression inputs, modules, enums and renderers. Rebuilding
 empties the splash and builds it again in place, and reapplies the materials' defaults, like the other course kit
 builders. retire() deletes the generated assets of the custom water and rings this replaced, once nothing uses them.
 """
+import json
+import math
+
 import unreal as ue
 
 import asset_naming as names
 import course_assets as assets
+import course_corrections
+from course_coordinates import unreal_xy
+import layout_snapshot
 
 FOLDER = "Water"
 POND = "MI_GolfPond"
@@ -132,15 +139,73 @@ def lake_body(outline_cm, number):
     body = ue.get_editor_subsystem(ue.EditorActorSubsystem).spawn_actor_from_class(ue.OpenGolfWaterBody, middle)
     body.set_actor_label(names.water_body(names.lake(number)))
     body.set_folder_path(names.WATER_BODY_FOLDER)
+    set_outline(body, outline_cm)
+    return body
+
+
+def corrected_lakes(map_path):
+    """The lake outlines of the course whose map is map_path (L_<Course>), in world cm, from its committed layout
+    (Assets/Data/CourseDesign/<Course>/source_layout.json) with the author's corrections (corrections.json "water",
+    water_trace.py). Water_Lake<NN> follows the NNth."""
+    course = map_path.rsplit('/', 1)[1].removeprefix('L_')
+    site = layout_snapshot.site_folder(course)
+    layout = site / layout_snapshot.FILES[0]
+    if not layout.is_file():
+        raise RuntimeError(f'No committed layout for {course} at {layout}')
+    fixes = site / 'corrections.json'
+    corrected = course_corrections.apply(json.loads(layout.read_text(encoding='utf-8')),
+                                         json.loads(fixes.read_text(encoding='utf-8')) if fixes.is_file() else None)
+    return [[ue.Vector2D(*unreal_xy(p, 100)) for p in lake['outline_m']] for lake in corrected.get('water', [])]
+
+
+def set_outline(body, outline_cm):
+    """Lays a water body's outline on a lake outline, world cm in plan, straight between its points, and fits its level
+    to the banks. Carve the beds with OpenGolfTerrainBuilder.sync_water_beds afterwards."""
+    body.modify()
     outline = body.outline
     outline.modify()
     outline.set_spline_points([ue.Vector(p.x, p.y, 0) for p in outline_cm], ue.SplineCoordinateSpace.WORLD, False)
-    for index in range(count):
+    for index in range(len(outline_cm)):
         outline.set_spline_point_type(index, ue.SplinePointType.LINEAR, False)
     outline.set_closed_loop(True, False)
     outline.update_spline()
     body.fit_level_to_banks()
-    return body
+
+
+# OpenGolfTerrainTiles::TileM: an imported course's ground is built in squares of this size, in terrain-local metres.
+TILE_M = 64.0
+# Rebuild a square that comes this close to a bed, so the squares either side of its edge agree.
+TILE_REACH_M = 2.0
+
+
+def bed_box(bed):
+    """A bed's plan bounds in terrain metres, (x0, y0, x1, y1), out to what it changes: its outline, its bare shore and
+    a natural bank's face and graded slope."""
+    xs = [p.x for p in bed.outline_m]
+    ys = [p.y for p in bed.outline_m]
+    reach = max(bed.shore_min_width_m, bed.shore_max_width_m,
+                max(bed.bank_slope_width_m, bed.grade_reach_m) if bed.natural_bank else 0.0)
+    return min(xs) - reach, min(ys) - reach, max(xs) + reach, max(ys) + reach
+
+
+def squares(boxes):
+    """The ground squares, as (col, row), that boxes (terrain metres, as bed_box gives them) reach."""
+    found = set()
+    for x0, y0, x1, y1 in boxes:
+        for col in range(math.floor((x0 - TILE_REACH_M) / TILE_M), math.floor((x1 + TILE_REACH_M) / TILE_M) + 1):
+            for row in range(math.floor((y0 - TILE_REACH_M) / TILE_M), math.floor((y1 + TILE_REACH_M) / TILE_M) + 1):
+                found.add((col, row))
+    return sorted(found)
+
+
+def rebuild_squares(area, root, tiles):
+    """Rebuilds the course ground squares tiles ((col, row)) of the map whose content root is root."""
+    with ue.ScopedSlowTask(len(tiles), 'Rebuilding the ground round the water') as task:
+        for col, row in tiles:
+            task.enter_progress_frame(1)
+            # A bool function with an out parameter gives None when it fails, and otherwise its (empty) error.
+            if ue.OpenGolfTerrainBuilder.build_course_tile(area, ue.IntPoint(col, row), names.generated_tiles(root)) is None:
+                raise RuntimeError(f'Could not rebuild the ground square {col},{row}')
 
 
 def pond_material():

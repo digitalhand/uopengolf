@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Hunter Ranch in Play: every hole's tees and cup sit on playable ground, a round runs 1 to 18,
+// Hunter Ranch in Play: every hole's tees and cup sit on playable ground in bounds, a round runs 1 to 18 (CourseRoundChecks.h),
 // and a ball hit into the lake (a water body) costs a penalty stroke and is replayed from where it was hit.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "CourseRoundChecks.h"
 #include "Editor.h"
 #include "OpenFairway/Polygon.h"
 #include "TestMaps.h"
@@ -26,101 +27,7 @@ namespace HunterRoundTestDetail
     const TCHAR* const CoursePath = TEXT("/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch");
     const TCHAR* const MapPath = TestMaps::HunterRanch;
 
-    AUOpenGolfGameMode* PlayingMode()
-    {
-        UWorld* World = GEditor->PlayWorld;
-        auto* Mode = World && World->HasBegunPlay() ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
-        return Mode && Mode->GetBall() && Mode->GetRange() && Mode->GetRange()->Terrain ? Mode : nullptr;
-    }
-
-    /** The region the terrain draws at PointM, named "<surface>|<source id>"; a later region is drawn over an earlier one. */
-    FString RegionAt(const UOpenGolfTerrainDefinition& Definition, FVector2D PointM)
-    {
-        for (int32 I = Definition.Regions.Num() - 1; I >= 0; --I)
-            if (UOpenGolfTerrainDefinition::Contains(Definition.Regions[I].OutlineM, PointM))
-                return Definition.Regions[I].Name.ToString();
-        return TEXT("rough");
-    }
-
-    /** Ground and surface checks for one hole's cup and every tee set. */
-    void CheckHole(FAutomationTestBase& Test, const AUOpenGolfGameMode& Mode, int32 Number)
-    {
-        const UGolfCourseDefinition& Course = *Mode.GetCourse();
-        const FGolfCourseHole& Hole = Course.Layout[Number - 1];
-        const AOpenGolfTerrainArea& Terrain = *Mode.GetRange()->Terrain;
-        const FString Name = FString::Printf(TEXT("Hole %d"), Number);
-        const UOpenGolfSurfacePreset* CupSurface = Terrain.Definition->SurfaceAt(FVector2D(Hole.CupCm) / 100);
-        Test.TestTrue(Name + TEXT(": cup is on the green"), CupSurface && CupSurface->Surface == EOpenFairwaySurface::Green);
-        FVector Ground, Normal;
-        Test.TestTrue(Name + TEXT(": ground under the cup"), Terrain.GroundAt(Hole.CupCm, Ground, Normal));
-        for (const FGolfCourseTee& Tee : Hole.Tees)
-        {
-            const FString TeeName = FString::Printf(TEXT("%s %s tee"), *Name, *Tee.SetName.ToString());
-            Test.TestEqual(TeeName + TEXT(" is dry and in bounds"),
-                OpenGolfPlay::PenaltyAt(Mode.GetWorld(), &Course, FOpenFairwayShotResult(), Tee.PositionCm), EGolfPenalty::None);
-            Test.TestTrue(TeeName + TEXT(" has ground"), Terrain.GroundAt(Tee.PositionCm, Ground, Normal));
-            const FString Region = RegionAt(*Terrain.Definition, FVector2D(Tee.PositionCm) / 100);
-            Test.TestTrue(FString::Printf(TEXT("%s is on a tee pad, not %s"), *TeeName, *Region), Region.StartsWith(TEXT("tee|")));
-        }
-        const FVector Aim = Hole.RoutingCm.IsEmpty() ? Hole.CupCm : Hole.RoutingCm[0];
-        const FGolfCourseTee* Active = Hole.Tees.FindByPredicate([&](const FGolfCourseTee& T)
-            { return FVector::Dist2D(T.PositionCm, Mode.GetRange()->GetTeeLocation()) < 1; });
-        if (Test.TestNotNull(Name + TEXT(": ball tees off from a mapped tee"), Active))
-            Test.TestEqual(Name + TEXT(": opening aim follows the route"), Mode.GetOpeningAimDeg(),
-                OpenGolfPlay::BearingDeg(Active->PositionCm, Aim, 0), 0.01f);
-    }
-
-    class FCheckHunterRound : public IAutomationLatentCommand
-    {
-    public:
-        explicit FCheckHunterRound(FAutomationTestBase* InTest) : Test(InTest) {}
-        virtual bool Update() override
-        {
-            if (GetCurrentRunTime() > 200)
-            {
-                Test->AddError(TEXT("Timed out waiting for the Hunter Ranch round."));
-                return true;
-            }
-            AUOpenGolfGameMode* Mode = PlayingMode();
-            if (!Mode) return false;
-            if (!Submitted)
-            {
-                const auto* Course = LoadObject<UGolfCourseDefinition>(nullptr, CoursePath);
-                if (!Test->TestNotNull(TEXT("Course loads"), Course) || !Test->TestEqual(TEXT("Hole count"), Course->Layout.Num(), 18)) return true;
-                Mode->SetPlayMode(EOpenGolfPlayMode::Hole, Course);
-            }
-            if (Submitted == 18 && Mode->GetCompletedHoles().Num() < 18)
-            {
-                // Hole 18 is holed, but its score joins the card only after the hole-out pause.
-                Test->TestFalse(TEXT("The round completes only once the last hole is on the card"), Mode->IsRoundComplete());
-                return false;
-            }
-            if (Submitted == 18 && Mode->GetCompletedHoles().Num() == 18)
-            {
-                Test->TestTrue(TEXT("Last cup ends the round"), Mode->IsRoundComplete());
-                for (const auto& Score : Mode->GetCompletedHoles())
-                    Test->TestEqual(TEXT("A duplicate rest adds no stroke"), Score.Strokes, 1);
-                return true;
-            }
-            if (Mode->GetHoleNumber() != Submitted + 1) return false;
-            const auto& Hole = Mode->GetCourse()->Layout[Submitted];
-            Test->TestEqual(TEXT("Active par"), Mode->GetPar(), Hole.Par);
-            Test->TestEqual(TEXT("All published tee sets are present"), Hole.Tees.Num(), 5);
-            Test->TestTrue(TEXT("Ball starts on the mapped tee"), Mode->IsBallOnTee());
-            Test->TestTrue(TEXT("Cup follows the active green"), FVector::Dist2D(Mode->GetCupLocation(), Hole.CupCm) < 1);
-            Test->TestTrue(TEXT("Round is open before hole out"), !Mode->IsRoundComplete());
-            CheckHole(*Test, *Mode, Submitted + 1);
-            FOpenFairwayShotResult Rest;
-            Rest.ShotNumber = ++Submitted;
-            Rest.bHoled = true;
-            Mode->GetBall()->OnBallAtRest.Broadcast(Rest);
-            Mode->GetBall()->OnBallAtRest.Broadcast(Rest);
-            return false;
-        }
-    private:
-        FAutomationTestBase* Test;
-        int32 Submitted = 0;
-    };
+    using CourseRoundChecks::PlayingMode;
 
     /** A dry, level spot beside the lake (a water body) and a point well inside it, straight across the lake's edge. */
     bool FindLakeShot(const UWorld& World, const UGolfCourseDefinition& Course, const AOpenGolfTerrainArea& Terrain, FVector& From,
@@ -133,7 +40,7 @@ namespace HunterRoundTestDetail
         // In bounds, and in or out of the lake's line.
         const auto PenaltyAt = [&](FVector2D Point)
         {
-            if (OpenGolfPlay::PenaltyAt(&World, &Course, FOpenFairwayShotResult(), FVector(Point, 0)) == EGolfPenalty::OutOfBounds)
+            if (OpenGolfPlay::PenaltyAt(&World, &Course, 0, FOpenFairwayShotResult(), FVector(Point, 0)) == EGolfPenalty::OutOfBounds)
                 return EGolfPenalty::OutOfBounds;
             return OpenFairway::Polygon::Contains(Lake, Point) ? EGolfPenalty::Water : EGolfPenalty::None;
         };
@@ -221,7 +128,8 @@ bool FHunterRoundTest::RunTest(const FString&)
     if (!FEditorFileUtils::LoadMap(HunterRoundTestDetail::MapPath, false, true))
         return false;
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<HunterRoundTestDetail::FCheckHunterRound>(this));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(
+        MakeShared<CourseRoundChecks::FPlayRound>(*this, HunterRoundTestDetail::CoursePath, 5, true));
     ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
     return true;
 }

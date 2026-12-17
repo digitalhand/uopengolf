@@ -49,9 +49,14 @@ Blender project is distributed.
 `Content/Ground/Textures/Rock029/` holds the 2K JPG colour and DirectX normal maps of
 [Rock029 by ambientCG](https://ambientcg.com/view?id=Rock029), archive SHA-256
 `88ae30780d19bda3577503df76fda3e2e1c01076f1e76a1d76d6dcd630d48fe2`, verified by `Scripts/FetchAmbientCG.py`.
-Both are CC0 1.0 Universal (`LICENSES/CC0-1.0.txt`). `Ground/Materials/M_SavannaGround` (`Scripts/BuildSavannaGround.py`)
-scales both to target colours, places Rock029 in noise-shaped patches over the sand, and blends in the Leafy
-Grass rough near play through a per-course mask.
+`Content/Ground/Textures/Ground079L/` holds the 4K JPG colour and DirectX normal maps and a 1K roughness map of
+[Ground079L by ambientCG](https://ambientcg.com/view?id=Ground079L), archive `Ground079L_4K-JPG.zip`, SHA-256
+`94d7aa2b2a3fa23e4a6212c0e4050ec62fd4fb23e3fe1c598bdae9b6de06a935`, verified by `Scripts/FetchAmbientCG.py`.
+It is Club Campestre San José's desert sand (the site recipe's `turf.native_sand`).
+All three are CC0 1.0 Universal (`LICENSES/CC0-1.0.txt`). `Ground/Materials/M_SavannaGround` (`Scripts/BuildSavannaGround.py`)
+scales each to target colours, places Rock029 in noise-shaped patches over the sand, and blends in the Leafy
+Grass rough near play through a per-course mask. No displacement, ambient occlusion or other files of the archives
+are distributed.
 
 ## Understory (Nature Essentials, CC BY 4.0)
 
