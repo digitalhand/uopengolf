@@ -51,11 +51,13 @@ namespace
     }
 } // namespace
 
-TArray<ShotDisplay::FTile> ShotDisplay::BuildTiles(const FOpenFairwayShotResult* Result, const FLaunchMonitorShot* Shot, const FLaunchMonitorClubData* Club)
+TArray<ShotDisplay::FTile> ShotDisplay::BuildTiles(const FOpenFairwayShotResult* Result, const FLaunchMonitorShot* Shot, const FLaunchMonitorClubData* Club,
+    bool bShortDistances)
 {
     const float ShortFactor = GolfSettings::DistanceFactor(true);
     const float MpsPerMph = 1.f / GolfSettings::SpeedFactor();
-    const float LongFactor = GolfSettings::DistanceFactor();
+    // A putt's distances read in putting units; every other shot's in distance units.
+    const float LongFactor = GolfSettings::DistanceFactor(bShortDistances);
 
     TArray<FTile> Tiles;
     const auto Add = [&Tiles](const TCHAR* Label, const FString& Value, ETileGroup Group)
@@ -104,7 +106,7 @@ TArray<ShotDisplay::FTile> ShotDisplay::BuildTiles(const FOpenFairwayShotResult*
     Add(TEXT("Spin Axis"), TileMeasured(S.SpinAxisSource, TileLeftRight(S.SpinAxisDeg, TEXT("°"))), ETileGroup::Launch);
     for (FTile& Tile : Tiles)
     {
-        Tile.Label.ReplaceInline(TEXT("(yd)"), *(TEXT("(") + GolfSettings::DistanceUnit() + TEXT(")")));
+        Tile.Label.ReplaceInline(TEXT("(yd)"), *(TEXT("(") + GolfSettings::DistanceUnit(bShortDistances) + TEXT(")")));
         Tile.Label.ReplaceInline(TEXT("(ft)"), *(TEXT("(") + GolfSettings::DistanceUnit(true) + TEXT(")")));
         Tile.Label.ReplaceInline(TEXT("(mph)"), *(TEXT("(") + GolfSettings::SpeedUnit() + TEXT(")")));
     }

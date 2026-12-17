@@ -13,6 +13,24 @@ import turf_roughs as roughs  # noqa: E402
 
 
 class CourseBladesTest(unittest.TestCase):
+    def test_fringe_uses_the_masked_parent_on_every_course(self):
+        self.assertIn('DA_TurfCollarGrass', turf.BLADE_PRESETS)
+        for course in turf.COURSES:
+            remap = turf.blade_remap(course)
+            self.assertEqual(remap['MI_TurfCollarBlades'], turf.blade_name(course, 'Collar'))
+            self.assertEqual(remap['MI_TurfCollarTrainingBlades'], remap['MI_TurfCollarBlades'])
+
+    def test_green_and_fringe_share_the_unperturbed_field_edge(self):
+        field = (HERE / 'turf_field.py').read_text()
+        self.assertIn('d.xz+=n;', field)
+        self.assertIn('eg=max(0.0025,fwidth(d.y))', field)
+        shading = (HERE / 'turf_shading.py').read_text()
+        mask = shading[shading.index('def fringe_mask'):shading.index('def enable_fringe_mask')]
+        self.assertIn('if (D.z<0.5) return step(0.5,S.y)', mask)
+        self.assertIn('if (D.z>2.5) return 1.0', mask)
+        self.assertIn('D.z<1.5?max(D.x,D.y):min(D.x,D.y)', mask)
+        self.assertIn('fringe_mask(material), ue.MaterialProperty.MP_OPACITY_MASK', shading)
+
     def test_presets_are_trainings_kit(self):
         for name in turf.BLADE_PRESETS:
             self.assertTrue((HERE.parent / 'Content/CutTurf/Presets' / f'{name}.uasset').is_file(), name)

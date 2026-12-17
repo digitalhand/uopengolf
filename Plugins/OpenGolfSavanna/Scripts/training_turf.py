@@ -4,9 +4,9 @@
 Pure Python, so it can be tested without Unreal. ApplyTrainingTurf.py applies it to /Game/UOpenGolf/Maps/L_SavannaRange.
 
 What the owner's reference screenshot (an OpenTeeGolf tee view) shows, and how the sample does it:
-- Every cut shares one hue and differs mainly in lightness: rendered rough and fairway sit at about 83 degrees, the
+- Outside the putting green, cuts share one hue and differ mainly in lightness. Rough and fairway sit at about 83 degrees, the
   fairway about 1.2 times as light. The first cut lies between them, closer to the rough. TONES keeps one linear R/G
-  and B/G ratio for every cut.
+  and B/G ratio for those cuts. The putting surface uses the maintained green's softer olive tone.
 - The rough is tufted, with gaps, and keeps visible blades far from the camera. It comes from the reusable rough kit
   (turf_roughs.py): Training places the PGA-height primary rough (ROUGH); the deep rough the owner saved on
   2026-11-30 is built too and can be placed instead (ApplyTrainingTurf.py --placement --rough deep).
@@ -24,6 +24,7 @@ meshes or textures are used.
 """
 import colorsys
 
+import turf_palette as palette
 import turf_roughs as roughs
 
 # MPC_TurfMowing.TrainingTurf: (on, first-cut width in metres, rough rise in metres, rough height where it starts).
@@ -39,19 +40,21 @@ GATE_OFF = (0.0, FIRST_CUT_WIDTH_M, ROUGH_RISE_M, ROUGH_RISE_START)
 # Each blade's mowing line moves by up to this much, so the cut edge is not ruled.
 EDGE_JITTER_M = .025
 
-# One hue for every cut (linear R/G and B/G) and each cut's linear green. Fairway passes are mown light and dark.
+# Shared hue outside the putting surface. Fairway passes are mown light and dark.
 # Calibrated against Training captures under the range's day light (see Docs/TurfWorkflow.md, Training sample): these
 # are albedos, and the cuts render differently from them. The tall rough's tufts and the first cut's side-lit blades
 # render lighter than their albedo, so the first cut is authored below the rough to render between the rough and the
 # fairway, closer to the rough, and the fairway is authored about 1.6 times the rough to render about 1.25 times.
 HUE = {'RG': .55, 'BG': .24}
 GREEN = {'FairwayLight': .124, 'FairwayDark': .096, 'FirstCut': .060, 'Rough': .068, 'Collar': .100,
-         'Green': .124, 'Tee': .140}
+         'Green': palette.linear(palette.PALETTE['Green']['Mid'])[1], 'Tee': .140}
 CUTS = tuple(GREEN)
 
 
 def tone(name):
     """A cut's linear RGB."""
+    if name == 'Green':
+        return palette.linear(palette.PALETTE['Green']['Mid'])
     green = GREEN[name]
     return (HUE['RG'] * green, green, HUE['BG'] * green)
 

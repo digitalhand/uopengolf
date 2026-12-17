@@ -155,8 +155,17 @@ with an `FBallState` in SI units; build their `FFlightEnvironment` with `FResolv
   win and total and axis are recomputed (launch monitors measure the components).
 - **Launch vectors** (`ShotSetup::BuildLaunchVectors`): the velocity is pitched up by the vertical launch and
   turned by the horizontal launch; the spin, `(0, −side, back)` rad/s, turns with it. A putt with no measured
-  spin leaves the face rolling (`GolfPhysics::LaunchSpin`), faded out by launch speed over 12–18 m/s so a topped
-  full shot does not.
+  spin leaves the face sliding, with `PuttLaunchRollShare` (5%) of its rolling spin (`GolfPhysics::LaunchSpin`),
+  faded out by launch speed over 12–18 m/s so a topped full shot has none. The green's grip turns it over in its
+  first few tenths of a metre, and it rolls on at about 0.73 of its launch pace, so it goes 0.54–0.57 of the way a
+  ball already rolling at that speed would. A measured 12 ft tour putt on stimp 11 left the face at 6.16 mph, and the
+  same launch goes 13.1 ft here (see [Known gaps](#known-gaps)). A launch monitor measures the
+  pace off the face; a stimpmeter ball, by contrast, is already rolling, and the green's stimp is calibrated for it.
+  Measured spin is used as given, so a putt with a few rpm measured plays like one with none, and no shot with
+  measured spin is touched. With none measured, only a launch that meets the ground at under 2 m/s (the bounce
+  profile's 0.75–2 m/s landing ramp) and under 18 m/s starts this way: putts from any surface and low bump-and-runs.
+  A lofted chip with no measured spin has none at launch. `UOpenGolf.Physics.GreenPlay` checks the scope, and
+  `GameplayPins` pins a no-spin fringe putt, low bump and lofted chip.
 - **Into the ground:** a launch whose velocity points into or along the ground contacts it at t = 0. It has no
   carry and never flies (see [Topped shots](#topped-shots)).
 - **Landing bucket** (`LandingBucket::Classify`), from the launch's backspin and vertical angle: **Run** below
@@ -573,9 +582,21 @@ ported ratios.
   a measured ball. The references disagree by several yards for the same launch; outside about 36–175 mph the curves
   are held at their ends.
 - **Headwinds** have not been compared with published wind data for this flight table.
-- **Fast putts roll long.** With the green's low grass drag, a stimpmeter-speed putt rolls the stimp distance, but on a
-  stimp-11 green a 9.5 mph putt rolls about 53 ft and a 12.5 mph putt about 84 ft, against the 40 and 60 ft putting
-  targets in common use (`UOpenGolf.Physics.GreenPlay` reports them).
+- **Putts skid, unlike sim putting charts.** A putt leaves the face sliding (see [Launch](#launch)), so on a stimp-11
+  green 3.9, 6.0, 9.5 and 12.5 mph putts go about 5, 13, 30 and 49 ft. Putting charts in common simulator use (10, 20,
+  40 and 60 ft) play the ball as if it left the face already rolling, which here would go 10, 23, 53 and 84 ft
+  (`UOpenGolf.Physics.GreenPlay` reports both). A measured putt sides with the skid. In Quintic Ball Roll's ten 12 ft
+  putts by a top-60 tour pro on a flat stimp-11 green (Hurrion et al., "Speed Changes Everything", WSCG 2016,
+  Table 1), the ball left the face at 6.16 mph with 26 rpm of roll at 2.14°. It was at 4.22 mph (4.05–4.46) 16 in out
+  and reached true roll 19 in out (15–23). The same launch here goes 13.1 ft, is at 4.25 mph 16 in out and loses 30%
+  of its pace before true roll. TrackMan's putting guide shows the same kind of drop: 5.8 mph off the face, 4.4 mph
+  at roll (25%). Started rolling, the putt would go about 24 ft; the charts give about 20 ft for 6 mph. `GreenPlay`
+  checks the putt against these figures. Two gaps remain:
+  - **The skid ends early:** true roll comes 13 in out, against 19 in measured (TrackMan's example skids 0.72 m of
+    5.30 m). The green's sliding friction (0.58) grips harder than the 0.35–0.42 these measurements imply. Roll speed
+    after a skid does not depend on that friction, so distance moves only a few percent. The same friction shapes
+    the bite and spin-back of approach shots landing on the green, so retuning it is its own change.
+  - **No speed-to-distance data across putt lengths:** only the one 12 ft putt has been compared.
 - **Topped shots:** matching them takes a rule that reads how the shot started, so total distance steps at 0° at full
   speed (see [Topped shots](#topped-shots)).
 - **Still empirical:** the restitution curve and its spin cut, the later-bounce cutoff and scale, the green and sand

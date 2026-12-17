@@ -73,6 +73,9 @@ void SMainMenu::BuildGame(TSharedRef<SVerticalBox> Rows)
     }
     AddPreference(Rows, TEXT("Auto fast-forward"), TEXT("Skip a long roll to where the ball stops after this long on the ground. Never on the green."),
         &P::AutoFastForwardTenths, SkipLabels, SkipValues);
+    // Each choice names the unit it shows, from Settings › Player's Putting and Distance units.
+    AddPreference(Rows, TEXT("Green distances"), TEXT("Shot results, distance to the pin and the map's distances while putting."), &P::GreenUnits,
+        {Prefs.PuttingUnits ? TEXT("Meters") : TEXT("Feet"), Prefs.DistanceUnits ? TEXT("Meters") : TEXT("Yards")}, {0, 1});
 
     Disabled(Rows, TEXT("Mulligans"), TEXT("This gameplay setting is not implemented yet."));
 }

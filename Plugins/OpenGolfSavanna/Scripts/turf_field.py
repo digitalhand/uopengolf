@@ -32,7 +32,9 @@ DEFAULTS = {'TextureSizeCm': 50, 'DetailStrength': 1.35, 'MacroStrength': .15, '
 # blades (2026-11-20). The fairway takes the same stretch in the rough's style (2026-11-26) and keeps its mowing
 # stripes. Lower DetailStrength first if either shimmers.
 FAMILY_DEFAULTS = {'Fairway': {'StripeContrast': .06, 'DetailStrength': 2.0},
-                   'Rough': {'DetailStrength': 2.0}}
+                   'Rough': {'DetailStrength': 2.0},
+                   # Keep the short-cut grain visible through mip filtering at the low putting camera.
+                   'Green': {'TextureSizeCm': 85, 'DetailStrength': 4.1}}
 # M_CutTurfRough used all 16 texture samplers (savanna ground, course field, first-cut relief) before the first-cut
 # layer was removed; these families' textures use the shared wrap sampler instead of their own.
 SHARED_SAMPLER = ('Rough',)
@@ -70,8 +72,9 @@ FIXED_CUTS = {'rough': 1, 'first_cut': 2, 'fairway': 3, 'collar': 4, 'green': 5,
 # fairway, collar and green edges are mowing lines.
 FIELD_HLSL = '''float4 d=(S-0.5)*2*R;
 float2 q=(P.xy-O.xy)/100.0; float2 L=float2(dot(q,F.xy),dot(q,float2(-F.y,F.x)));
-float n=(N-0.5)*Wob; d.xyz+=n;
-float ef=max(Mow,fwidth(d.x)), eg=max(Mow,fwidth(d.y)), ec=max(Mow,fwidth(d.z));
+// Keep the putting line on the same zero crossing as the fringe blade mask.
+float n=(N-0.5)*Wob; d.xz+=n;
+float ef=max(Mow,fwidth(d.x)), eg=max(0.0025,fwidth(d.y)), ec=max(Mow,fwidth(d.z));
 float fairway=1-smoothstep(-ef,ef,d.x);
 float collar=1-smoothstep(-ec,ec,d.z);
 float green=1-smoothstep(-eg,eg,d.y);

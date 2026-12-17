@@ -325,7 +325,7 @@ void SPlayModeBar::Refresh()
     const FOpenFairwayShotResult& Result = Ball->GetResult();
     // The stroke about to be played, or the final count once holed.
     StrokeText = FText::AsNumber(Round.bHoled ? Round.Strokes : Round.Strokes + 1);
-    ToPinText = FText::FromString(Ball->IsHoled() ? FString(TEXT("In")) : GolfSettings::RoundDistance(Mode->GetDistanceToCupM(), Result.Surface == EOpenFairwaySurface::Green));
+    ToPinText = FText::FromString(Ball->IsHoled() ? FString(TEXT("In")) : GolfSettings::RoundDistance(Mode->GetDistanceToCupM(), GolfSettings::ShortOnGreen(Result.Surface == EOpenFairwaySurface::Green)));
     PuttsText = FText::AsNumber(Round.Putts);
     if (Result.bOverCup && !Round.bHoled && !Ball->IsHoled())
         StatusText = FText::FromString(FString::Printf(TEXT("Over the cup at %s  ·  drops under %s"), *GolfSettings::Speed(Result.OverCupSpeedMps),

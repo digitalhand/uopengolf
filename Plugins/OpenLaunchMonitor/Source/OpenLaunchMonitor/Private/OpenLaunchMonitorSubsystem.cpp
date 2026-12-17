@@ -61,6 +61,7 @@ namespace
         {TEXT("Chip - 24.7 mph"), TEXT("1102374F0402070000840C000000800080"), TEXT(""), TEXT("Synthetic straight chip.")},
         {TEXT("High flop - 68.1 mph"), TEXT("110237E20B94112D00E02EACFF00800080"), TEXT(""), TEXT("Synthetic 45-degree, 12000 rpm flop.")},
         {TEXT("Straight putt - 5 mph"), TEXT("110213E000000000000000000000800080"), TEXT("110700FFFFFFFFFFFFFFFF"), TEXT("Synthetic straight putt: zero launch angles and spin; 2.24 m/s (5 mph rounded) at Square packet precision.")},
+        {TEXT("Skid putt - 5 mph"), TEXT("110213E000000000002C01000000800080"), TEXT("110700FFFFFFFFFFFFFFFF"), TEXT("Synthetic skid putt: the straight putt with 300 rpm of backspin, as a descending or de-lofted stroke gives; it skids longer and stops about a quarter shorter.")},
     };
 
     const TCHAR* ClubCode(ELaunchMonitorClub Club)

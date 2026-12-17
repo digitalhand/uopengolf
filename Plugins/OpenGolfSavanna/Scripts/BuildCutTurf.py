@@ -20,6 +20,7 @@ import turf_shading as shading
 import turf_field as field
 from turf_foliage import CULL_DISTANCE_M
 from turf_rules import FOOTPRINTS
+from turf_roughs import EDGE_OVERLAP_M
 
 SOURCE = PROJECT / 'Saved/AssetImport/OpenGolfSavanna/CutTurf'
 OWNER = 'OpenGolfSavanna.CutTurf.v1'
@@ -74,9 +75,9 @@ def surface_preset(family, parent, textures, color):
     for role, parameter in surfaces.TEXTURE_ROLES.items():
         a.MAT.set_material_instance_texture_parameter_value(instance, parameter, textures[role])
     for key, value in {'TextureSizeCm': 50, 'NormalStrength': .03 if family == 'Green' else .08,
-                       'FairwayReliefStrength': .18 if family == 'Green' else .55,
+                       **shading.ground_finish(family),
                        'DetailStrength': .75, 'StripeContrast': .06 if family == 'Fairway' else 0,
-                       'Roughness': .90, 'Specular': .08, 'MacroStrength': .03 if family == 'Green' else .08}.items():
+                       'Specular': .08, 'MacroStrength': .03 if family == 'Green' else .08}.items():
         a.MAT.set_material_instance_scalar_parameter_value(instance, key, value)
     for key in ('TargetColor', 'TextureMean'):
         a.MAT.set_material_instance_vector_parameter_value(instance, key, ue.LinearColor(*a.linear_color(color)))
@@ -114,6 +115,9 @@ def vegetation(family, meshes):
         settings.update(ROUGH_BAND)
     if family == 'Fairway':
         settings['boundary_clearance_m'] = FAIRWAY_EDGE_BAND_M
+    if family == 'Collar':
+        # Cover the last partial tile. The fringe mask trims it to the green's zero crossing.
+        settings.update(edge_overlap_m=EDGE_OVERLAP_M, edge_overlap_surfaces=[ue.OpenFairwaySurface.GREEN])
     for key, value in settings.items():
         preset.set_editor_property(key, value)
     tiles = []
@@ -141,6 +145,8 @@ def import_meshes(entries, instances=None):
             if blade is None:
                 raise RuntimeError(f'No blade instance was given for {family}')
             instance = a.material_instance('CutTurf/Materials', 'MI_Turf'+family+'Blades', blade)
+            if family == 'Collar':
+                shading.enable_fringe_mask(instance)
             instances[family] = a.save(instance)
         mesh = a.import_asset(entry['name']+'.fbx','CutTurf/Meshes/'+family,entry['name'],mesh=True,vertex_colors=True)
         mesh.set_material(0,instances[family])

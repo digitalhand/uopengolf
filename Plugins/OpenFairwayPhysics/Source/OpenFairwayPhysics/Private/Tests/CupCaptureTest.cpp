@@ -102,7 +102,7 @@ bool FOpenFairwayCupCaptureTest::RunTest(const FString& Parameters)
     };
 
     {
-        // 21 ft at 8.6 mph on a stimp-10 green reaches the cup at about 2.72 m/s, well over the 1.64 m/s that drops.
+        // A firm putt reaching the cup at 2.72 m/s, well over the 1.64 m/s that drops.
         const FCrossing Firm = Cross(2.72f, 0.0f);
         TestTrue(TEXT("A firm putt through the centre lips out"), Firm.End == ECupCrossing::Out);
         TestTrue(TEXT("It dips into the cup"), Firm.LowestY < RollingY - 0.002f);

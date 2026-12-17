@@ -20,7 +20,7 @@
 namespace GameSettingsMenuTestDetail
 {
     const TCHAR* const GameRows[] = {TEXT("Gimmie radius"), TEXT("Stimp"), TEXT("Fairway speed"), TEXT("Wind")};
-    const TCHAR* const PlayAssists[] = {TEXT("Auto club"), TEXT("Auto tee delay"), TEXT("Auto fast-forward")};
+    const TCHAR* const PlayAssists[] = {TEXT("Auto club"), TEXT("Auto tee delay"), TEXT("Auto fast-forward"), TEXT("Green distances")};
     const TCHAR* const PlayerRows[] = {TEXT("Handedness"), TEXT("Distance units"), TEXT("Putting units"), TEXT("Speed units")};
 
     /** The first shown button under Root, depth first. */

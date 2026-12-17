@@ -168,8 +168,9 @@ int32 SHoleMinimap::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const 
     const FVector2f Pin = ToMap(FVector2D(Mode->GetCupLocation()), Size);
     Pen.OutlinedLine({Pin, Pin + FVector2f(0, -13), Pin + FVector2f(8, -10), Pin + FVector2f(0, -7)}, Ink, 4, HudStyle::MapFlagColor(), 2);
 
-    // The pin's chip shows its distance; its elevation is in the panel's footer.
-    const HoleMapOverlay::FChip PinChip{GolfSettings::RoundDistance(Mode->GetDistanceToCupM()), FString()};
+    // The pin's chip shows its distance, in putting units on the green; its elevation is in the panel's footer.
+    const HoleMapOverlay::FChip PinChip{
+        GolfSettings::RoundDistance(Mode->GetDistanceToCupM(), GolfSettings::ShortOnGreen(Ball->GetResult().Surface == EOpenFairwaySurface::Green)), FString()};
     const HoleMapOverlay::FChipLayout PinLayout = HoleMapOverlay::LayOutChip(PinChip);
     const FVector2f PinChipAt = HoleMapOverlay::PlaceChip(Pin + FVector2f(0, -10), 12, PinLayout.Size, Size);
     HoleMapOverlay::DrawChip(Out, Geometry, ChipLayer, ChipBrush, PinChipAt, PinChip, PinLayout);
@@ -223,7 +224,8 @@ void SHoleMinimap::PaintAim(const FHudPen& Pen, int32 ChipLayer, const AUOpenGol
     const FHoleMapField& Heights = Range.GetHoleMapHeights();
     const FString Rise = Heights.IsValid() ? HoleMapLabels::HeightChange((Heights.At(TargetXY) - Heights.At(BallXY)) / 100.0, HoleMapLabels::MetricHeights())
         : FString();
-    const HoleMapOverlay::FChip Chip{GolfSettings::RoundDistance(float(TargetCm / 100.0)), Rise};
+    const HoleMapOverlay::FChip Chip{
+        GolfSettings::RoundDistance(float(TargetCm / 100.0), GolfSettings::ShortOnGreen(Ball.GetResult().Surface == EOpenFairwaySurface::Green)), Rise};
     const HoleMapOverlay::FChipLayout Layout = HoleMapOverlay::LayOutChip(Chip);
     FVector2f ChipAt = HoleMapOverlay::PlaceChip(Target, TargetRadius + 4, Layout.Size, Size);
     // Never over the pin's chip: below the ring instead.

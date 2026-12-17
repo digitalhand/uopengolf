@@ -138,7 +138,7 @@ namespace AutoFastForwardPlayTestDetail
                 if (!Mode->PlaceBallAt(Spot))
                     return Fail(TEXT("The putt's lie could not be placed."));
                 FOpenFairwayLaunch Putt;
-                Putt.BallSpeedMph = 6.0f;
+                Putt.BallSpeedMph = 8.2f;
                 Putt.bHasTotalSpin = true;
                 if (!Test->TestTrue(TEXT("The putt launches"), Ball->Launch(Putt)))
                     return true;

@@ -32,6 +32,9 @@ bool FMenuPreferencesTest::RunTest(const FString&)
     P.AutoClub=5;P.Validate();TestEqual(TEXT("Auto club clamps"),P.AutoClub,1);
     P.AutoClub=-2;P.Validate();TestEqual(TEXT("Auto club clamps to off"),P.AutoClub,0);
     P.AutoClub=1;
+    TestEqual(TEXT("Green distances start in putting units"),P.GreenUnits,0);
+    P.GreenUnits=5;P.Validate();TestEqual(TEXT("Green distances clamp"),P.GreenUnits,1);
+    P.GreenUnits=-2;P.Validate();TestEqual(TEXT("Green distances clamp to putting units"),P.GreenUnits,0);
     TestEqual(TEXT("Default diagnostic level"), P.DiagnosticLevel, 3);
     TestEqual(TEXT("Default recording detail"), P.RecordingDetail, 1);
     P.DiagnosticLevel = 99; P.RecordingDetail = -1; P.Validate();

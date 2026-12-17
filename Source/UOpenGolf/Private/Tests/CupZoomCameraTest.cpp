@@ -71,7 +71,7 @@ public:
             FOpenGolfPermissionTestAccess::Set(World);
             Test->TestTrue(TEXT("The ball is placed 3 m from the cup"), Mode->PlaceBallAt(GreenSpot(300)));
             // Off line, it passes about 26 cm beside the cup and rolls on well past 8 ft.
-            LaunchMonitor->OnShotReceivedNative.Broadcast(Putt(8.0f, 5.0f));
+            LaunchMonitor->OnShotReceivedNative.Broadcast(Putt(11.0f, 5.0f));
             Test->TestTrue(TEXT("The firm putt is hit"), Ball->IsMoving());
             ++Stage;
             return false;
@@ -100,7 +100,7 @@ public:
             Test->TestTrue(TEXT("The practice ball is back at address after the long putt"), Mode->IsBallAtAddress());
             Test->TestTrue(TEXT("The ball is placed 1 m from the cup"), Mode->PlaceBallAt(GreenSpot(100)));
             // Off line, as HolePlayTest's miss.
-            LaunchMonitor->OnShotReceivedNative.Broadcast(Putt(3.0f, 5.0f));
+            LaunchMonitor->OnShotReceivedNative.Broadcast(Putt(4.1f, 5.0f));
             Test->TestTrue(TEXT("The missed putt is hit"), Ball->IsMoving());
             ++Stage;
             return false;
@@ -131,7 +131,7 @@ public:
                 return false;
             Test->TestTrue(TEXT("The practice ball is back at address"), Mode->IsBallAtAddress());
             Test->TestEqual(TEXT("No zoom at address"), Controller->GetCupZoom(), 0.0f);
-            LaunchMonitor->OnShotReceivedNative.Broadcast(Putt(3.0f, 0.0f));
+            LaunchMonitor->OnShotReceivedNative.Broadcast(Putt(4.1f, 0.0f));
             Test->TestTrue(TEXT("The straight putt is hit"), Ball->IsMoving());
             ++Stage;
             return false;

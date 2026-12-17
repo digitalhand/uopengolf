@@ -159,6 +159,8 @@ public:
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Play")
     float GetDistanceToCupM() const;
     float DistanceToCupFromM(const FVector& Location) const;
+    /** The current or last shot was launched from the green: a putt. False before the first shot. */
+    bool IsShotFromGreen() const { return bShotFromGreen; }
 
     /** At rest and waiting for the next shot: on the tee in Range mode, at its lie (not in the cup) in Hole mode. */
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Play")

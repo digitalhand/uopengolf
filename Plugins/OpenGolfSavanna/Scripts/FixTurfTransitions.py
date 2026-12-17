@@ -161,9 +161,8 @@ def fix(copy_assets=True):
             shading.configure_all(area, turf.SOURCE)
             for family in shading.GROUND_FAMILIES + shading.BOUNDARY_GROUND_FAMILIES:
                 instance = ue.load_asset(shading.MATERIALS + 'MI_Turf' + family)
-                strength = .18 if family == 'Green' else .55
-                turf.a.MAT.set_material_instance_scalar_parameter_value(instance, 'FairwayReliefStrength', strength)
-                turf.a.MAT.set_material_instance_scalar_parameter_value(instance, 'Roughness', .90)
+                for key, value in shading.ground_finish(family).items():
+                    turf.a.MAT.set_material_instance_scalar_parameter_value(instance, key, value)
                 turf.a.MAT.update_material_instance(instance)
                 turf.a.save(instance)
             if not ue.get_editor_subsystem(ue.LevelEditorSubsystem).save_current_level():

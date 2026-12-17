@@ -15,7 +15,7 @@ bool FOpenFairwayGreenStimpTest::RunTest(const FString& Parameters)
     AOpenFairwayBall* Ball = NewObject<AOpenFairwayBall>(GetTransientPackage());
     TestEqual(TEXT("Default green is 10 ft on the stimpmeter"), Ball->GreenStimpFeet, GreenSpeed::DefaultStimpFeet);
 
-    // The fixture putt: rolling from the face with no measured spin.
+    // The fixture putt: no measured spin, so it leaves the face sliding.
     FOpenFairwayLaunch Putt;
     Putt.BallSpeedMph = 8.0f;
     Putt.VerticalLaunchDeg = 1.5f;

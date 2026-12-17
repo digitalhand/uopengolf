@@ -29,8 +29,9 @@ class PaletteTest(unittest.TestCase):
             for tone, color in tones.items():
                 hue, _, saturation = hls(color)
                 self.assertTrue(60 <= hue <= 92, f'{family} {tone} hue {hue:.0f}')
-                self.assertTrue(.25 <= saturation <= .45, f'{family} {tone} saturation {saturation:.2f}')
-            self.assertTrue(72 <= hls(tones['Mid'])[0] <= 85, family)
+                minimum = .18 if family == 'Green' else .25
+                self.assertTrue(minimum <= saturation <= .45, f'{family} {tone} saturation {saturation:.2f}')
+            self.assertTrue(72 <= hls(tones['Mid'])[0] <= (90 if family == 'Green' else 85), family)
 
     def test_dry_is_lighter_and_yellower_lush_darker_and_bluer(self):
         for family, tones in PALETTE.items():
@@ -49,12 +50,12 @@ class PaletteTest(unittest.TestCase):
             'Fairway': {'Mid': '50612E', 'Dry': '646E35', 'Lush': '425429'},
             'FirstCut': {'Mid': '5F6F37', 'Dry': '717837', 'Lush': '4D612E'},
             'Collar': {'Mid': '5F6F37', 'Dry': '717837', 'Lush': '4D612E'},
-            'Green': {'Mid': '607140', 'Dry': '69753F', 'Lush': '556A39'},
+            'Green': {'Mid': '576944', 'Dry': '5C6C45', 'Lush': '475A34'},
             'Tee': {'Mid': '667843', 'Dry': '707C42', 'Lush': '576E3A'}})
         self.assertEqual({f: HUE_AMOUNT[f] for f in MAINTAINED},
-                         {'Fairway': .30, 'FirstCut': .25, 'Collar': .25, 'Green': .12, 'Tee': .15})
+                         {'Fairway': .30, 'FirstCut': .25, 'Collar': .25, 'Green': .47, 'Tee': .15})
         self.assertEqual({f: MACRO_STRENGTH[f] for f in MAINTAINED},
-                         {'Fairway': .20, 'FirstCut': .20, 'Collar': .20, 'Green': .035, 'Tee': .05})
+                         {'Fairway': .20, 'FirstCut': .20, 'Collar': .20, 'Green': .10, 'Tee': .05})
 
     def test_green_fringe_takes_the_former_first_cut_colour(self):
         # The owner (2026-11-23) asked for the fringe around the green to look like the fairway's first cut, which was

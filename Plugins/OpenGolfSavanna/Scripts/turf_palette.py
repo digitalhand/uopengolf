@@ -44,14 +44,14 @@ PALETTE = {
     # The fringe around the green: the owner asked for the former first cut's colour (2026-11-23); the earlier collar
     # tones (Mid 63763F) rendered too light beside the green.
     'Collar': {'Mid': '5F6F37', 'Dry': '717837', 'Lush': '4D612E'},
-    'Green': {'Mid': '607140', 'Dry': '69753F', 'Lush': '556A39'},
+    'Green': {'Mid': '576944', 'Dry': '5C6C45', 'Lush': '475A34'},
     'Tee': {'Mid': '667843', 'Dry': '707C42', 'Lush': '576E3A'},
     'Rough': dict(ROUGH_TONES),
 }
 # How far each family moves towards its patch tones (0 = mid tone only) and its brightness variation.
 # Full patch tones read as blotches in Play (calibration round 1); about half matches the samples.
-HUE_AMOUNT = {'Fairway': .30, 'FirstCut': .25, 'Collar': .25, 'Green': .12, 'Tee': .15, 'Rough': .30}
-MACRO_STRENGTH = {'Fairway': .20, 'FirstCut': .20, 'Collar': .20, 'Green': .035, 'Tee': .05, 'Rough': .20}
+HUE_AMOUNT = {'Fairway': .30, 'FirstCut': .25, 'Collar': .25, 'Green': .47, 'Tee': .15, 'Rough': .30}
+MACRO_STRENGTH = {'Fairway': .20, 'FirstCut': .20, 'Collar': .20, 'Green': .10, 'Tee': .05, 'Rough': .20}
 # Smaller patches carry the texture between individual blades and broad colour changes.
 HUE_CELLS_CM = (700, 90, 25)
 BRIGHT_CELL_CM = 65

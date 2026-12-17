@@ -7,7 +7,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'blender'))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'OpenGolfCourse/Scripts'))
+sys.path.insert(0, str(HERE.parents[1] / 'OpenGolfCourse/Scripts'))
 import asset_naming  # noqa: E402
 import training_turf as training  # noqa: E402
 import turf_roughs as roughs  # noqa: E402
@@ -15,10 +15,16 @@ from turf_rules import FOOTPRINTS, ROOTED_FAMILIES, TUFTS  # noqa: E402
 
 
 class TrainingTurfTest(unittest.TestCase):
-    def test_every_cut_shares_one_hue(self):
-        hues = [training.hls(name)[0] for name in training.CUTS]
+    def test_putting_green_uses_the_maintained_olive_tone(self):
+        self.assertEqual(training.hex_tone('Green'), '576944')
+        self.assertLess(training.hls('Green')[2], training.hls('FairwayLight')[2])
+
+    def test_other_cuts_share_one_hue(self):
+        hues = [training.hls(name)[0] for name in training.CUTS if name != 'Green']
         self.assertLess(max(hues) - min(hues), 2, hues)
         for name, (r, g, b) in training.TONES.items():
+            if name == 'Green':
+                continue
             self.assertAlmostEqual(r / g, training.HUE['RG'], msg=name)
             self.assertAlmostEqual(b / g, training.HUE['BG'], msg=name)
 
@@ -40,6 +46,9 @@ class TrainingTurfTest(unittest.TestCase):
         # The reference renders rough and fairway at about 83 degrees; the earlier Training tones were olive (73-75).
         for name in training.CUTS:
             hue, _, saturation = training.hls(name)
+            if name == 'Green':
+                self.assertTrue(75 <= hue <= 90 and .18 <= saturation <= .30)
+                continue
             self.assertTrue(80 <= hue <= 100, f'{name} hue {hue:.0f}')
             self.assertTrue(.3 <= saturation <= .7, f'{name} saturation {saturation:.2f}')
         self.assertEqual(len(training.hex_tone('Rough')), 6)

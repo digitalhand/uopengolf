@@ -519,6 +519,7 @@ The footer says **All changes saved**, or why the last change could not be saved
 | Auto club | On | **Settings › Game › Auto club**: course rounds pick the club from the lie and the distance to the pin (see [Auto club](#auto-club)) |
 | Auto tee delay | 3 seconds | **Settings › Game › Auto tee delay**: 3, 5 or 8 seconds after a shot stops, or **Manual** (**R** resets the ball) |
 | Auto fast-forward | 4.5 seconds | **Settings › Game › Auto fast-forward**: Off, or 3.5 to 6.5 seconds in half seconds. A ball still rolling that long after it lands skips to where it stops, as a tap of **Space** does, in course rounds, training games and free Training alike. It never skips on the green: putts, and balls that roll onto the green, play at normal speed. It stops in the same place as an unskipped roll |
+| Green distances | Feet | **Settings › Game › Green distances**: **Feet** (the Player page's Putting units) or **Yards** (its Distance units). Covers distances while the ball is on the green: a putt's Total, Carry, Roll and Offline tiles, the To Pin readout, and the map's pin and aim chips. A chip that ends on the green keeps its tiles in yards |
 | Auto-reconnect after a dropped link | On, up to twelve attempts | `UOpenLaunchMonitorSubsystem::bAutoReconnect` |
 | Left-handed | Off | `UOpenLaunchMonitorSubsystem::SetLeftHanded` |
 
