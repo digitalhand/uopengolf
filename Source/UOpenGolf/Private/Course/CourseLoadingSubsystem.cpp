@@ -36,6 +36,18 @@ void UCourseLoadingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     // The 'EnableAllScreenMessages' console command brings it back.
     CourseLoad::HoldScreenMessages();
     PreLoadHandle = FCoreUObjectDelegates::PreLoadMapWithContext.AddUObject(this, &ThisClass::HandlePreLoadMap);
+    PreWorldHandle = FWorldDelegates::OnPreWorldInitialization.AddWeakLambda(this, [this](UWorld* World, UWorld::InitializationValues)
+    {
+        MapMilestone(World, TEXT("Initializing the course world…"));
+    });
+    PostWorldHandle = FWorldDelegates::OnPostWorldInitialization.AddWeakLambda(this, [this](UWorld* World, UWorld::InitializationValues)
+    {
+        MapMilestone(World, TEXT("Preparing course objects…"));
+    });
+    ActorsHandle = FWorldDelegates::OnWorldInitializedActors.AddWeakLambda(this, [this](const FActorsInitializedParams& Params)
+    {
+        MapMilestone(Params.World, TEXT("Starting the round…"));
+    });
     PostLoadHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandlePostLoadMap);
     if (GEngine)
         TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &ThisClass::HandleTravelFailure);
@@ -45,6 +57,9 @@ void UCourseLoadingSubsystem::Deinitialize()
 {
     Hide();
     FCoreUObjectDelegates::PreLoadMapWithContext.Remove(PreLoadHandle);
+    FWorldDelegates::OnPreWorldInitialization.Remove(PreWorldHandle);
+    FWorldDelegates::OnPostWorldInitialization.Remove(PostWorldHandle);
+    FWorldDelegates::OnWorldInitializedActors.Remove(ActorsHandle);
     FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadHandle);
     if (GEngine)
         GEngine->OnTravelFailure().Remove(TravelFailureHandle);
@@ -254,6 +269,8 @@ void UCourseLoadingSubsystem::Publish()
     FCourseLoadSnapshot Snapshot;
     Snapshot.Stage = Stage;
     Snapshot.Opacity = Opacity;
+    if (Phase == EPhase::Traveling)
+        Snapshot.MapStart = PhaseStart;
     Preparing = CourseLoad::EnginePreparing(PreparingKinds, Preparing);
     Snapshot.Preparing = Preparing;
     if (const UOpenLaunchMonitorSubsystem* Monitor = GetGameInstance()->GetSubsystem<UOpenLaunchMonitorSubsystem>())
@@ -292,6 +309,17 @@ void UCourseLoadingSubsystem::HandlePreLoadMap(const FWorldContext& Context, con
         bMapLoading = true;
 }
 
+void UCourseLoadingSubsystem::MapMilestone(UWorld* World, const TCHAR* Status)
+{
+    if (!bMapLoading || !World || World != GetGameInstance()->GetWorld())
+        return;
+    // LoadMap blocks the ticker. Only update the status, without polling engine services mid-load.
+    FCourseLoadSnapshot Snapshot = State->Get();
+    Snapshot.MapStatus = FText::FromString(Status);
+    State->Set(Snapshot);
+    UE_LOG(LogCourseLoading, Log, TEXT("Map +%.2f s: %s"), FPlatformTime::Seconds() - PhaseStart, Status);
+}
+
 void UCourseLoadingSubsystem::HandlePostLoadMap(UWorld* World)
 {
     if (Phase != EPhase::Traveling || !World || World->GetGameInstance() != GetGameInstance())
@@ -300,6 +328,7 @@ void UCourseLoadingSubsystem::HandlePostLoadMap(UWorld* World)
     bMovieSetUp = false;
     bMapLoading = false;
     Phase = EPhase::Settling;
+    UE_LOG(LogCourseLoading, Log, TEXT("Map loaded in %.2f s."), FPlatformTime::Seconds() - PhaseStart);
     PhaseStart = StageStart = FPlatformTime::Seconds();
     Stage = ECourseLoadStage::Hole;
     FrameMark = 0;

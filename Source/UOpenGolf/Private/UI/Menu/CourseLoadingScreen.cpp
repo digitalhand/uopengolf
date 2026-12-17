@@ -9,6 +9,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -60,7 +61,7 @@ void SCourseLoadingScreen::Construct(const FArguments& Args)
     BarStyle = FCoreStyle::Get().GetWidgetStyle<FProgressBarStyle>("ProgressBar");
     BarStyle.SetBackgroundImage(FSlateRoundedBoxBrush(FLinearColor(1, 1, 1, 0.06f), BarHeight * 0.5f));
     BarStyle.SetFillImage(FSlateRoundedBoxBrush(FLinearColor::White, BarHeight * 0.5f));
-    BarStyle.SetMarqueeImage(FSlateRoundedBoxBrush(FLinearColor::White, BarHeight * 0.5f));
+    const FLinearColor Accent = HudStyle::AccentColor();
 
     const FLinearColor TextColor = HudStyle::TextColor();
     const FLinearColor LabelColor = HudStyle::LabelColor();
@@ -101,8 +102,24 @@ void SCourseLoadingScreen::Construct(const FArguments& Args)
                         [
                             SNew(SBox).HeightOverride(BarHeight)
                             [
-                                SNew(SProgressBar).Style(&BarStyle).FillColorAndOpacity(HudStyle::AccentColor())
-                                .Percent(this, &SCourseLoadingScreen::GetPercent)
+                                SNew(SOverlay)
+                                + SOverlay::Slot()
+                                [
+                                    SNew(SProgressBar).Style(&BarStyle).FillColorAndOpacity(Accent)
+                                    .Percent_Lambda([this]() { return TOptional<float>(Fill); })
+                                ]
+                                + SOverlay::Slot()
+                                [
+                                    // A quarter-width segment travels between two flexible spacers.
+                                    SNew(SHorizontalBox)
+                                    .Visibility_Lambda([this]() { return GetPercent().IsSet() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+                                    + SHorizontalBox::Slot().FillWidth(TAttribute<float>::CreateLambda([this]() { return 3.0f * SweepPosition; }))
+                                    [ SNew(SSpacer) ]
+                                    + SHorizontalBox::Slot().FillWidth(1)
+                                    [ SNew(SImage).Image(&BarStyle.FillImage).ColorAndOpacity(Accent) ]
+                                    + SHorizontalBox::Slot().FillWidth(TAttribute<float>::CreateLambda([this]() { return 3.0f * (1.0f - SweepPosition); }))
+                                    [ SNew(SSpacer) ]
+                                ]
                             ]
                         ]
                         + SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
@@ -162,6 +179,20 @@ void SCourseLoadingScreen::Tick(const FGeometry& AllottedGeometry, const double 
     if (State)
         Shown = State->Get();
     UpdatePreparingStatus();
+    if (Shown.Stage == ECourseLoadStage::Map)
+    {
+        // MoviePlayer advances Slate time even while game frames are blocked in LoadMap.
+        const double Elapsed = Shown.MapStart > 0.0 ? FMath::Max(0.0, InCurrentTime - Shown.MapStart) : 0.0;
+        if (!bReducedMotion)
+            SweepPosition = 0.5f - 0.5f * FMath::Cos(UE_DOUBLE_PI * Elapsed);
+        const int32 Seconds = FMath::FloorToInt(Elapsed);
+        if (Seconds != ElapsedSeconds)
+        {
+            ElapsedSeconds = Seconds;
+            if (Seconds >= 3)
+                TimedStep = FText::Format(INVTEXT("{0} · {1}s"), StepTexts[0], Seconds);
+        }
+    }
     // The level's share fills at once when it has loaded (the marquee stood for it); later stages ease in.
     const float Target = CourseLoad::FractionBefore(Shown.Stage);
     const float Loaded = Shown.Stage == ECourseLoadStage::Map ? 0.0f : CourseLoad::FractionBefore(ECourseLoadStage::Hole);
@@ -189,6 +220,8 @@ void SCourseLoadingScreen::UpdatePreparingStatus()
 
 FText SCourseLoadingScreen::GetStatus() const
 {
+    if (Shown.Stage == ECourseLoadStage::Map && !Shown.MapStatus.IsEmpty())
+        return Shown.MapStatus;
     if (!Shown.Preparing.IsEmpty())
         return PreparingStatus;
     return StatusTexts[FMath::Clamp(static_cast<int32>(Shown.Stage), 0, CourseLoad::StageCount)];
@@ -196,6 +229,8 @@ FText SCourseLoadingScreen::GetStatus() const
 
 FText SCourseLoadingScreen::GetStep() const
 {
+    if (Shown.Stage == ECourseLoadStage::Map && ElapsedSeconds >= 3)
+        return TimedStep;
     return StepTexts[FMath::Clamp(static_cast<int32>(Shown.Stage), 0, CourseLoad::StageCount)];
 }
 
