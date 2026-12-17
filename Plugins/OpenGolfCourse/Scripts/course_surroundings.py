@@ -49,12 +49,26 @@ def build(area, source, recipe, low, high, folder):
         shore = source / SHORE_FILE
         if not shore.is_file():
             raise ValueError(f"Prepare the course site again to generate {SHORE_FILE}.")
-        place_ocean(ocean_placement(json.loads(shore.read_text(encoding="utf-8"))))
+        place_ocean(ocean_placement(json.loads(shore.read_text(encoding="utf-8"))), recipe["ocean"])
         built.append("ocean")
     return built
 
 
-def place_ocean(placement):
+def apply_ocean_look(ocean, settings, load_asset):
+    """Apply course overrides before SetShore sets the direction and rebuilds the water zone."""
+    for key, path in settings.get("materials", {}).items():
+        material = load_asset(path)
+        if not material:
+            raise ValueError(f"Missing ocean material: {path}")
+        ocean.set_editor_property(key, material)
+    if settings.get("swell"):
+        swell = ocean.get_editor_property("swell")
+        for key, value in settings["swell"].items():
+            swell.set_editor_property(key, value)
+        ocean.set_editor_property("swell", swell)
+
+
+def place_ocean(placement, settings):
     """The level's one ocean, spawned the first time, set to placement (ocean_placement)."""
     import unreal as ue
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
@@ -64,6 +78,7 @@ def place_ocean(placement):
     ocean = oceans[0] if oceans else actors.spawn_actor_from_class(ue.OpenGolfOcean, ue.Vector())
     ocean.set_actor_label(OCEAN_LABEL)
     ocean.set_folder_path("Water")
+    apply_ocean_look(ocean, settings, ue.load_asset)
     ocean.set_shore([ue.Vector2D(*p) for p in placement["land_cm"]], ue.Vector2D(*placement["zone_min_cm"]),
                     ue.Vector2D(*placement["zone_max_cm"]), placement["level_cm"], placement["toward_deg"])
     return ocean

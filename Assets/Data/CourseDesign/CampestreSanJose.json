@@ -413,6 +413,20 @@
     "credit": "Copernicus DEM GLO-30: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
   },
   "ocean": {
+    "materials": {
+      "water_material": "/CampestreSanJose/Water/MI_CampestreOcean",
+      "static_mesh_material": "/CampestreSanJose/Water/MI_CampestreOcean_LOD",
+      "far_material": "/CampestreSanJose/Water/MI_CampestreOcean_Far"
+    },
+    "swell": {
+      "waves": 23,
+      "min_wavelength_cm": 1850,
+      "max_wavelength_cm": 14100,
+      "min_amplitude_cm": 3,
+      "max_amplitude_cm": 85,
+      "spread_deg": 54,
+      "steepness": 0.49
+    },
     "sea_level_m": 0.0,
     "shore_slope": 0.0667,
     "max_depth_m": 40.0,

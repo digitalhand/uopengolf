@@ -169,12 +169,25 @@ build makes them, and `BuildCourseBackdrop.py` rebuilds them alone on a built ma
   the hole, at sea level, inside a 4 km water zone. The zone draws far sea out to the
   horizon. The shore is hidden from the tee, the fairway and the green. Players see
   open sea behind the green, and the beach only from high cameras.
-- **Swell.** 16 Gerstner wave trains, 8–150 m long and 20–180 cm high, steepness
-  0.7, running ashore with a 40° spread. The plugin's ocean draws its foam from the
-  waves. The first gentler swell (5–60 cm, steepness 0.3) showed no foam at the
-  beach. This one breaks white along the shore. Tune it by eye in the Ocean
-  actor's Details (Water folder). A full rebuild makes a new ocean with these
-  defaults.
+- **Swell.** The site recipe sets 23 Gerstner wave trains with wavelengths of
+  18.5–141 m, amplitudes of 3–85 cm, steepness 0.49 and a 54° spread about the
+  direction to shore. The ocean, static mesh and far sea use the blue water
+  instances in `/CampestreSanJose/Water`, outside the regenerated course folder.
+- **Surf.** The detailed water material `M_CampestreSurf` extends the engine's
+  Water_Material. Its Shoreward breakers and Aerated surf nodes share the water
+  clock and estimate distance to shore from depth using the recipe's 1:15 slope.
+  Each incoming wave gets a stable pseudorandom arrival offset, height and
+  crest profile around a seven-second period. A shallow-water travel time
+  approximation slows and compresses the waves as depth decreases. The swells
+  steepen from about 130 m out. Individual sections break roughly 44–90 m
+  offshore. The crest collapses between 43 and 27 m from shore. Inside 27 m
+  only shallow whitewater remains, with no crest displacement. In the last
+  9 m, wave strength and position along the beach vary the timing and reach
+  of the wash on the sand. Whitewater coverage hides the stepped seabed in
+  the shallows. Keep the phase
+  and slope in both nodes in sync when tuning. Offshore wind chop combines
+  three rotated normal samples to break up distant reflections. The displacement
+  is visual and has no collision.
 
 Cost: the far sea is eight large quads at sea level reaching 50 km past the zone. It
 runs under all the land outside the zone, including the course's northern margin
