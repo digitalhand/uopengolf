@@ -117,6 +117,30 @@ namespace
         }
     }
 
+    FLaunchMonitorShot ShotFromSquareMetrics(const FSquareShotMetrics& Metrics, const FString& Source)
+    {
+        FLaunchMonitorShot Shot;
+        Shot.Source = Source;
+        Shot.ShotType = Metrics.ShotType == ESquareShotType::Full   ? ELaunchMonitorShotType::Full
+                        : Metrics.ShotType == ESquareShotType::Putt ? ELaunchMonitorShotType::Putt
+                                                                    : ELaunchMonitorShotType::Unknown;
+        Shot.BallSpeedMps = Metrics.BallSpeedMps;
+        Shot.VerticalLaunchDeg = Metrics.VerticalAngleDeg;
+        Shot.HorizontalLaunchDeg = Metrics.HorizontalAngleDeg;
+        Shot.TotalSpinRpm = Metrics.TotalSpinRpm;
+        Shot.SpinAxisDeg = Metrics.SpinAxisDeg;
+        Shot.BackSpinRpm = Metrics.BackSpinRpm;
+        Shot.SideSpinRpm = Metrics.SideSpinRpm;
+        Shot.BallSpeedSource = ToValueSource(Metrics.BallSpeedSource);
+        Shot.VerticalLaunchSource = ToValueSource(Metrics.VerticalAngleSource);
+        Shot.HorizontalLaunchSource = ToValueSource(Metrics.HorizontalAngleSource);
+        Shot.TotalSpinSource = ToValueSource(Metrics.TotalSpinSource);
+        Shot.SpinAxisSource = ToValueSource(Metrics.SpinAxisSource);
+        Shot.BackSpinSource = ToValueSource(Metrics.BackSpinSource);
+        Shot.SideSpinSource = ToValueSource(Metrics.SideSpinSource);
+        return Shot;
+    }
+
     ELaunchMonitorConnectionState ToConnectionState(ESquareSessionStatus Status)
     {
         switch (Status)
@@ -240,20 +264,29 @@ TArray<FString> UOpenLaunchMonitorSubsystem::GetReplayShotNames()
 
 FString UOpenLaunchMonitorSubsystem::GetReplayShotDescription(int32 Index)
 {
-    if (Index < 0 || Index >= static_cast<int32>(UE_ARRAY_COUNT(ReplayShots)))
-    {
-        return FString();
-    }
-    const FReplayShot& Replay = ReplayShots[Index];
-    TArray<uint8> Bytes;
-    FSquareShotMetrics Metrics;
-    if (!SquareProtocol::FromHex(Replay.BallFrame, Bytes) || !SquareProtocol::TryParseShot(Bytes, Metrics))
+    FLaunchMonitorShot Shot;
+    if (!GetReplayShot(Index, Shot))
     {
         return FString();
     }
     return FString::Printf(TEXT("%.2f mph   |   VLA %.2f deg   |   HLA %.2f deg\n%d rpm   |   Spin axis %.2f deg\nNegative HLA / axis = left; positive = right.\n\n%s"),
-        Metrics.BallSpeedMps * LaunchMonitorMphPerMps, Metrics.VerticalAngleDeg, Metrics.HorizontalAngleDeg,
-        Metrics.TotalSpinRpm, Metrics.SpinAxisDeg, Replay.Note);
+        Shot.GetBallSpeedMph(), Shot.VerticalLaunchDeg, Shot.HorizontalLaunchDeg, Shot.TotalSpinRpm, Shot.SpinAxisDeg, ReplayShots[Index].Note);
+}
+
+bool UOpenLaunchMonitorSubsystem::GetReplayShot(int32 Index, FLaunchMonitorShot& OutShot)
+{
+    if (Index < 0 || Index >= static_cast<int32>(UE_ARRAY_COUNT(ReplayShots)))
+    {
+        return false;
+    }
+    TArray<uint8> Bytes;
+    FSquareShotMetrics Metrics;
+    if (!SquareProtocol::FromHex(ReplayShots[Index].BallFrame, Bytes) || !SquareProtocol::TryParseShot(Bytes, Metrics))
+    {
+        return false;
+    }
+    OutShot = ShotFromSquareMetrics(Metrics, ReplaySource);
+    return true;
 }
 
 bool UOpenLaunchMonitorSubsystem::InjectReplayShotAt(int32 Index)
@@ -437,25 +470,7 @@ bool UOpenLaunchMonitorSubsystem::EnsureSession()
 
 void UOpenLaunchMonitorSubsystem::DeliverShot(const FSquareShotMetrics& Metrics, const FString& Source, int32 SessionShotId)
 {
-    FLaunchMonitorShot Shot;
-    Shot.Source = Source;
-    Shot.ShotType = Metrics.ShotType == ESquareShotType::Full   ? ELaunchMonitorShotType::Full
-                    : Metrics.ShotType == ESquareShotType::Putt ? ELaunchMonitorShotType::Putt
-                                                                : ELaunchMonitorShotType::Unknown;
-    Shot.BallSpeedMps = Metrics.BallSpeedMps;
-    Shot.VerticalLaunchDeg = Metrics.VerticalAngleDeg;
-    Shot.HorizontalLaunchDeg = Metrics.HorizontalAngleDeg;
-    Shot.TotalSpinRpm = Metrics.TotalSpinRpm;
-    Shot.SpinAxisDeg = Metrics.SpinAxisDeg;
-    Shot.BackSpinRpm = Metrics.BackSpinRpm;
-    Shot.SideSpinRpm = Metrics.SideSpinRpm;
-    Shot.BallSpeedSource = ToValueSource(Metrics.BallSpeedSource);
-    Shot.VerticalLaunchSource = ToValueSource(Metrics.VerticalAngleSource);
-    Shot.HorizontalLaunchSource = ToValueSource(Metrics.HorizontalAngleSource);
-    Shot.TotalSpinSource = ToValueSource(Metrics.TotalSpinSource);
-    Shot.SpinAxisSource = ToValueSource(Metrics.SpinAxisSource);
-    Shot.BackSpinSource = ToValueSource(Metrics.BackSpinSource);
-    Shot.SideSpinSource = ToValueSource(Metrics.SideSpinSource);
+    FLaunchMonitorShot Shot = ShotFromSquareMetrics(Metrics, Source);
 
     if (Source == SquareHomeSource && SpinMode == ESquareSpinMode::Calculated)
     {

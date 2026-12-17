@@ -102,6 +102,10 @@ public:
     UFUNCTION(BlueprintPure, Category = "Launch Monitor|Replay")
     static FString GetReplayShotDescription(int32 Index);
 
+    /** A preset's launch values, without delivering it. False for an index outside the catalog. */
+    UFUNCTION(BlueprintPure, Category = "Launch Monitor|Replay")
+    static bool GetReplayShot(int32 Index, FLaunchMonitorShot& OutShot);
+
     /** Delivers the chosen preset without advancing the cycling replay cursor. */
     UFUNCTION(BlueprintCallable, Category = "Launch Monitor|Replay")
     bool InjectReplayShotAt(int32 Index);

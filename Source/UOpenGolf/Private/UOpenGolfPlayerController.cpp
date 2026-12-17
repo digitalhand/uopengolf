@@ -766,6 +766,17 @@ bool AUOpenGolfPlayerController::SelectReplayShot(int32 Index)
     return true;
 }
 
+void AUOpenGolfPlayerController::SelectCustomShot()
+{
+    // Already on Custom: the values are the player's own adjustments.
+    FLaunchMonitorShot Preset;
+    if (!bCustomShotSelected && UOpenLaunchMonitorSubsystem::GetReplayShot(SelectedReplayIndex, Preset))
+    {
+        SetCustomShot({Preset.BallSpeedMps, Preset.VerticalLaunchDeg, Preset.HorizontalLaunchDeg, Preset.TotalSpinRpm, Preset.SpinAxisDeg});
+    }
+    bCustomShotSelected = true;
+}
+
 FOpenGolfCustomShot FOpenGolfCustomShot::Clamped() const
 {
     using namespace LaunchMonitorLimits;

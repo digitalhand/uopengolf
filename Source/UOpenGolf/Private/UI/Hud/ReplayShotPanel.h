@@ -16,7 +16,7 @@ class SComboBox;
  * Local range controls; presets and the custom shot still enter through the launch-monitor boundary. A HUD tile at the
  * bottom left opens the Test shots panel in its place, in the HUD panels' look. Custom shows five values (speed in the
  * player's units, launch, direction, spin, axis), each with a slider for quick changes and a box for an exact number;
- * they start as a basic straight shot.
+ * they start from the selected preset, and Straight shot puts in a basic straight one.
  */
 class SReplayShotPanel : public SCompoundWidget
 {

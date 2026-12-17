@@ -74,8 +74,22 @@ bool FLaunchMonitorReplayTest::RunTest(const FString& Parameters)
     {
         TestFalse(TEXT("Preset name present"), Names[Index].IsEmpty());
         TestFalse(TEXT("Preset decodes for description"), Subsystem->GetReplayShotDescription(Index).IsEmpty());
+        // Reading a preset's values fires no shot, and they are the ones it then delivers.
+        const int32 Delivered = Shots.Num();
+        FLaunchMonitorShot Preset;
+        TestTrue(TEXT("Preset values readable"), UOpenLaunchMonitorSubsystem::GetReplayShot(Index, Preset));
+        TestEqual(TEXT("Reading a preset does not fire it"), Shots.Num(), Delivered);
         TestTrue(TEXT("Each preset delivers"), Subsystem->InjectReplayShotAt(Index));
+        const FLaunchMonitorShot& Hit = Shots.Last();
+        TestEqual(Names[Index] + TEXT(" speed"), Preset.BallSpeedMps, Hit.BallSpeedMps);
+        TestEqual(Names[Index] + TEXT(" VLA"), Preset.VerticalLaunchDeg, Hit.VerticalLaunchDeg);
+        TestEqual(Names[Index] + TEXT(" HLA"), Preset.HorizontalLaunchDeg, Hit.HorizontalLaunchDeg);
+        TestEqual(Names[Index] + TEXT(" spin"), Preset.TotalSpinRpm, Hit.TotalSpinRpm);
+        TestEqual(Names[Index] + TEXT(" axis"), Preset.SpinAxisDeg, Hit.SpinAxisDeg);
     }
+    FLaunchMonitorShot Outside;
+    TestFalse(TEXT("No values before the catalog"), UOpenLaunchMonitorSubsystem::GetReplayShot(-1, Outside));
+    TestFalse(TEXT("No values past the catalog"), UOpenLaunchMonitorSubsystem::GetReplayShot(Names.Num(), Outside));
     // The last two presets: the straight putt with no spin, then the same putt with backspin, which skids.
     const FLaunchMonitorShot Straight = Shots[Shots.Num() - 2];
     TestEqual(TEXT("Straight putt name"), Names[Names.Num() - 2], FString(TEXT("Straight putt - 5 mph")));
