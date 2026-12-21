@@ -49,7 +49,7 @@ namespace OpenFairway
         /** Normalizes BackSpin/SideSpin and TotalSpin/SpinAxis; measured components win when they disagree. */
         OPENFAIRWAYPHYSICS_API FShotSpin ParseSpin(const FLaunchData& Launch);
 
-        /** Converts launch data to velocity and spin; a putt with no measured spin leaves the face rolling. */
+        /** Converts launch data to velocity and spin; a putt with no measured spin leaves the face sliding (GolfPhysics::LaunchSpin). */
         OPENFAIRWAYPHYSICS_API FLaunchVectors BuildLaunchVectors(float SpeedMph, float VerticalLaunchDeg, float HorizontalLaunchDeg, float BackSpinRpm,
             float SideSpinRpm);
 

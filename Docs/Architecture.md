@@ -381,7 +381,7 @@ while on. Clicks between and below the tools reach the map. The tools are the gr
 
 **Green grid.** `AGreenGrid` (`Private/GreenGrid/`) lays a 1 m grid over the current hole's green. Its lines are a
 height map of the green: red on its lowest ground, yellow halfway up, blue on its highest, and white where it is flat.
-A white dot runs down every sloping edge.
+A short white glow runs down every sloping edge.
 - **Layout.** `GreenGrid::Build` is pure. It takes the cup, a direction and two callbacks: whether a point is on the
   green, and the ground's height there.
   - It fills the grid outwards from the cup's node across points on the green, within 40 m and 4,000 points, so
@@ -390,11 +390,13 @@ A white dot runs down every sloping edge.
     the lines cross (`GreenGrid::HeightColor`). The colour blends in sRGB from red through orange and yellow to blue.
     Where the ground is flatter than 0.75 % it pales towards white, and it is all white below 0.3 %. The colours belong
     to the green, so they are the same from any view and for any putt.
-  - The line mesh carries them as vertex colours, linear and computed once per layout on the worker.
-    `M_TargetRingLine` multiplies its `Color` by the vertex colour; the grid sets `Color` to white.
-  - Every 1 m edge that falls at least 0.3 % gets one dot. The dot runs from the edge's high end to its low end and
-    starts again. Its speed rises with the edge's grade along a quadratic curve (`GreenGrid::DotSpeed`): from still at
-    0.3 % to full speed at 4 %.
+  - The line mesh carries them as vertex colours, linear and computed once per layout on the worker. On the lines they
+    are paled 40 % toward white (in sRGB) and drawn half opaque, so the grid sits softly on the turf; the hole map's
+    heat map keeps the full colours. `M_TargetRingLine` multiplies its `Color` by the vertex colour; the grid sets
+    `Color` to white.
+  - Every 1 m edge that falls at least 0.3 % gets one glow, a 10 cm stretch of line. The glow slides in at the edge's
+    high end, runs to its low end, slides out and starts again (`GreenGrid::GlowSpan`). Its speed rises with the edge's
+    grade along a quadratic curve (`GreenGrid::GlowSpeed`): from still at 0.3 % to full speed at 4 %.
   - The look constants are in `GreenGrid/GreenGridLook.h`.
 - **Where.** The game mode updates the grid ten times a second with the hole's own cup (`GetOriginalCup`), so a
   Training drill's target out on the range leaves it on the green. One line passes through the cup. While the ball
@@ -405,13 +407,19 @@ A white dot runs down every sloping edge.
   - A `UE::Tasks` worker samples `SurfaceAt` and `HeightAt` in that window, as the hole map does, and builds the meshes.
   - The log line `Green grid published …` gives the worker's time and each game-thread step.
   - A terrain without a definition gets no grid.
-- **Drawing.** Lines and dots are two procedural meshes with `M_TargetRingLine`, which keeps thin lines at least two
-  pixels wide. The dots use the same material, so they draw in the same pass and sort above the lines.
+- **Drawing.** Lines and glows are two procedural meshes with `M_TargetRingLine`, which keeps thin lines at least two
+  pixels wide. The glows use the same material, so they draw in the same pass and sort above the lines.
   - The grid is drawn at full strength while the camera or the ball waiting at address is within 100 ft (30.5 m) of
     the cup, and fades out over the next 10 ft. The ball counts because the camera stands back from it. The layout
     still builds farther out, so it is ready on arrival.
-  - Dots face the camera and keep a minimum size on screen.
-  - Dots move on real time, so fast-forward does not hurry them.
+  - A glow is a ribbon along its edge, as wide as a line (2 cm, at least 2 px on screen), so it stays inside it. It
+    fades into the line all round, so it has no hard edge. Along its length, its vertex alpha is a sin² bell, nothing
+    at both ends and full only in the middle, and the material multiplies that into its opacity. Across it, the glows'
+    `Softness` of 1 fades it from its middle. Each tick moves only its vertices.
+  - A glow on a line running away from the camera would be foreshortened to a dot. Each tick lengthens it by 1 / sin
+    of the angle between its edge and the view, up to 5× (`GreenGrid::GlowStretch`). It then looks about as long as
+    one on a line across the view. It keeps its pass's time, so a stretched glow runs a little faster.
+  - Glows move on real time, so fast-forward does not hurry them.
   - Neither mesh is in the hole map's scene capture.
 - **Switch.** The map tool calls `AUOpenGolfGameMode::SetGreenGridShown`. The grid is on in every new world and the
   choice is not saved.

@@ -44,8 +44,8 @@ namespace OpenFairwayGameplayPins
         {TEXT("along_ground"), ESurface::Fairway, 60.0f, 0.0f, 0.0f, 1500.0f, 0.0f, 0, 0, 0, 0, 0.0000f, 58.6415f, 0.0000f, 0.0700f, 0.0000f, 0.0000f, 0},
         {TEXT("wedge"), ESurface::Green, 66.4f, 23.2f, -1.4f, 6399.0f, 793.0f, 0, 0, 0, 0, 69.4685f, 69.4668f, 0.3173f, 30.9239f, 3.2611f, 35.9741f, 1},
         {TEXT("checked"), ESurface::Green, 75.054704f, 38.503029f, 1.3455229f, 10500.78f, 699.26617f, 0, 0, 0, 0, 82.0930f, 80.5834f, 3.7904f, 82.2091f, 4.9946f, 55.9247f, 1},
-        {TEXT("putt"), ESurface::Green, 8.0f, 1.5f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 0, 0.0739f, 11.8774f, 0.0000f, 0.0714f, 0.0189f, 1.5007f, 0},
-        {TEXT("putt_sidehill"), ESurface::Green, 6.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 2.0f, 0.0000f, 7.0255f, -0.9473f, 0.0700f, 0.0000f, 0.0000f, 0},
+        {TEXT("putt"), ESurface::Green, 8.0f, 1.5f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 0, 0.0744f, 6.6928f, 0.0000f, 0.0714f, 0.0190f, 1.5005f, 0},
+        {TEXT("putt_sidehill"), ESurface::Green, 6.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 2.0f, 0.0000f, 3.8810f, -0.5263f, 0.0700f, 0.0000f, 0.0000f, 0},
         {TEXT("approach_mid_iron"), ESurface::Rough, 93.9f, 22.9f, -2.6f, 5375.0f, 0.0f, 0, 0, 0, 0, 123.9325f, 125.6510f, -5.6999f, 72.5921f, 5.1499f, 46.8743f, 1},
         {TEXT("approach_mid_iron"), ESurface::Sand, 93.9f, 22.9f, -2.6f, 5375.0f, 0.0f, 0, 0, 0, 0, 123.9325f, 123.9325f, -5.6220f, 72.5921f, 5.1499f, 46.8743f, 2},
         {TEXT("sand_chip"), ESurface::Sand, 30.0f, 30.0f, 0.0f, 5000.0f, 0.0f, 0, 0, 0, 0, 16.9053f, 16.9053f, 0.0000f, 7.9708f, 1.4673f, 33.0186f, 2},
@@ -55,6 +55,11 @@ namespace OpenFairwayGameplayPins
         {TEXT("drive_headwind"), ESurface::Fairway, 150.0f, 12.5f, 1.5f, 2300.0f, -400.0f, 15.0f, 0.0f, 0, 0, 227.3537f, 232.7295f, -14.7091f, 96.5120f, 6.7733f, 47.0045f, 2},
         {TEXT("iron_crosswind"), ESurface::Fairway, 120.0f, 16.3f, 0.0f, 7097.0f, 0.0f, 10.0f, 90.0f, 0, 0, 167.4254f, 169.0877f, -15.8909f, 97.1418f, 6.2767f, 48.4306f, 1},
         {TEXT("drive_hot_high"), ESurface::Fairway, 150.0f, 12.5f, 1.5f, 2300.0f, -400.0f, 0, 0, 1, 0, 257.7233f, 281.2327f, -9.0277f, 74.5454f, 5.7924f, 29.6597f, 1},
+        // No measured spin off the green: a putt from the fringe and a low bump skid from the face (GolfPhysics::LaunchSpin);
+        // a lofted chip leaves with no spin at all.
+        {TEXT("putt_fringe"), ESurface::Fringe, 8.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 0, 0.0000f, 2.9623f, 0.0000f, 0.0700f, 0.0000f, 0.0000f, 0},
+        {TEXT("bump_nospin"), ESurface::Fairway, 25.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 0, 2.3399f, 14.2498f, 0.0000f, 0.2241f, 0.1936f, 5.0492f, 0},
+        {TEXT("chip_nospin"), ESurface::Fairway, 20.0f, 20.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 0, 5.5891f, 11.2204f, 0.0000f, 1.6142f, 0.6195f, 20.4482f, 1},
     };
 
     struct FStimpPin

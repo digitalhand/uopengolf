@@ -72,16 +72,17 @@ def texture_name(path, prefix="T_"):
     return names.source_texture(Path(path).stem, prefix)
 
 
-def import_texture(path, folder, role, normal=None, opengl_normals=True, reuse=False, prefix="T_", name=None):
+def import_texture(path, folder, role, normal=None, opengl_normals=True, reuse=False, prefix="T_", name=None,
+                   max_size=None):
     """Import a texture with settings for its role; reuse an existing import when asked. name overrides the asset
-    name that texture_name gives the file."""
+    name that texture_name gives the file, and max_size the role's size cap (MAX_SIZE)."""
     name = name or texture_name(path, prefix)
     existing = a.asset_path(folder, name)
     if reuse and ue.EditorAssetLibrary.does_asset_exist(existing):
         return required(existing)
     texture = a.import_asset(path, folder, name)
     texture.set_editor_property("srgb", role.startswith("albedo"))
-    texture.set_editor_property("max_texture_size", MAX_SIZE[role])
+    texture.set_editor_property("max_texture_size", max_size or MAX_SIZE[role])
     if role == "normal":
         texture.set_editor_property("compression_settings", ue.TextureCompressionSettings.TC_NORMALMAP)
         texture.set_editor_property("flip_green_channel", opengl_normals)

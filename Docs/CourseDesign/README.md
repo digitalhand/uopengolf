@@ -277,8 +277,8 @@ need its terrain, surface classification, tee and pin placement and course metad
 **Landscape heightfields** remain untested here. Their physical-material and collision behaviour would need
 validation before a Landscape-based course route could be adopted.
 
-When reading Epic documentation, select **Unreal 5.8** to match this repository's documented
-5.8.4 baseline; unversioned documentation links can default to newer engine versions.
+When reading Epic documentation, select **Unreal 5.9** to match this repository's documented
+5.9.0 baseline; unversioned documentation links can default to newer engine versions.
 
 ## What Infinite Tees simplifies
 

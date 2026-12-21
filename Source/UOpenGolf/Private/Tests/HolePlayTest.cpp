@@ -148,7 +148,7 @@ public:
             // A putt that misses the cup by more than its radius stays out.
             Mode->PlaceBallAt(GreenSpot(100, 0));
             Ball->AimYawDeg += 5.0f;
-            Ball->Launch(Putt(3.0f));
+            Ball->Launch(Putt(4.1f));
             ++Stage;
             return false;
         case 3:
@@ -156,7 +156,7 @@ public:
                 return false;
             Test->TestFalse(TEXT("A putt off line misses"), Ball->IsHoled());
             Mode->PlaceBallAt(GreenSpot(100, 0));
-            Ball->Launch(Putt(3.0f));
+            Ball->Launch(Putt(4.1f));
             ++Stage;
             return false;
         case 4:

@@ -43,6 +43,12 @@ bool FOpenFairwayFairwayStimpTest::RunTest(const FString& Parameters)
             GreenSpeed::StimpmeterSpeedMps), MetersPerFoot, 0.025f);
     }
 
+    // The green's collar reads a fixed four feet, whatever the fairway setting.
+    const FSurfaceSettings Fringe = Shot.ResolveSurface(ESurface::Fringe, Default);
+    const float FringeRoll = RollMeters(Fringe, GreenSpeed::StimpmeterSpeedMps);
+    AddInfo(FString::Printf(TEXT("Fringe: rolling friction %.4f, stimp %.2f ft"), Fringe.RollingFriction, FringeRoll / MetersPerFoot));
+    TestEqual(TEXT("Fringe measures four feet"), FringeRoll, TurfSpeed::FringeStimpFeet * MetersPerFoot, 0.1f);
+
     // Only the fairway follows the setting: every other surface, and the fairway's grass drag, stay as they were.
     FBallPhysicsProfile Fast;
     Fast.FairwayStimpFeet = 6.0f;

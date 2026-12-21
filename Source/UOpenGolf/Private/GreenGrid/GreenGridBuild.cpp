@@ -106,17 +106,31 @@ FLinearColor GreenGrid::HeightColor(double Height01, double Grade, double FlatGr
         FColor(Channel(From.R, To.R, FlatColor.R), Channel(From.G, To.G, FlatColor.G), Channel(From.B, To.B, FlatColor.B)));
 }
 
-double GreenGrid::DotSpeed(double Grade, double FlatGrade)
+double GreenGrid::GlowSpeed(double Grade, double FlatGrade)
 {
     using namespace GreenGridLook;
-    const double Steepness = FMath::Clamp((Grade - FlatGrade) / FMath::Max(DotFullSpeedGrade - FlatGrade, UE_SMALL_NUMBER), 0.0, 1.0);
-    return DotMaxSpeedCm * FMath::Pow(Steepness, DotSpeedCurve);
+    const double Steepness = FMath::Clamp((Grade - FlatGrade) / FMath::Max(GlowFullSpeedGrade - FlatGrade, UE_SMALL_NUMBER), 0.0, 1.0);
+    return GlowMaxSpeedCm * FMath::Pow(Steepness, GlowSpeedCurve);
 }
 
-double GreenGrid::DotPhase(FIntPoint Node, int32 Direction)
+double GreenGrid::GlowPhase(FIntPoint Node, int32 Direction)
 {
     const uint32 Hash = MurmurFinalize32(HashCombineFast(GetTypeHash(Node), uint32(Direction + 1) * 0x9E3779B9u));
     return Hash / 4294967296.0;
+}
+
+FVector2D GreenGrid::GlowSpan(double Run, double EdgeCm, double LengthCm)
+{
+    const double Edge = FMath::Max(EdgeCm, 0.0), Length = FMath::Max(LengthCm, 0.0);
+    const double Head = FMath::Clamp(Run, 0.0, 1.0) * (Edge + Length);
+    return FVector2D(FMath::Clamp(Head - Length, 0.0, Edge), FMath::Clamp(Head, 0.0, Edge));
+}
+
+double GreenGrid::GlowStretch(const FVector& Along, const FVector& ToGlow, double MaxStretch)
+{
+    const double Max = FMath::Max(MaxStretch, 1.0);
+    const double Sine = FVector::CrossProduct(Along.GetSafeNormal(), ToGlow.GetSafeNormal()).Size();
+    return 1.0 / FMath::Max(Sine, 1.0 / Max);
 }
 
 GreenGrid::FLayout GreenGrid::Build(const FParams& Params, FIsGreen IsGreen, FHeight HeightCm)
@@ -233,7 +247,7 @@ GreenGrid::FLayout GreenGrid::Build(const FParams& Params, FIsGreen IsGreen, FHe
         AddLine(false, Column.Key, Column.Value);
     ColourStrips(Layout, Grades, Params);
 
-    // Dots: one on every edge between two filled points that is on the green all along and falls at least FlatGrade.
+    // Glows: one on every edge between two filled points that is on the green all along and falls at least FlatGrade.
     struct FCandidate
     {
         FFlow Flow;
@@ -257,8 +271,8 @@ GreenGrid::FLayout GreenGrid::Build(const FParams& Params, FIsGreen IsGreen, FHe
             FCandidate Candidate;
             FFlow& Flow = Candidate.Flow;
             Flow.Grade = Grade;
-            Flow.SpeedCmPerS = DotSpeed(Grade, Params.FlatGrade);
-            Flow.Phase = DotPhase(Node.Key, Direction);
+            Flow.SpeedCmPerS = GlowSpeed(Grade, Params.FlatGrade);
+            Flow.Phase = GlowPhase(Node.Key, Direction);
             bool bOnGreen = true;
             for (int32 Sample = 0; Sample <= PerSquare && bOnGreen; ++Sample)
             {
@@ -272,10 +286,10 @@ GreenGrid::FLayout GreenGrid::Build(const FParams& Params, FIsGreen IsGreen, FHe
             Candidates.Add(MoveTemp(Candidate));
         }
     }
-    if (Candidates.Num() > Params.MaxDots)
+    if (Candidates.Num() > Params.MaxGlows)
     {
         Candidates.Sort([](const FCandidate& Left, const FCandidate& Right) { return Left.DistanceSquared < Right.DistanceSquared; });
-        Candidates.SetNum(FMath::Max(Params.MaxDots, 0));
+        Candidates.SetNum(FMath::Max(Params.MaxGlows, 0));
     }
     Layout.Flows.Reserve(Candidates.Num());
     for (FCandidate& Candidate : Candidates)

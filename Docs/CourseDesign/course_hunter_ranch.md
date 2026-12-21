@@ -97,8 +97,7 @@ equal a straight line from an arbitrary tee point to the green centre.
    documentation matching your installed version; the processing references below use 3.44.
 2. Install Blender from [blender.org](https://www.blender.org/download/) and record its version.
    This workflow uses built-in mesh editing and displacement; OPCD is optional later study.
-3. Use the Unreal version documented by this repository. Its existing research guide records
-   a 5.8.4 baseline; check the current project before installing another version.
+3. Use Unreal Engine 5.9 as specified by the project descriptor.
 4. Create a working directory outside source control for the potentially large source data:
 
 ```text

@@ -4,9 +4,9 @@
 
 ### Windows
 
-- Unreal Engine **5.8.4**, including its C++ development components.
+- Unreal Engine **5.9**, including its C++ development components.
 - Visual Studio 2022 **17.14 or later** with Game development with C++, MSVC v143,
-  and a Windows SDK compatible with Unreal 5.8.
+  and a Windows SDK compatible with Unreal 5.9.
 - Git with Git LFS. Git for Windows includes it; run `git lfs install` once.
 - Windows PowerShell 5.1 or PowerShell 7; smoke report checks use Unreal's bundled Python.
 - The Windows SDK's C++/WinRT headers (`Include/<version>/cppwinrt`), installed with
@@ -23,7 +23,7 @@ component and retry.
 
 ### Linux
 
-- A Linux Unreal Engine **5.8.4** installation or source build, with the engine's
+- A Linux Unreal Engine **5.9** installation or source build, with the engine's
   supported Clang toolchain and required system dependencies. Obtain the engine separately.
 - Bash, Python 3, and GNU coreutils (`timeout`, `mktemp`).
 - Git with Git LFS (for example `sudo apt install git-lfs`); run `git lfs install` once.
@@ -31,7 +31,7 @@ component and retry.
   The smoke command uses `-nullrhi` and does not test rendering.
 
 Follow Epic's [Linux development requirements](https://dev.epicgames.com/documentation/en-us/unreal-engine/linux-development-requirements-for-unreal-engine)
-for the engine version being used. The project targets 5.8.4; see phase status for dated platform evidence.
+for the engine version being used. See phase status for dated platform evidence.
 
 Bluetooth and BlueZ are **not needed to build**. Connecting a Square Home on Linux needs a
 running BlueZ (`bluetoothd`) and a user allowed to use it; `libsystemd.so.0` is loaded at runtime.
@@ -54,8 +54,9 @@ Building, packaging, testing and editor setup for working on the project.
 ### Build, run, and test
 
 Run commands from the repository root. Windows scripts also accept `-EngineRoot PATH`;
-Linux scripts accept `--engine-root PATH`. Windows falls back to the standard
-`Program Files/Epic Games/UE_5.8` location when `UE_ROOT` is unset.
+Linux scripts accept `--engine-root PATH`. When `UE_ROOT` is unset, the Windows script
+reads the engine version from `UOpenGolf.uproject` and looks for `Epic Games/UE_5.9`
+under Program Files and your user profile.
 
 Use the scripts below when building from a fresh clone. They locate `UOpenGolf.uproject`
 relative to the script. `ue.sh projectfiles` also writes a root `Makefile` holding this
@@ -170,7 +171,7 @@ The underlying command, if you need different options (Windows shown; on Linux u
 `Engine/Build/BatchFiles/RunUAT.sh` and `-platform=Linux`):
 
 ```powershell
-$ue = if ($env:UE_ROOT) { $env:UE_ROOT } else { 'C:\Program Files\Epic Games\UE_5.8' }
+$ue = & ./Assets/Scripts/resolve_engine.ps1
 & "$ue\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=$PWD\UOpenGolf.uproject" `
   -platform=Win64 -clientconfig=Development -build -cook -stage -pak -archive `
   "-archivedirectory=$PWD\Packaged" -nop4 -utf8output -unattended
@@ -198,12 +199,8 @@ does not render or connect hardware.
 
 ### Engine version warning
 
-The project uses `"EngineAssociation": "5.8"`; this is the normal release association
-for Unreal **5.8.4**, not a request to downgrade to 5.8.0. The original map was
-generated with 5.8.3. Do not change the association to `5.8.4` merely to match the
-patch number: it identifies a registered engine installation. Patch updates within 5.8
-(for example 5.8.3 to 5.8.4) keep the same association; the package check requires the
-exact patch named in `Assets/Scripts/check_package_runner.py`.
+The project uses `"EngineAssociation": "5.9"` to identify the registered Unreal 5.9
+installation. Patch updates within 5.9 keep the same association.
 
 Unreal's project browser shows "This project was made with a different version"
 when the project's engine identifier differs from the running editor's identifier.
@@ -213,15 +210,15 @@ or registered under a custom identifier.
 Select the intended engine explicitly and launch directly after building:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File Assets/Scripts/ue.ps1 Build -EngineRoot 'C:\Program Files\Epic Games\UE_5.8'
-powershell -NoProfile -ExecutionPolicy Bypass -File Assets/Scripts/ue.ps1 Editor -EngineRoot 'C:\Program Files\Epic Games\UE_5.8'
+powershell -NoProfile -ExecutionPolicy Bypass -File Assets/Scripts/ue.ps1 Build -EngineRoot 'C:\Program Files\Epic Games\UE_5.9'
+powershell -NoProfile -ExecutionPolicy Bypass -File Assets/Scripts/ue.ps1 Editor -EngineRoot 'C:\Program Files\Epic Games\UE_5.9'
 ```
 
 This bypasses the project browser's identifier-based conversion prompt. If already
-in that browser, first confirm **Help > About Unreal Editor** reports 5.8.4; then
+in that browser, first confirm **Help > About Unreal Editor** reports 5.9; then
 **More Options > Skip conversion** avoids changing the project for this association
 mismatch. For persistent Explorer/browser association, use the `.uproject` file's
-**Switch Unreal Engine version** action, if available, and select the actual 5.8
+**Switch Unreal Engine version** action, if available, and select the actual 5.9
 installation. Keep machine-specific identifiers out of shared project changes.
 
 Opening still requires a successful C++ build. A missing-module or NetFxSDK error

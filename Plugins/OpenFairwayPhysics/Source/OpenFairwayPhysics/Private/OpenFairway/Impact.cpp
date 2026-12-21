@@ -229,7 +229,8 @@ namespace OpenFairway
         const FVector3f Normal = ValidNormal(InNormal);
         const float NormalSpeed = Dot(Velocity, Normal);
         const FVector3f Tangent = Velocity - NormalSpeed * Normal;
-        const float Rolling = (1.0f - ImpactDetail::LandingWeight(FMath::Abs(NormalSpeed), Profile)) *
+        // A putt leaves the face sliding, with a twentieth of its rolling spin (PuttLaunchRollShare).
+        const float Rolling = PuttLaunchRollShare * (1.0f - ImpactDetail::LandingWeight(FMath::Abs(NormalSpeed), Profile)) *
                               (1.0f - RampUp(Tangent.Size(), PuttSpeedRampStartMps, PuttSpeedRampEndMps));
         return Rolling <= 0.0f ? FVector3f::ZeroVector : Rolling * Cross(Normal, Tangent) / Radius;
     }

@@ -24,10 +24,14 @@ $project = Join-Path $projectRoot 'UOpenGolf.uproject'
 if ($ReleaseVersion -and $Action -ne 'Package') { throw '-ReleaseVersion only applies to Package.' }
 
 try {
-    if (-not $EngineRoot) {
-        $EngineRoot = Join-Path $env:ProgramFiles 'Epic Games\UE_5.8'
+    $resolver = Join-Path $PSScriptRoot 'resolve_engine.ps1'
+    if ($Action -in @('Package', 'Smoke', 'Test')) {
+        $tools = & $resolver -EngineRoot $EngineRoot -WithPython
+        $EngineRoot = $tools.Root
+        $python = $tools.Python
+    } else {
+        $EngineRoot = & $resolver -EngineRoot $EngineRoot
     }
-    $EngineRoot = (Resolve-Path -LiteralPath $EngineRoot).Path
     $editor = Join-Path $EngineRoot 'Engine\Binaries\Win64\UnrealEditor.exe'
     $commandEditor = Join-Path $EngineRoot 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
     $build = Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
@@ -47,7 +51,7 @@ try {
                 -Compiler=VisualStudio2022 -NoExecCodeGenActions "-OutputDir=$output" `
                 '-OutputFilename=compileCommands_UOpenGolf.json' "-Log=$logs\CompileDatabase.log"
             if ($LASTEXITCODE -ne 0) { throw "Compilation database generation failed (exit $LASTEXITCODE). See $logs\CompileDatabase.log" }
-            $entries = @(Get-Content -LiteralPath (Join-Path $output 'compileCommands_UOpenGolf.json') -Raw | ConvertFrom-Json)
+            $entries = Get-Content -LiteralPath (Join-Path $output 'compileCommands_UOpenGolf.json') -Raw | ConvertFrom-Json
             if ($entries.Count -eq 0) { throw 'Unreal generated an empty compilation database.' }
             Write-Host "Generated $($entries.Count) compile commands in $output\compileCommands_UOpenGolf.json"
         }
@@ -62,8 +66,6 @@ try {
         }
         'Package' {
             # Development package in Packaged\Windows, then a headless start check of the packaged game.
-            $python = Join-Path $EngineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
-            if (-not (Test-Path -LiteralPath $python)) { throw "Bundled Python not found: $python" }
             $runUat = Join-Path $EngineRoot 'Engine\Build\BatchFiles\RunUAT.bat'
             $packaged = Join-Path $projectRoot 'Packaged\Windows'
             # Never start-check a package left over from an earlier run.
@@ -127,8 +129,6 @@ try {
         { $_ -in 'Smoke', 'Test' } {
             # Smoke runs the startup tests and requires UOpenGolf; Test runs any prefix.
             $tests = if ($Action -eq 'Smoke') { 'UOpenGolf.Smoke' } else { $Filter }
-            $python = Join-Path $EngineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
-            if (-not (Test-Path -LiteralPath $python)) { throw "Bundled Python not found: $python" }
             $runId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
             $report = Join-Path $projectRoot "Saved\Automation\$runId"
             New-Item -ItemType Directory -Path $report -Force | Out-Null

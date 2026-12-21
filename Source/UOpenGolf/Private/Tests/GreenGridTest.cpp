@@ -93,7 +93,7 @@ namespace
             const SHoleMinimap& Minimap = static_cast<const SHoleMinimap&>(*Map);
             auto* Player = CastChecked<AUOpenGolfPlayerController>(World->GetFirstPlayerController());
             AUOpenGolfRange* Range = Mode->GetRange();
-            const bool bDrawn = Grid->GetLineMesh()->IsVisible() && Grid->GetDotMesh()->IsVisible();
+            const bool bDrawn = Grid->GetLineMesh()->IsVisible() && Grid->GetGlowMesh()->IsVisible();
             const double CameraToCupCm = Player->PlayerCameraManager
                 ? FVector::Dist(Player->PlayerCameraManager->GetCameraLocation(), Range->GetOriginalCup().Position)
                 : 0.0;
@@ -104,12 +104,12 @@ namespace
                 Test.TestTrue(TEXT("The grid is on by default"), Mode->IsGreenGridShown() && Grid->IsShown());
                 Test.TestTrue(TEXT("The grid is laid out for the hole's cup"),
                     Grid->GetPublishedCup().Equals(Range->GetOriginalCup().Position, 1.0));
-                Test.TestTrue(TEXT("The green's slopes give dots edges to run down"), Grid->GetDotCount() > 0);
+                Test.TestTrue(TEXT("The green's slopes give glows edges to run down"), Grid->GetGlowCount() > 0);
                 Test.TestTrue(TEXT("The hole map's capture leaves the grid out"),
-                    Grid->GetLineMesh()->bHiddenInSceneCapture && Grid->GetDotMesh()->bHiddenInSceneCapture);
+                    Grid->GetLineMesh()->bHiddenInSceneCapture && Grid->GetGlowMesh()->bHiddenInSceneCapture);
                 Test.TestTrue(TEXT("The tee view is beyond the grid's fade, 110 ft from the cup"),
                     CameraToCupCm > GreenGridLook::ShowWithinCm + GreenGridLook::ShowFadeCm);
-                Test.TestFalse(TEXT("From the tee the grid is not drawn"), Grid->GetLineMesh()->IsVisible() || Grid->GetDotMesh()->IsVisible());
+                Test.TestFalse(TEXT("From the tee the grid is not drawn"), Grid->GetLineMesh()->IsVisible() || Grid->GetGlowMesh()->IsVisible());
                 const FVector2D ToolCenter = RenderedPlay::PointOn(*Tool);
                 const FVector2D MapTopLeft = RenderedPlay::PointOn(*Map, {0, 0});
                 const FVector2D MapBottomRight = RenderedPlay::PointOn(*Map, {1, 1});
@@ -140,7 +140,7 @@ namespace
                 Test.TestNotNull(TEXT("The heat map has a picture of the green"), Minimap.GetHeatMap().GetBrush());
                 const double BallToCupCm = FVector::Dist2D(Mode->GetBall()->GetActorLocation(), Range->GetOriginalCup().Position);
                 Test.TestTrue(TEXT("The ball waits about 100 ft from the cup"), FMath::Abs(BallToCupCm - ApproachCm) < 30.0);
-                Test.TestTrue(TEXT("With the ball 100 ft out the grid's lines and dots are drawn"), bDrawn);
+                Test.TestTrue(TEXT("With the ball 100 ft out the grid's lines and glows are drawn"), bDrawn);
                 RenderedPlay::SaveWindowPng(Test, Window.ToSharedRef(), TEXT("GreenGrid-100ft.png"));
                 const FVector Cup = Range->GetOriginalCup().Position;
                 const FVector Back = (Range->GetTeeLocation() - Cup).GetSafeNormal2D().RotateAngleAxis(PuttTurnDeg, FVector::UpVector);
@@ -162,7 +162,7 @@ namespace
                 if (GetCurrentRunTime() < CheckAt)
                     return Wait(TEXT("the address camera to settle"));
                 Test.TestTrue(TEXT("The putt's view is within 100 ft of the cup"), CameraToCupCm < GreenGridLook::ShowWithinCm);
-                Test.TestTrue(TEXT("Within 100 ft the grid's lines and dots are drawn"), bDrawn);
+                Test.TestTrue(TEXT("Within 100 ft the grid's lines and glows are drawn"), bDrawn);
                 const TArray<FColor> Colours = LineColours(*Grid);
                 Test.TestEqual(TEXT("Every line vertex has a colour"), Colours.Num(), Grid->GetLineVertexCount());
                 // Linear values, as the vertex colours are stored: red on the green's low ground, green on its high ground.
@@ -181,7 +181,7 @@ namespace
             }
             case 3:
                 Test.TestFalse(TEXT("A click turns the grid off"), Mode->IsGreenGridShown() || Grid->IsShown());
-                Test.TestFalse(TEXT("A hidden grid draws nothing"), Grid->GetLineMesh()->IsVisible() || Grid->GetDotMesh()->IsVisible());
+                Test.TestFalse(TEXT("A hidden grid draws nothing"), Grid->GetLineMesh()->IsVisible() || Grid->GetGlowMesh()->IsVisible());
                 Test.TestEqual(TEXT("The click leaves the aim direction"), Player->GetAimYaw(), Yaw);
                 Test.TestEqual(TEXT("The click leaves the aim target"), Player->GetAimTargetDistanceCm(), Distance);
                 RenderedPlay::SaveWindowPng(Test, Window.ToSharedRef(), TEXT("GreenGrid-off.png"));

@@ -8,6 +8,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainTiledGrassTest, "UOpenGolf.Course.Terra
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainTiledGrassEdgeOverlapTest, "UOpenGolf.Course.Terrain.TiledGrassEdgeOverlap",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainGrassFillsMappedRoughTest, "UOpenGolf.Course.Terrain.GrassFillsMappedRough",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 namespace TerrainTiledGrassTestDetail
 {
@@ -423,6 +425,78 @@ bool FTerrainTiledGrassEdgeOverlapTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Scattered placement without an overlap succeeds"), D->Scatter(*P, nullptr, FlatGround, None, Error));
     P->EdgeOverlapM = static_cast<float>(Overlap);
     TestFalse(TEXT("An overlap on scattered placement is rejected"), D->Scatter(*P, nullptr, FlatGround, None, Error));
+    return true;
+}
+
+// A mapped rough is its hole's grass: the rough's band of blades, 5 m here, reaches all through it (bFillPlayBand),
+// and stops at the band everywhere else.
+bool FTerrainGrassFillsMappedRoughTest::RunTest(const FString& Parameters)
+{
+    using namespace TerrainTiledGrassTestDetail;
+    UOpenGolfTerrainDefinition* D = MakeDefinition();
+    UOpenGolfVegetationPreset* P = MakePreset();
+    auto* Mapped = NewObject<UOpenGolfSurfacePreset>();
+    Mapped->Surface = EOpenFairwaySurface::Rough;
+    FOpenGolfTerrainRegion Rough;
+    Rough.Surface = Mapped;
+    Rough.OutlineM = {{-8, -6}, {18, -6}, {18, 6}, {-8, 6}};  // Holds the fairway and reaches 12 m past it.
+    D->Regions.Insert(Rough, 0);  // Drawn first, so the fairway nests in it.
+    FString Error;
+    auto Beyond = [&](const TArray<FOpenGolfScatterPoint>& Points, double& OutFarthest)
+    {
+        int32 Count = 0;
+        OutFarthest = 0;
+        for (const auto& Point : Points)
+        {
+            const FVector2D Center = FVector2D(Point.Transform.GetLocation()) / 100;
+            const double FromPlay = D->DistanceFromPlay(Center);
+            Count += FromPlay > 5.5 ? 1 : 0;
+            if (D->PlayBandFill(Center) < -1e-6)
+                OutFarthest = FMath::Max(OutFarthest, FromPlay);
+        }
+        return Count;
+    };
+
+    TArray<FOpenGolfScatterPoint> Banded, Filled, FirstCut, Tufts;
+    double OutsideFarthest = 0;
+    TestTrue(TEXT("Fill without the flag succeeds"), D->Scatter(*P, nullptr, FlatGround, Banded, Error));
+    TestEqual(TEXT("Without bFillPlayBand the band stops at 5 m"), Beyond(Banded, OutsideFarthest), 0);
+    TestTrue(TEXT("Without the flag there is no fill to measure"), D->PlayBandFill(FVector2D(15, 0)) == TNumericLimits<double>::Lowest());
+
+    Mapped->bFillPlayBand = true;
+    TestEqual(TEXT("The fill is the distance to the rough's edge inside it"), D->PlayBandFill(FVector2D(15, 0)), 3.0, 1e-9);
+    TestEqual(TEXT("...and minus the distance outside it"), D->PlayBandFill(FVector2D(20, 0)), -2.0, 1e-9);
+    TestTrue(TEXT("Fill with a mapped rough succeeds"), D->Scatter(*P, nullptr, FlatGround, Filled, Error));
+    TestTrue(TEXT("Blades grow past the band inside the mapped rough"), Beyond(Filled, OutsideFarthest) > 50);
+    TestTrue(FString::Printf(TEXT("Outside it the band still stops at 5 m (farthest %.2f m)"), OutsideFarthest), OutsideFarthest <= 5.0 + 1e-6);
+    TSet<FIntPoint> Covered;
+    CoveredCells(*P, Filled, Covered);
+    int32 Samples = 0, Missed = 0;
+    for (double Y = -5.3; Y <= 5.3; Y += 0.1)
+        for (double X = 11.5; X <= 17.3; X += 0.1)
+        {
+            ++Samples;
+            Missed += Covered.Contains(SmallestCell(FVector2D(X, Y))) ? 0 : 1;
+        }
+    TestTrue(FString::Printf(TEXT("Tiles cover the mapped rough past the band (%d of %d samples missed)"), Missed, Samples), Missed <= Samples / 100);
+
+    // The first cut measures its band from the fairway alone: a mapped rough does not spread it.
+    P->bUseDistanceSurface = true;
+    P->DistanceSurface = EOpenFairwaySurface::Fairway;
+    TestTrue(TEXT("A fairway-measured band succeeds"), D->Scatter(*P, nullptr, FlatGround, FirstCut, Error));
+    bool bFromFairway = !FirstCut.IsEmpty();
+    for (const auto& Point : FirstCut)
+        bFromFairway &= D->DistanceFromSurface(FVector2D(Point.Transform.GetLocation()) / 100, EOpenFairwaySurface::Fairway) <= 5.0 + 1e-6;
+    TestTrue(TEXT("A band measured from one surface ignores the mapped rough"), bFromFairway);
+
+    // Scattered tufts take the same band.
+    P->bUseDistanceSurface = false;
+    P->PlacementPattern = EOpenGolfPlacementPattern::RandomSeparated;
+    P->MinimumSeparationM = 0.8f;
+    P->SpacingM = 0.8f;
+    TestTrue(TEXT("Scattered tufts succeed"), D->Scatter(*P, nullptr, FlatGround, Tufts, Error));
+    TestTrue(TEXT("Tufts grow past the band inside the mapped rough"), Beyond(Tufts, OutsideFarthest) > 20);
+    TestTrue(FString::Printf(TEXT("Tufts outside it stay in the band (farthest %.2f m)"), OutsideFarthest), OutsideFarthest <= 5.0 + 1e-6);
     return true;
 }
 #endif

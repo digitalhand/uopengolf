@@ -25,11 +25,21 @@ namespace OpenFairway
 
         /**
          * Tangential speed (m/s) that tells a putt from a ball struck along the ground: a 100 ft putt leaves the face at
-         * about 9 m/s. Below the start a launch with no measured spin rolls like a putt; from the end it is a topped or
+         * about 9 m/s. Below the start a launch with no measured spin starts like a putt; from the end it is a topped or
          * thin full shot. LaunchSpin and StruckAlongGroundWeight share the ramp.
          */
         constexpr float PuttSpeedRampStartMps = 12.0f;
         constexpr float PuttSpeedRampEndMps = 18.0f;
+
+        /**
+         * Share of its rolling spin a putt with no measured spin leaves the face with. The face sends the ball away
+         * sliding, with a few tens of rpm of roll against the ~900 rpm it rolls with at 2 m/s, and the green's grip
+         * turns it over in the first tenth or so of the putt, which costs it over a quarter of its pace. A launch
+         * monitor measures the pace off the face, so a putt started already rolling ran nearly twice as far as the
+         * same stroke does on a real green. A stimpmeter ball is rolling when it leaves the ramp; the green's stimp
+         * calibration (GreenSpeed::RollingFriction) is for that ball and does not go through LaunchSpin.
+         */
+        constexpr float PuttLaunchRollShare = 0.05f;
 
         /** Below this ground speed (m/s), with little rolling spin and a slope the turf holds, a ball stops. */
         constexpr float RestSpeedMps = 0.05f;
@@ -76,7 +86,10 @@ namespace OpenFairway
         OPENFAIRWAYPHYSICS_API bool CanRest(const FBallState& State, bool bSupported, const FVector3f& Normal, const FSurfaceSettings& Surface,
             const FRolloutProfile& Profile = FRolloutProfile());
 
-        /** Spin the ball leaves the club with: measured spin, or rolling spin for a putt with none measured. */
+        /**
+         * Spin the ball leaves the club with: measured spin, or for a putt with none measured PuttLaunchRollShare of its
+         * rolling spin, so it skids before it rolls.
+         */
         OPENFAIRWAYPHYSICS_API FVector3f LaunchSpin(const FVector3f& Velocity, const FVector3f& MeasuredSpin, const FVector3f& Normal, const FBounceProfile& Profile);
 
         /**

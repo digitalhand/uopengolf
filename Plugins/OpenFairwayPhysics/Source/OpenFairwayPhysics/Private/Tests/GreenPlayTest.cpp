@@ -35,7 +35,7 @@ namespace GreenPlayTestDetail
         return Launch;
     }
 
-    /** A putt with no measured spin: it leaves the face rolling. */
+    /** A putt with no measured spin: it leaves the face sliding and skids before it rolls (GolfPhysics::LaunchSpin). */
     FLaunchData MakePutt(float SpeedMph, float VlaDeg = 0.0f)
     {
         FLaunchData Launch;
@@ -43,6 +43,26 @@ namespace GreenPlayTestDetail
         Launch.VerticalLaunchDeg = VlaDeg;
         Launch.TotalSpinRpm = 0.0f;
         Launch.SpinAxisDeg = 0.0f;
+        return Launch;
+    }
+
+    /** A ball measured leaving already rolling, as one leaves a stimpmeter: topspin (negative backspin) of speed / radius. */
+    FLaunchData MakeRollingPutt(float SpeedMph)
+    {
+        FLaunchData Launch;
+        Launch.SpeedMph = SpeedMph;
+        Launch.VerticalLaunchDeg = 0.0f;
+        Launch.BackSpinRpm = -SpeedMph * MpsPerMph / GolfPhysics::Radius / GolfPhysics::RadPerRpm;
+        return Launch;
+    }
+
+    /** A putt with this much measured backspin (rpm). */
+    FLaunchData MakeSpunPutt(float SpeedMph, float BackSpinRpm)
+    {
+        FLaunchData Launch;
+        Launch.SpeedMph = SpeedMph;
+        Launch.VerticalLaunchDeg = 0.0f;
+        Launch.BackSpinRpm = BackSpinRpm;
         return Launch;
     }
 
@@ -82,6 +102,77 @@ namespace GreenPlayTestDetail
     {
         return Simulate(Putt, ESurface::Green, Profile).TotalM * FeetPerMeter;
     }
+
+    constexpr float MetersPerInch = MetersPerFoot / 12.0f;
+
+    /** How a putt's skid played out, read from the simulator's trace on level green. */
+    struct FSkid
+    {
+        /** True once the contact stopped slipping: the ball rolls. */
+        bool bRolls = false;
+        float TrueRollM = 0.0f;
+        float TrueRollTimeS = 0.0f;
+        float RollSpeedMps = 0.0f;
+        /** Speed 16 in out, where Quintic Ball Roll stops measuring. */
+        float SpeedAt16InMps = 0.0f;
+        /** Contact slip after the first ground step; -1 if the ball never touched the ground. */
+        float FirstGroundSlipMps = -1.0f;
+        float TotalM = 0.0f;
+    };
+
+    /** Plays the putt on level green and finds where it reaches true roll: the first ground step with no contact slip. */
+    FSkid TrueRoll(const FLaunchData& Putt, const FBallPhysicsProfile& Profile)
+    {
+        constexpr float RollingSlipMps = 0.01f;
+        FSkid Skid;
+        FShotSimulationOptions Options;
+        Options.Trace = [&Skid](const FPhysicsTraceSample& Sample)
+        {
+            const bool bGround = Sample.Phase == TEXT("Ground");
+            if (!bGround && Sample.Phase != TEXT("Flight"))
+            {
+                return;
+            }
+            if (Skid.SpeedAt16InMps == 0.0f && Sample.State.Position.X >= 16.0f * MetersPerInch)
+            {
+                Skid.SpeedAt16InMps = Sample.State.Velocity.Size();
+            }
+            if (!bGround)
+            {
+                return;
+            }
+            if (Skid.FirstGroundSlipMps < 0.0f)
+            {
+                Skid.FirstGroundSlipMps = Sample.SlipMps;
+            }
+            if (!Skid.bRolls && Sample.SlipMps < RollingSlipMps)
+            {
+                Skid.bRolls = true;
+                Skid.TrueRollM = Sample.State.Position.X;
+                Skid.TrueRollTimeS = Sample.TimeS;
+                Skid.RollSpeedMps = Sample.State.Velocity.Size();
+            }
+        };
+        Skid.TotalM = ShotSimulator::Simulate(Putt, ESurface::Green, Profile, FAirConditions(), ShotSimulator::DefaultMaxTimeSeconds,
+            FVector3f(0.0f, 1.0f, 0.0f), Options).TotalM;
+        return Skid;
+    }
+
+    /** Velocity of a launch at this speed (mph) and vertical angle (deg), along +X. */
+    FVector3f LaunchVelocity(float SpeedMph, float VlaDeg)
+    {
+        const float Speed = SpeedMph * MpsPerMph;
+        const float Angle = FMath::DegreesToRadians(VlaDeg);
+        return FVector3f(Speed * FMath::Cos(Angle), Speed * FMath::Sin(Angle), 0.0f);
+    }
+
+    /** Share of its rolling spin a launch with no measured spin leaves the face with, on level ground. */
+    float LaunchRollShare(const FVector3f& Velocity)
+    {
+        const FVector3f Up(0.0f, 1.0f, 0.0f);
+        const float Tangent = FVector3f(Velocity.X, 0.0f, Velocity.Z).Size();
+        return GolfPhysics::LaunchSpin(Velocity, FVector3f::ZeroVector, Up, FBounceProfile()).Size() * GolfPhysics::Radius / Tangent;
+    }
 } // namespace GreenPlayTestDetail
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOpenFairwayGreenPlayTest, "UOpenGolf.Physics.GreenPlay",
@@ -92,20 +183,112 @@ bool FOpenFairwayGreenPlayTest::RunTest(const FString& Parameters)
     using namespace GreenPlayTestDetail;
     constexpr float Stimp = GreenSpeed::DefaultStimpFeet;
 
-    // A putt at stimpmeter speed goes the stimp distance; faster putts meet more resistance than the square of the speed.
-    const float StimpPutt = RollFeet(MakePutt(GreenSpeed::StimpmeterSpeedMps / MpsPerMph), Ball());
-    TestEqual(TEXT("A stimpmeter-speed putt rolls the stimp distance"), StimpPutt, Stimp, Stimp * 0.08f);
+    // A ball leaving a stimpmeter is rolling, and goes the stimp distance; faster rolling balls meet more resistance than
+    // the square of the speed.
+    const float StimpPutt = RollFeet(MakeRollingPutt(GreenSpeed::StimpmeterSpeedMps / MpsPerMph), Ball());
+    TestEqual(TEXT("A ball rolling at stimpmeter speed rolls the stimp distance"), StimpPutt, Stimp, Stimp * 0.08f);
     for (float SpeedMph : {5.5f, 7.8f, 11.0f})
     {
-        const float Feet = RollFeet(MakePutt(SpeedMph), Ball());
+        const float Feet = RollFeet(MakeRollingPutt(SpeedMph), Ball());
         const float Squared = Stimp * FMath::Square(SpeedMph * MpsPerMph / GreenSpeed::StimpmeterSpeedMps);
-        AddInfo(FString::Printf(TEXT("%.1f mph putt rolls %.2f ft (%.2f ft at constant deceleration)"), SpeedMph, Feet, Squared));
-        TestTrue(FString::Printf(TEXT("%.1f mph putt meets speed-dependent resistance"), SpeedMph), Feet < Squared);
+        AddInfo(FString::Printf(TEXT("%.1f mph rolling ball rolls %.2f ft (%.2f ft at constant deceleration)"), SpeedMph, Feet, Squared));
+        TestTrue(FString::Printf(TEXT("%.1f mph rolling ball meets speed-dependent resistance"), SpeedMph), Feet < Squared);
     }
-    for (const auto& Roll : {TPair<float, float>(3.9f, 10.0f), TPair<float, float>(6.0f, 20.0f), TPair<float, float>(9.5f, 40.0f), TPair<float, float>(12.5f, 60.0f)})
+
+    // A putt with no measured spin leaves the face sliding: the green's grip turns it over, and it rolls on at about 5/7
+    // of its pace, so it goes about half as far as a ball already rolling at that speed.
+    for (float SpeedMph : {4.0f, 6.0f, 9.0f})
     {
-        AddInfo(FString::Printf(TEXT("%.1f mph putt on stimp 11 rolls %.1f ft (a common putting target: %.0f ft)"), Roll.Key,
-            RollFeet(MakePutt(Roll.Key), Ball(11.0f)), Roll.Value));
+        const float Skid = RollFeet(MakePutt(SpeedMph), Ball());
+        const float Rolling = RollFeet(MakeRollingPutt(SpeedMph), Ball());
+        AddInfo(FString::Printf(TEXT("%.1f mph putt: %.2f ft skidding from the face, %.2f ft started rolling (%.2f)"), SpeedMph, Skid, Rolling,
+            Skid / Rolling));
+        TestTrue(FString::Printf(TEXT("%.1f mph putt loses pace to its skid"), SpeedMph), Skid > 0.4f * Rolling && Skid < 0.65f * Rolling);
+    }
+    // A few rpm of measured spin either way plays about as a putt with none measured.
+    const float NoSpin = RollFeet(MakePutt(6.0f), Ball());
+    for (float BackSpinRpm : {20.0f, -40.0f})
+    {
+        const float Spun = RollFeet(MakeSpunPutt(6.0f, BackSpinRpm), Ball());
+        AddInfo(FString::Printf(TEXT("6 mph putt with %.0f rpm backspin measured: %.2f ft (none measured: %.2f ft)"), BackSpinRpm, Spun, NoSpin));
+        TestEqual(FString::Printf(TEXT("%.0f rpm measured plays as none measured"), BackSpinRpm), Spun, NoSpin, NoSpin * 0.1f);
+    }
+    // The manual shots' skid putt: 300 rpm of backspin skids longer and stops about a quarter shorter than none measured.
+    {
+        const float Straight = RollFeet(MakePutt(5.0f), Ball(10.0f));
+        const float Skid = RollFeet(MakeSpunPutt(5.0f, 300.0f), Ball(10.0f));
+        AddInfo(FString::Printf(TEXT("5 mph putt on stimp 10: %.2f ft with no spin, %.2f ft with 300 rpm backspin (%.2f)"), Straight, Skid, Skid / Straight));
+        TestTrue(TEXT("300 rpm of backspin stops a 5 mph putt 15-35% shorter"), Skid > 0.65f * Straight && Skid < 0.85f * Straight);
+    }
+    // A measured putt: Quintic Ball Roll's ten 12 ft putts by a top-60 tour pro on a flat stimp-11 green (Hurrion et al.,
+    // "Speed Changes Everything", WSCG 2016, Table 1). On average they left the face at 6.16 mph with 26 rpm of forward
+    // roll at 2.14 deg; 16 in out they were at 4.22 mph (4.05-4.46), and they reached true roll 19.1 in out (15-23 in).
+    {
+        FLaunchData Quintic;
+        Quintic.SpeedMph = 6.16f;
+        Quintic.VerticalLaunchDeg = 2.14f;
+        Quintic.BackSpinRpm = -26.43f;
+        Quintic.SideSpinRpm = 0.0f;
+        const FSkid Skid = TrueRoll(Quintic, Ball(11.0f));
+        const float LaunchMps = Quintic.SpeedMph * MpsPerMph;
+        const float SpeedDrop = 1.0f - Skid.RollSpeedMps / LaunchMps;
+        AddInfo(FString::Printf(TEXT("Quintic putt (6.16 mph, stimp 11): %.1f ft total (a 12 ft putt), %.2f mph at 16 in (4.05-4.46 measured), true roll at "
+                                     "%.1f in (15-23 measured) after %.3f s, %.0f%% speed drop to %.2f mph"),
+            Skid.TotalM * FeetPerMeter, Skid.SpeedAt16InMps / MpsPerMph, Skid.TrueRollM / MetersPerInch, Skid.TrueRollTimeS, SpeedDrop * 100.0f,
+            Skid.RollSpeedMps / MpsPerMph));
+        TestTrue(TEXT("The Quintic putt reaches true roll"), Skid.bRolls);
+        TestTrue(TEXT("The Quintic putt goes 12-16 ft: a 12 ft putt holed at tour pace"), Skid.TotalM * FeetPerMeter >= 12.0f && Skid.TotalM * FeetPerMeter <= 16.0f);
+        TestTrue(TEXT("The Quintic putt is at 4.0-4.6 mph 16 in out"),
+            Skid.SpeedAt16InMps / MpsPerMph >= 4.0f && Skid.SpeedAt16InMps / MpsPerMph <= 4.6f);
+        TestTrue(TEXT("The Quintic putt loses 25-35% of its pace before true roll"), SpeedDrop >= 0.25f && SpeedDrop <= 0.35f);
+        TestTrue(TEXT("The Quintic putt reaches true roll by 23 in"), Skid.bRolls && Skid.TrueRollM <= 23.0f * MetersPerInch);
+    }
+    // With no measured spin the roll speed is (5 v + 2 R w) / 7 of a solid sphere, about 0.73 of the launch speed, less
+    // what rolling resistance and grass drag take during the skid.
+    for (float SpeedMph : {4.0f, 6.0f, 9.0f})
+    {
+        const FSkid Skid = TrueRoll(MakePutt(SpeedMph), Ball());
+        const float Ratio = Skid.RollSpeedMps / (SpeedMph * MpsPerMph);
+        AddInfo(FString::Printf(TEXT("%.1f mph putt, no spin, stimp 10: true roll at %.1f in after %.3f s, at %.2f of launch speed; %.1f ft total"), SpeedMph,
+            Skid.TrueRollM / MetersPerInch, Skid.TrueRollTimeS, Ratio, Skid.TotalM * FeetPerMeter));
+        TestTrue(FString::Printf(TEXT("%.1f mph putt reaches true roll"), SpeedMph), Skid.bRolls);
+        TestTrue(FString::Printf(TEXT("%.1f mph putt rolls on at 0.65-0.735 of its launch speed"), SpeedMph), Ratio >= 0.65f && Ratio <= 0.735f);
+    }
+    {
+        const FSkid None = TrueRoll(MakePutt(5.0f), Ball());
+        const FSkid Back = TrueRoll(MakeSpunPutt(5.0f, 300.0f), Ball());
+        AddInfo(FString::Printf(TEXT("5 mph putt: true roll at %.1f in with no spin, %.1f in with 300 rpm backspin"), None.TrueRollM / MetersPerInch,
+            Back.TrueRollM / MetersPerInch));
+        TestTrue(TEXT("300 rpm of backspin skids longer than none"), None.bRolls && Back.bRolls && Back.TrueRollM > None.TrueRollM);
+        const FSkid Rolling = TrueRoll(MakeRollingPutt(6.0f), Ball());
+        TestTrue(FString::Printf(TEXT("A ball started rolling does not skid (slip %.4f m/s)"), Rolling.FirstGroundSlipMps),
+            Rolling.FirstGroundSlipMps >= 0.0f && Rolling.FirstGroundSlipMps < 0.01f);
+    }
+
+    // Which launches the skid start reaches: only those with no measured spin, close to the ground and under 18 m/s.
+    {
+        const FVector3f Up(0.0f, 1.0f, 0.0f);
+        const FVector3f Measured(0.0f, 0.0f, 3000.0f * GolfPhysics::RadPerRpm);
+        TestTrue(TEXT("Measured spin is used as given"), GolfPhysics::LaunchSpin(LaunchVelocity(25.0f, 18.0f), Measured, Up, FBounceProfile()).Equals(Measured));
+        TestEqual(TEXT("A putt with no measured spin leaves with PuttLaunchRollShare of its rolling spin"), LaunchRollShare(LaunchVelocity(6.0f, 0.0f)),
+            GolfPhysics::PuttLaunchRollShare, 1e-4f);
+        TestEqual(TEXT("A lofted chip with no measured spin leaves with none"), LaunchRollShare(LaunchVelocity(20.0f, 20.0f)), 0.0f);
+        TestEqual(TEXT("A full-speed launch along the ground with no measured spin leaves with none"), LaunchRollShare(LaunchVelocity(45.0f, 0.0f)), 0.0f);
+        float MaxShare = 0.0f;
+        for (float SpeedMph : {2.0f, 4.0f, 8.0f, 15.0f, 20.0f, 25.0f, 30.0f, 35.0f, 40.0f, 45.0f})
+        {
+            for (float VlaDeg : {-2.0f, 0.0f, 2.0f, 5.0f, 10.0f, 20.0f})
+            {
+                MaxShare = FMath::Max(MaxShare, LaunchRollShare(LaunchVelocity(SpeedMph, VlaDeg)));
+            }
+        }
+        TestTrue(FString::Printf(TEXT("No launch with no measured spin leaves with more than PuttLaunchRollShare of its rolling spin (%.4f)"), MaxShare),
+            MaxShare <= GolfPhysics::PuttLaunchRollShare + 1e-5f);
+    }
+    for (float SpeedMph : {3.9f, 6.0f, 9.5f, 12.5f})
+    {
+        AddInfo(FString::Printf(TEXT("%.1f mph putt on stimp 11 goes %.1f ft (%.1f ft started rolling)"), SpeedMph, RollFeet(MakePutt(SpeedMph), Ball(11.0f)),
+            RollFeet(MakeRollingPutt(SpeedMph), Ball(11.0f))));
     }
     const float Standard = RollFeet(MakePutt(6.0f), Ball());
     TestTrue(TEXT("A stimp-8 green rolls a putt under 90% as far"), RollFeet(MakePutt(6.0f), Ball(8.0f)) < Standard * 0.9f);

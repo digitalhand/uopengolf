@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: MIT
 import unittest
 
-from savanna_layout import CANOPY_RATIO, TREE_SETTINGS, ground_mask, mask_shortfall, tree_patches
+from savanna_layout import CANOPY_RATIO, TREE_SETTINGS, ground_mask, mask_shortfall, mask_size, tree_patches
 
 
 class LayoutTests(unittest.TestCase):
+    def test_a_course_mask_is_fine_enough_for_the_fade_in_power_of_two_sides(self):
+        self.assertEqual(mask_size((-1150, -1200), (1150, 1200)), (2048, 2048))  # Campestre: 1.12 x 1.17 m texels.
+        self.assertEqual(mask_size((0, 0), (500, 60)), (512, 64))
+        self.assertEqual(mask_size((0, 0), (20000, 100)), (4096, 128), "never past the largest side")
+
     def test_patches_repeat_and_have_gaps(self):
         patches = tree_patches()
         self.assertEqual(patches, tree_patches())
@@ -32,6 +37,16 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(mask[50 * 100 + 94], 0)
         self.assertTrue(70 < mask[50 * 100 + 74] < 180)  # middle of the 12-16 m fade
         self.assertEqual(mask, ground_mask([list(reversed(outline))], (-40, -40), (60, 60), 100, 100))
+
+    def test_a_mapped_rough_is_solid_rough_all_through_however_far_from_play(self):
+        outline = [(0, 0), (20, 0), (20, 20), (0, 20)]
+        rough = [(-10, -10), (50, -10), (50, 30), (-10, 30)]  # Reaches 30 m past the play.
+        plain = ground_mask([outline], (-40, -40), (60, 60), 100, 100)
+        mask = ground_mask([outline], (-40, -40), (60, 60), 100, 100, fills=[rough])
+        self.assertEqual(plain[50 * 100 + 85], 0)
+        self.assertEqual(mask[50 * 100 + 85], 255, "45 m east, inside the rough")
+        self.assertEqual(mask[50 * 100 + 92], 0, "52 m east, past its edge")
+        self.assertEqual(mask[50 * 100 + 71], 255, "the band round play is unchanged")
 
     def test_empty_mask_is_native_ground(self):
         self.assertEqual(ground_mask([], (-10, -10), (10, 10), 8, 8), bytes(64))

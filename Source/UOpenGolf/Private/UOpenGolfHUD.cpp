@@ -112,11 +112,11 @@ FString AUOpenGolfHUD::GetFlagDistanceLabel(const AUOpenGolfGameMode& Mode, cons
         if (!Player.GetBallPlacementPreview(Ground))
             return {};
         const bool bOnGreen = Ball->ResolveSurface(Ground.GetComponent(), Ground.PhysMaterial.Get()) == EOpenFairwaySurface::Green;
-        return GolfSettings::RoundDistance(Mode.DistanceToCupFromM(Ground.ImpactPoint), bOnGreen);
+        return GolfSettings::RoundDistance(Mode.DistanceToCupFromM(Ground.ImpactPoint), GolfSettings::ShortOnGreen(bOnGreen));
     }
     if (!Mode.IsCourseRound() && !Mode.IsPractice())
         return {};
-    return Ball->IsHoled() ? TEXT("In") : GolfSettings::RoundDistance(Mode.GetDistanceToCupM(), Ball->GetResult().Surface == EOpenFairwaySurface::Green);
+    return Ball->IsHoled() ? TEXT("In") : GolfSettings::RoundDistance(Mode.GetDistanceToCupM(), GolfSettings::ShortOnGreen(Ball->GetResult().Surface == EOpenFairwaySurface::Green));
 }
 
 void AUOpenGolfHUD::DrawHUD()

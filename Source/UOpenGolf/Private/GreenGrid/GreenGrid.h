@@ -9,7 +9,6 @@
 #include "GreenGrid.generated.h"
 
 class AOpenGolfTerrainArea;
-class APlayerCameraManager;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UOpenGolfTerrainDefinition;
@@ -45,10 +44,13 @@ struct FGreenGridBuilt
 {
     uint32 Generation = 0;
     FVector Origin = FVector::ZeroVector;
-    /** Every line, in its height colours. */
+    /** Every line, in its height colours paled toward white (GreenGridLook::LinePaleness). */
     FGreenGridSection Lines;
-    /** One fan per dot, every vertex at its dot's start until the first tick places them. */
-    FGreenGridSection Dots;
+    /**
+     * A GlowRows-row ribbon per glow, faded to nothing at both ends through the vertex alpha (a sin² bell); every vertex
+     * at its edge's high end until the first tick places them.
+     */
+    FGreenGridSection Glows;
     TArray<GreenGrid::FFlow> Flows;
     int32 Nodes = 0;
     bool bCapped = false;
@@ -58,14 +60,14 @@ struct FGreenGridBuilt
 /**
  * The green grid: square lines over the current hole's green, coloured as a height map of it (GreenGrid::HeightColor):
  * red on its lowest ground, yellow halfway up and blue on its highest, white where it is flat, the same from any view.
- * White dots run down every sloping edge, faster where it is steeper. A line passes through the cup and the grid turns
- * with the ball's line to the cup. It is drawn only while the camera or the ball at address is within
- * GreenGridLook::ShowWithinCm (100 ft) of the cup, and neither part is in the hole map's scene capture.
+ * White glows, short bright stretches of line, run down every sloping edge, faster where it is steeper. A line passes
+ * through the cup and the grid turns with the ball's line to the cup. It is drawn only while the camera or the ball at
+ * address is within GreenGridLook::ShowWithinCm (100 ft) of the cup, and neither part is in the hole map's scene capture.
  *
  * The game mode calls Update about ten times a second. A change of green, terrain or line (beyond RealignDeg) starts a
  * new layout: the game thread cuts the terrain definition down to the cup's surroundings
  * (UOpenGolfTerrainDefinition::MakeWindow) and a worker samples it, so no frame waits for the ground. A terrain without a
- * definition gets no grid. Dots move on real time, so fast-forward does not hurry them.
+ * definition gets no grid. Glows move on real time, so fast-forward does not hurry them.
  */
 UCLASS(Transient, NotPlaceable)
 class AGreenGrid : public AActor
@@ -93,7 +95,7 @@ public:
     /** There are lines on a green. */
     bool HasGrid() const { return LineVertexCount > 0; }
     int32 GetLineVertexCount() const { return LineVertexCount; }
-    int32 GetDotCount() const { return Flows.Num(); }
+    int32 GetGlowCount() const { return Flows.Num(); }
     /** How many layouts have been published, so a caller can tell whether a new one replaced what it saw. */
     uint32 GetPublishCount() const { return PublishCount; }
     /** The cup and line direction the lines on the ground were laid out for. */
@@ -102,7 +104,7 @@ public:
     const UProceduralMeshComponent* GetLineMesh() const { return Lines; }
     /** The lines as drawn, vertex colours included; null without a grid. */
     const FProcMeshSection* GetLineSection() const { return Lines->GetNumSections() > 0 ? Lines->GetProcMeshSection(0) : nullptr; }
-    const UProceduralMeshComponent* GetDotMesh() const { return Dots; }
+    const UProceduralMeshComponent* GetGlowMesh() const { return Glows; }
 
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
@@ -128,21 +130,24 @@ private:
     void Publish(FGreenGridBuilt& Built);
     void Clear();
     void ApplyVisibility();
-    /** Moves the dots along their edges and turns them to Camera, which looks from Eye. */
-    void UpdateDots(const APlayerCameraManager& Camera, const FVector& Eye);
+    /**
+     * Slides the glows along their edges (GreenGrid::GlowSpan), lengthening those seen end-on from Eye
+     * (GreenGrid::GlowStretch); the material keeps them wide enough on screen.
+     */
+    void UpdateGlows(const FVector& Eye);
     /**
      * Fades the grid with the distance to the cup from the camera or the ball waiting at address, whichever is nearer,
      * and hides it beyond ShowWithinCm + ShowFadeCm.
      */
     void UpdateNearness(const FVector& Eye);
-    /** Sets the lines' and dots' opacity for NearScale. */
+    /** Sets the lines' and glows' opacity for NearScale. */
     void ApplyOpacity();
     UMaterialInstanceDynamic* Tint(UProceduralMeshComponent& Mesh, int32 Section, const FLinearColor& Color, float Opacity);
 
     UPROPERTY()
     TObjectPtr<UGreenGridMesh> Lines;
     UPROPERTY()
-    TObjectPtr<UGreenGridMesh> Dots;
+    TObjectPtr<UGreenGridMesh> Glows;
     UPROPERTY()
     TObjectPtr<UMaterialInterface> LineMaterial;
     /** The terrain around the cup that the worker reads; kept alive until it finishes. */
@@ -164,7 +169,7 @@ private:
     /** The ball waiting at address, from the latest Update. */
     TOptional<FVector> AddressAt;
     TArray<GreenGrid::FFlow> Flows;
-    TArray<FVector> DotVertices;
-    /** The dots have been placed since the last layout, so their bounds cover the green. */
-    bool bDotsPlaced = false;
+    TArray<FVector> GlowVertices;
+    /** The glows have been placed since the last layout, so their bounds cover the green. */
+    bool bGlowsPlaced = false;
 };

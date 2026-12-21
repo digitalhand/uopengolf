@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The green grid's layout on its own, without a world: a round green rising to the east with a flat west end and a
-// bunker cut into it. Lines lie on the grid through the cup, stay on the green and reach its edge; dots run downhill,
+// bunker cut into it. Lines lie on the grid through the cup, stay on the green and reach its edge; glows run downhill,
 // faster where it is steeper, and keep off flat ground; lines are a height map of the green, red low, yellow halfway
 // and green high, and white where it is flat.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
@@ -70,7 +70,7 @@ bool FGreenGridBuildTest::RunTest(const FString&)
 {
     using namespace GreenGridBuildTestDetail;
     using GreenGrid::HeightColor;
-    using GreenGrid::DotSpeed;
+    using GreenGrid::GlowSpeed;
     using GreenGridLook::FlatGrade;
     const FLinearColor Low = FLinearColor::FromSRGBColor(GreenGridLook::LowColor);
     const FLinearColor Mid = FLinearColor::FromSRGBColor(GreenGridLook::MidColor);
@@ -100,12 +100,47 @@ bool FGreenGridBuildTest::RunTest(const FString&)
     const FColor Washed = SRGB(HeightColor(0.0, (FlatGrade + GreenGridLook::FullColourGrade) * 0.5));
     TestTrue(TEXT("Nearly flat ground is a paler colour"), Washed.G > SRGB(Low).G + 40 && Washed.G < 255 - 40);
 
-    TestEqual(TEXT("A dot on level ground stands still"), DotSpeed(GreenGridLook::FlatGrade), 0.0);
-    TestTrue(TEXT("A dot on a yellow (level) line barely moves"), DotSpeed(0.0075) < 2.0);
+    TestEqual(TEXT("A glow on level ground stands still"), GlowSpeed(GreenGridLook::FlatGrade), 0.0);
+    TestTrue(TEXT("A glow on a yellow (level) line barely moves"), GlowSpeed(0.0075) < 2.0);
     TestTrue(TEXT("Steeper edges run faster"),
-        DotSpeed(0.005) < DotSpeed(0.01) && DotSpeed(0.01) < DotSpeed(0.02) && DotSpeed(0.02) < DotSpeed(0.03));
-    TestTrue(TEXT("A 3% slope runs far faster than a 1% one"), DotSpeed(0.03) > 10 * DotSpeed(0.01));
-    TestEqual(TEXT("Steep edges run at the top speed"), DotSpeed(0.1), GreenGridLook::DotMaxSpeedCm);
+        GlowSpeed(0.005) < GlowSpeed(0.01) && GlowSpeed(0.01) < GlowSpeed(0.02) && GlowSpeed(0.02) < GlowSpeed(0.03));
+    TestTrue(TEXT("A 3% slope runs far faster than a 1% one"), GlowSpeed(0.03) > 10 * GlowSpeed(0.01));
+    TestEqual(TEXT("Steep edges run at the top speed"), GlowSpeed(0.1), GreenGridLook::GlowMaxSpeedCm);
+
+    // A glow slides in at its edge's high end and out at its low end.
+    using GreenGrid::GlowSpan;
+    constexpr double Edge = GreenGridLook::SpacingCm, Length = GreenGridLook::GlowLengthCm;
+    TestTrue(TEXT("A glow starts its pass with no length at the edge's high end"), GlowSpan(0.0).Equals(FVector2D(0, 0)));
+    TestTrue(TEXT("A glow ends its pass with no length at the edge's low end"), GlowSpan(1.0).Equals(FVector2D(Edge, Edge)));
+    const FVector2D Middle = GlowSpan(0.5);
+    TestTrue(TEXT("Mid-edge a glow has its whole length"), FMath::IsNearlyEqual(Middle.Y - Middle.X, Length, 1e-9)
+        && Middle.X > 0 && Middle.Y < Edge);
+    bool bOnEdge = true, bForward = true, bSmooth = true;
+    constexpr int32 Steps = 400;
+    FVector2D Previous = GlowSpan(0.0);
+    for (int32 Step = 1; Step <= Steps; ++Step)
+    {
+        const FVector2D Span = GlowSpan(double(Step) / Steps);
+        bOnEdge &= Span.X >= 0 && Span.X <= Span.Y && Span.Y <= Edge && Span.Y - Span.X <= Length + 1e-9;
+        bForward &= Span.X >= Previous.X && Span.Y >= Previous.Y;
+        // Each end moves at most one step of the pass, so the glow never jumps or pops.
+        bSmooth &= Span.X - Previous.X <= (Edge + Length) / Steps + 1e-9 && Span.Y - Previous.Y <= (Edge + Length) / Steps + 1e-9;
+        Previous = Span;
+    }
+    TestTrue(TEXT("A glow stays on its edge and is never longer than GlowLengthCm"), bOnEdge);
+    TestTrue(TEXT("A glow only moves downhill through its pass"), bForward);
+    TestTrue(TEXT("A glow grows in and shrinks out without a jump"), bSmooth);
+
+    // A glow seen end-on is lengthened to make up for its foreshortening, within GlowMaxStretch.
+    using GreenGrid::GlowStretch;
+    const FVector GlowEdge(100, 0, 0);
+    TestTrue(TEXT("A glow seen side-on keeps its length"), FMath::IsNearlyEqual(GlowStretch(GlowEdge, FVector(0, 500, -200)), 1.0, 1e-9));
+    TestTrue(TEXT("A glow seen at 30 degrees doubles"),
+        FMath::IsNearlyEqual(GlowStretch(GlowEdge, FVector(FMath::Cos(UE_DOUBLE_PI / 6), 0, -FMath::Sin(UE_DOUBLE_PI / 6))), 2.0, 1e-9));
+    TestTrue(TEXT("A glow seen end-on stretches only to GlowMaxStretch"),
+        FMath::IsNearlyEqual(GlowStretch(GlowEdge, FVector(1000, 0, -10)), GreenGridLook::GlowMaxStretch, 1e-9));
+    TestTrue(TEXT("Seen from the other end, the same"),
+        FMath::IsNearlyEqual(GlowStretch(GlowEdge, FVector(-1000, 0, -10)), GreenGridLook::GlowMaxStretch, 1e-9));
 
     const GreenGrid::FParams Params = GreenGridBuildTestDetail::Params();
     const FVector2D U = Params.Axis.GetSafeNormal(), V(-U.Y, U.X);
@@ -222,35 +257,35 @@ bool FGreenGridBuildTest::RunTest(const FString&)
     TestTrue(TEXT("Lines laid another way span the same heights"), FMath::IsNearlyEqual(Square.LowCm, Layout.LowCm, 1e-6)
         && FMath::Abs(Square.HighCm - Layout.HighCm) < Grade * Params.SampleCm);
 
-    if (!TestTrue(TEXT("Sloping edges carry dots"), Layout.Flows.Num() > 50))
+    if (!TestTrue(TEXT("Sloping edges carry glows"), Layout.Flows.Num() > 50))
         return false;
     bool bDownhill = true, bSloping = true, bInRange = true, bOffFlat = true;
     double FastestAlongU = 0, FastestAlongV = 0;
     for (const GreenGrid::FFlow& Flow : Layout.Flows)
     {
-        TestEqual(TEXT("A dot's path follows the ground every sample"), Flow.Path.Num(), int32(Params.SpacingCm / Params.SampleCm) + 1);
+        TestEqual(TEXT("A glow's path follows the ground every sample"), Flow.Path.Num(), int32(Params.SpacingCm / Params.SampleCm) + 1);
         const FVector Top = Flow.Path[0], Bottom = Flow.Path.Last();
         bDownhill &= Top.Z > Bottom.Z && Bottom.X < Top.X;
         bSloping &= Flow.Grade >= Params.FlatGrade;
-        bInRange &= Flow.SpeedCmPerS == DotSpeed(Flow.Grade, Params.FlatGrade) && Flow.SpeedCmPerS >= 0
-            && Flow.SpeedCmPerS <= GreenGridLook::DotMaxSpeedCm && Flow.Phase >= 0 && Flow.Phase < 1;
+        bInRange &= Flow.SpeedCmPerS == GlowSpeed(Flow.Grade, Params.FlatGrade) && Flow.SpeedCmPerS >= 0
+            && Flow.SpeedCmPerS <= GreenGridLook::GlowMaxSpeedCm && Flow.Phase >= 0 && Flow.Phase < 1;
         bOffFlat &= FMath::Max(Top.X, Bottom.X) > FlatBelowX;
         double& Fastest = FMath::Abs(FVector2D::DotProduct(FVector2D(Bottom - Top).GetSafeNormal(), U)) > 0.99 ? FastestAlongU : FastestAlongV;
         Fastest = FMath::Max(Fastest, Flow.SpeedCmPerS);
     }
-    TestTrue(TEXT("Every dot runs downhill"), bDownhill);
-    TestTrue(TEXT("Only sloping edges carry dots"), bSloping);
-    TestTrue(TEXT("Dot speeds follow their edge's grade, and starts are in range"), bInRange);
-    TestTrue(TEXT("The flat end has no dots"), bOffFlat);
+    TestTrue(TEXT("Every glow runs downhill"), bDownhill);
+    TestTrue(TEXT("Only sloping edges carry glows"), bSloping);
+    TestTrue(TEXT("Glow speeds follow their edge's grade, and starts are in range"), bInRange);
+    TestTrue(TEXT("The flat end has no glows"), bOffFlat);
     // Along U the slope falls 1.73 % an edge, along V 1 %.
-    TestTrue(TEXT("Dots on the steeper grid direction run faster"), FastestAlongU > FastestAlongV && FastestAlongV > 0);
+    TestTrue(TEXT("Glows on the steeper grid direction run faster"), FastestAlongU > FastestAlongV && FastestAlongV > 0);
 
     const GreenGrid::FLayout Again = Build(Params);
     bool bSame = Again.Flows.Num() == Layout.Flows.Num();
     for (int32 Index = 0; bSame && Index < Layout.Flows.Num(); ++Index)
         bSame = Again.Flows[Index].Phase == Layout.Flows[Index].Phase && Again.Flows[Index].Path[0] == Layout.Flows[Index].Path[0];
-    TestTrue(TEXT("The same green lays out the same dots"), bSame);
-    TestNotEqual(TEXT("Crossing edges at one point start apart"), GreenGrid::DotPhase(FIntPoint(3, -2), 0), GreenGrid::DotPhase(FIntPoint(3, -2), 1));
+    TestTrue(TEXT("The same green lays out the same glows"), bSame);
+    TestNotEqual(TEXT("Crossing edges at one point start apart"), GreenGrid::GlowPhase(FIntPoint(3, -2), 0), GreenGrid::GlowPhase(FIntPoint(3, -2), 1));
 
     GreenGrid::FParams OffGreen = Params;
     OffGreen.Cup = FVector2D(5000, 0);
@@ -259,10 +294,10 @@ bool FGreenGridBuildTest::RunTest(const FString&)
 
     GreenGrid::FParams Capped = Params;
     Capped.MaxNodes = 50;
-    Capped.MaxDots = 10;
+    Capped.MaxGlows = 10;
     const GreenGrid::FLayout Small = Build(Capped);
     TestTrue(TEXT("The fill stops at the node cap"), Small.bCapped && Small.Nodes == 50);
-    TestEqual(TEXT("The dots stop at their cap"), Small.Flows.Num(), 10);
+    TestEqual(TEXT("The glows stop at their cap"), Small.Flows.Num(), 10);
     return true;
 }
 #endif

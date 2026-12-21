@@ -15,6 +15,8 @@
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCourseTurfTest, "UOpenGolf.Course.Terrain.CourseTurf",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCourseTurfBuildingGroundTest, "UOpenGolf.Course.Terrain.CourseTurfBuildingGround",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 namespace CourseTurfTestDetail
 {
@@ -74,14 +76,15 @@ namespace CourseTurfTestDetail
         return P;
     }
 
-    /** A level slab whose top is at Z = 0, under the whole course of a terrain area standing at OriginCm. */
-    void AddGround(UWorld& World, const UOpenGolfTerrainDefinition& D, const FVector& OriginCm)
+    /** A level slab of Mesh (a cube by default) whose top is at Z = 0, under the whole course of a terrain area standing at OriginCm. */
+    AStaticMeshActor* AddGround(UWorld& World, const UOpenGolfTerrainDefinition& D, const FVector& OriginCm, UStaticMesh* Mesh = nullptr)
     {
         const FVector2D Center = (D.MinimumM + D.MaximumM) * 0.5, Size = D.MaximumM - D.MinimumM;
         const FTransform Transform(FRotator::ZeroRotator, OriginCm + FVector(Center.X * 100, Center.Y * 100, -50), FVector(Size.X, Size.Y, 1));
         auto* Actor = World.SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Transform);
-        Actor->GetStaticMeshComponent()->SetStaticMesh(EngineMesh(TEXT("Cube")));
+        Actor->GetStaticMeshComponent()->SetStaticMesh(Mesh ? Mesh : EngineMesh(TEXT("Cube")));
         Actor->GetStaticMeshComponent()->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+        return Actor;
     }
 
     TArray<AActor*> TurfInWorld(UWorld& World)
@@ -155,6 +158,9 @@ bool FCourseTurfTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("Blades are attached to the actor's root"), Component->GetAttachParent(), Actor->GetRootComponent());
             TestEqual(TEXT("Blades never collide"), Component->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
             TestFalse(TEXT("Blades cast no shadow"), Component->CastShadow);
+            // Millions of blades must not each become a distance-field object or a ray-tracing instance.
+            TestFalse(TEXT("Blades stay out of distance-field lighting"), Component->bAffectDistanceFieldLighting);
+            TestFalse(TEXT("Blades stay out of ray tracing"), Component->bVisibleInRayTracing);
             if (Component->GetStaticMesh() == EngineMesh(TEXT("Cube")))
                 Remapped += Component->GetMaterial(0) == CourseMaterial;
             for (int32 I = 0; I < Component->GetInstanceCount(); ++I)
@@ -209,6 +215,44 @@ bool FCourseTurfTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("No turf is left in the world"), TurfInWorld(World).Num(), 0);
     TestEqual(TEXT("No turf is left in the area's list"), TurfInArea(*Area), 0);
     TestEqual(TEXT("Removing again removes nothing"), UOpenGolfTerrainBuilder::RemoveCourseTurf(Area), 0);
+    return true;
+}
+
+// Ground whose mesh is still building when the bake starts, as a map's squares are when it opens on a cold cache, still
+// takes its blades. The build finishes on a worker, but its components get their collision only when the game thread
+// finishes the mesh; a bake that holds the game thread without doing so traces through that ground.
+bool FCourseTurfBuildingGroundTest::RunTest(const FString& Parameters)
+{
+    using namespace CourseTurfTestDetail;
+    FTestWorldWrapper Wrapper;
+    if (!Wrapper.CreateTestWorld(EWorldType::EditorPreview))
+    {
+        Wrapper.ForwardErrorMessages(this);
+        return false;
+    }
+    UWorld& World = *Wrapper.GetTestWorld();
+    // The ground stands on its mesh, as a map's squares do when it opens; then the mesh builds again.
+    UStaticMesh* Building = DuplicateObject<UStaticMesh>(EngineMesh(TEXT("Cube")), GetTransientPackage());
+    const FVector OriginCm(5000, -3000, 0);
+    auto* Area = World.SpawnActor<AOpenGolfTerrainArea>(OriginCm, FRotator::ZeroRotator);
+    Area->Definition = Course(Area);
+    UStaticMeshComponent* Ground = AddGround(World, *Area->Definition, OriginCm, Building)->GetStaticMeshComponent();
+    Wrapper.TickTestWorld(1.0f / 60.0f);
+    Building->Build();
+    // As in a map just opened: a component whose mesh is building has no collision yet.
+    Ground->RecreatePhysicsState();
+    if (!TestTrue(TEXT("The ground's mesh is still building"), Building->IsCompiling()) ||
+        !TestFalse(TEXT("The ground has no collision while it builds"), Ground->GetBodyInstance()->IsValidBodyInstance()))
+        return false;
+
+    int32 Instances = 0, Actors = 0;
+    FString Error;
+    const bool bPlaced = UOpenGolfTerrainBuilder::PlaceCourseTurf(Area, {FairwayBlades()}, {}, TEXT("Terrain/CourseTurf"), Instances,
+        Actors, Error);
+    if (!TestTrue(TEXT("Course turf is placed on ground still building"), bPlaced))
+        AddError(Error);
+    TestEqual(TEXT("The square with play gets its actor"), Actors, 1);
+    TestTrue(FString::Printf(TEXT("The fairway is covered (%d blades)"), Instances), Instances > 200);
     return true;
 }
 #endif

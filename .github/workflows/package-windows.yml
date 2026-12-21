@@ -46,7 +46,7 @@ jobs:
   package-windows:
     name: Windows package
     needs: prepare
-    runs-on: [self-hosted, Windows, X64, ue-5.8]
+    runs-on: [self-hosted, Windows, X64, ue-5.9]
     timeout-minutes: 180
     concurrency:
       group: package-windows
@@ -70,29 +70,25 @@ jobs:
       - name: Check build machine and checkout
         run: |
           $ErrorActionPreference = 'Stop'
-          $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
-          $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
-          if (-not (Test-Path -LiteralPath $python)) { throw 'Unreal bundled Python is missing. Install Unreal Engine 5.8.4 and set UE_ROOT on the runner.' }
-          & $python -B Assets\Scripts\check_package_runner.py --engine-root $engineRoot
+          $tools = & ./Assets/Scripts/resolve_engine.ps1 -WithPython
+          & $tools.Python -B Assets\Scripts\check_package_runner.py --engine-root $tools.Root
           exit $LASTEXITCODE
       - name: Stamp version
         run: |
           $ErrorActionPreference = 'Stop'
           # Same engine lookup and bundled Python as Assets/Scripts/ue.ps1.
-          $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
-          $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
-          & $python -B Assets\Scripts\project_version.py stamp $env:VERSION
+          $tools = & ./Assets/Scripts/resolve_engine.ps1 -WithPython
+          & $tools.Python -B Assets\Scripts\project_version.py stamp $env:VERSION
           exit $LASTEXITCODE
       - name: Install NVIDIA DLSS
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not $env:UOPENGOLF_DLSS_UNREAL_PLUGIN) {
-              if ($env:GITHUB_REF_TYPE -eq 'tag') { throw 'Set UOPENGOLF_DLSS_UNREAL_PLUGIN to the NVIDIA UE 5.8 DLSS 8.9.0 archive.' }
+              if ($env:GITHUB_REF_TYPE -eq 'tag') { throw 'Set UOPENGOLF_DLSS_UNREAL_PLUGIN to the pinned NVIDIA DLSS 8.9.0 archive.' }
               return
           }
-          $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
-          $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
-          & $python -B Assets\Scripts\install_windows_dlss.py $env:UOPENGOLF_DLSS_UNREAL_PLUGIN
+          $tools = & ./Assets/Scripts/resolve_engine.ps1 -WithPython
+          & $tools.Python -B Assets\Scripts\install_windows_dlss.py $env:UOPENGOLF_DLSS_UNREAL_PLUGIN
           exit $LASTEXITCODE
       - name: Package and start check
         # The release version is what the course pack is cooked against.
@@ -103,8 +99,8 @@ jobs:
         if: needs.prepare.outputs.is_release == 'true'
         run: |
           $ErrorActionPreference = 'Stop'
-          $engine = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games/UE_5.8' }
-          & "$engine/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" -B Assets/Scripts/course_release.py record --tag $env:GITHUB_REF_NAME --platform Windows --engine $engine
+          $tools = & ./Assets/Scripts/resolve_engine.ps1 -WithPython
+          & $tools.Python -B Assets/Scripts/course_release.py record --tag $env:GITHUB_REF_NAME --platform Windows --engine $tools.Root
           exit $LASTEXITCODE
       - name: Course pack label
         id: course-label
@@ -117,12 +113,11 @@ jobs:
               [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "version=1`nskip=false`n")
               exit 0
           }
-          $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
-          $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
+          $tools = & ./Assets/Scripts/resolve_engine.ps1 -WithPython
           $labelArgs = @('-B', 'Assets\Scripts\publish_course.py', 'label', '--platform', 'Windows')
           # Reads the live catalog anonymously: skip=true when the catalog already lists a compatible Windows pack.
           $ErrorActionPreference = 'Continue'
-          $output = & $python @labelArgs
+          $output = & $tools.Python @labelArgs
           if ($LASTEXITCODE -ne 0) { throw "Choosing the course pack label failed (exit $LASTEXITCODE)." }
           $text = ($output -join "`n") + "`n"
           Write-Host $text
@@ -133,18 +128,17 @@ jobs:
           COURSE_VERSION: ${{ steps.course-label.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
-          $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
+          $tools = & ./Assets/Scripts/resolve_engine.ps1 -WithPython
           foreach ($old in 'Saved\CourseHosting', 'Saved\Automation\CourseInstall') {
               if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
           }
           # Windows PowerShell 5.1 turns native stderr into a terminating error under 'Stop'; exit codes decide.
           $ErrorActionPreference = 'Continue'
-          & $python -B Assets\Scripts\package_course.py --engine $engineRoot --platform Win64 `
+          & $tools.Python -B Assets\Scripts\package_course.py --engine $tools.Root --platform Win64 `
               --base-release "Courses-$env:VERSION" --version $env:COURSE_VERSION --host Saved\CourseHosting
           if ($LASTEXITCODE -ne 0) { throw "Cooking the course pack failed (exit $LASTEXITCODE)." }
           # Install, play, two broken updates and removal, headless, from a local copy of the host.
-          & $python -B Assets\Scripts\check_course_install.py Packaged\Windows\UOpenGolf.exe Saved\CourseHosting `
+          & $tools.Python -B Assets\Scripts\check_course_install.py Packaged\Windows\UOpenGolf.exe Saved\CourseHosting `
               Saved\Automation\CourseInstall
           if ($LASTEXITCODE -ne 0) { throw "The course pack install check failed (exit $LASTEXITCODE)." }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -301,7 +295,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.prepare.outputs.is_release == 'true' && needs.package-windows.result == 'success' &&
       (needs.publish-course-windows.result == 'success' || needs.package-windows.outputs.course_skip == 'true') }}
-    runs-on: [self-hosted, Windows, X64, ue-5.8]
+    runs-on: [self-hosted, Windows, X64, ue-5.9]
     timeout-minutes: 45
     # No concurrency group: a pending job in package-windows would be cancelled by a later package run.
     defaults:
@@ -327,8 +321,7 @@ jobs:
       - name: Install from the live host with the packaged game
         run: |
           $ErrorActionPreference = 'Stop'
-          $engineRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { Join-Path $env:ProgramFiles 'Epic Games\UE_5.8' }
-          $python = Join-Path $engineRoot 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'
+          $tools = & ./course-check/Assets/Scripts/resolve_engine.ps1 -WithPython
           $gameRoot = Join-Path $env:RUNNER_TEMP 'course-check-game'
           if (Test-Path -LiteralPath $gameRoot) { Remove-Item -LiteralPath $gameRoot -Recurse -Force }
           New-Item -ItemType Directory -Path $gameRoot | Out-Null
@@ -337,9 +330,9 @@ jobs:
           & $tar -x -f "course-check-dist\$name.zip" -C $gameRoot
           if ($LASTEXITCODE -ne 0) { throw "Extracting $name.zip failed (exit $LASTEXITCODE)." }
           $ErrorActionPreference = 'Continue'
-          $baseUrl = & $python -B course-check\Assets\Scripts\course_catalog.py
+          $baseUrl = & $tools.Python -B course-check\Assets\Scripts\course_catalog.py
           if ($LASTEXITCODE -ne 0) { throw "Reading the course host address failed (exit $LASTEXITCODE)." }
-          & $python -B course-check\Assets\Scripts\check_course_install.py (Join-Path $gameRoot "$name\UOpenGolf.exe") `
+          & $tools.Python -B course-check\Assets\Scripts\check_course_install.py (Join-Path $gameRoot "$name\UOpenGolf.exe") `
               $baseUrl (Join-Path $env:RUNNER_TEMP 'course-check-reports') --game-version $env:VERSION
           if ($LASTEXITCODE -ne 0) { throw "Installing the course from the live host failed (exit $LASTEXITCODE)." }
       - name: Upload live check logs

@@ -23,10 +23,10 @@
 #include "Widgets/Input/SEditableTextBox.h"
 
 /**
- * Uses the Test shots panel's Custom shot as a player would: Custom shows the straight-shot defaults and a slider per
- * value in a panel at the bottom left, typing into a field never presses a play key (H, Tab), Enter stores the typed
- * value, text that is not a number is put back, a slider steps its value and the field follows, and the hit button hits
- * the shot. Captures the open custom panel to Saved/Screenshots/CustomShotPanel.
+ * Uses the Test shots panel's Custom shot as a player would: Custom shows the selected preset's values and a slider per
+ * value in a panel at the bottom left, Straight shot puts in its defaults, typing into a field never presses a play key
+ * (H, Tab), Enter stores the typed value, text that is not a number is put back, a slider steps its value and the field
+ * follows, and the hit button hits the shot. Captures the open custom panel to Saved/Screenshots/CustomShotPanel.
  */
 class FCustomShotPanelCapture : public IAutomationLatentCommand
 {
@@ -102,15 +102,15 @@ private:
         case 2:
         {
             Test->TestTrue(TEXT("Custom selected by its button"), Player->IsCustomShotSelected());
-            // Automation never reads the player's preferences, so speeds are in mph.
-            const TCHAR* const Defaults[] = {TEXT("100"), TEXT("16"), TEXT("0"), TEXT("5000"), TEXT("0")};
+            // Automation never reads the player's preferences, so speeds are in mph. The low wood is selected at start.
+            const TCHAR* const Preset[] = {TEXT("114.46"), TEXT("6.95"), TEXT("-0.63"), TEXT("1933"), TEXT("-1.42")};
             for (int32 Index = 0; Index < SReplayShotPanel::CustomFieldCount; ++Index)
             {
                 const TSharedPtr<SEditableTextBox> Box = Field(Index);
                 // Laid out with a size only once Custom shows the fields.
                 if (!Test->TestTrue(FString::Printf(TEXT("Field %d shown"), Index), Box.IsValid() && Box->GetTickSpaceGeometry().GetLocalSize().X > 0.0))
                     return true;
-                Test->TestEqual(FString::Printf(TEXT("Field %d default"), Index), Box->GetText().ToString(), FString(Defaults[Index]));
+                Test->TestEqual(FString::Printf(TEXT("Field %d starts from the preset"), Index), Box->GetText().ToString(), FString(Preset[Index]));
             }
             for (int32 Index = 0; Index < SReplayShotPanel::CustomFieldCount; ++Index)
             {
@@ -144,7 +144,16 @@ private:
             return false;
         }
         case 3:
+            if (!RenderedPlay::ClickLabelled(*Test, TEXT("Straight shot")))
+                return true;
+            Stage = 4;
+            return Wait(0.5);
+        case 4:
         {
+            const TCHAR* const Defaults[] = {TEXT("100"), TEXT("16"), TEXT("0"), TEXT("5000"), TEXT("0")};
+            for (int32 Index = 0; Index < SReplayShotPanel::CustomFieldCount; ++Index)
+                Test->TestEqual(FString::Printf(TEXT("Field %d default"), Index), Field(Index)->GetText().ToString(), FString(Defaults[Index]));
+
             // Typing: H and Tab stay in the panel, so no shot and no club change.
             const TSharedPtr<SEditableTextBox> Speed = Field(0);
             FSlateApplication::Get().SetKeyboardFocus(Speed, EFocusCause::SetDirectly);
@@ -190,18 +199,18 @@ private:
             FSlateApplication::Get().SetKeyboardFocus(Direction, EFocusCause::SetDirectly);
             Press(EKeys::Right);
             Test->TestEqual(TEXT("Right on the direction slider steps right"), Player->GetCustomShot().HorizontalLaunchDeg, 0.5f);
-            Stage = 4;
+            Stage = 5;
             return Wait(0.5);
         }
-        case 4:
+        case 5:
             // The box reads its bound value again once it has ticked.
             Test->TestEqual(TEXT("Direction field follows the slider"), Field(2)->GetText().ToString(), FString(TEXT("0.5")));
             Hits = Mode->GetBall()->GetShotNumber();
             if (!RenderedPlay::ClickLabelled(*Test, TEXT("Hit custom shot [H]")))
                 return true;
-            Stage = 5;
+            Stage = 6;
             return Wait(0.5);
-        case 5:
+        case 6:
         {
             FLaunchMonitorShot Shot;
             Test->TestTrue(TEXT("Hit button hits the custom shot"), Monitor->GetLastShot(Shot) && Shot.Source == LaunchMonitorCustomSource);

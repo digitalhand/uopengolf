@@ -227,7 +227,9 @@ void SRangeHud::Refresh(bool bText)
     const bool bHasResult = Ball && Ball->GetShotResult(Result);
     const bool bHasShot = LaunchMonitor && LaunchMonitor->GetLastShot(Shot);
     const bool bHasClub = LaunchMonitor && LaunchMonitor->GetLastClubData(Club);
-    Tiles = ShotDisplay::BuildTiles(bHasResult ? &Result : nullptr, bHasShot ? &Shot : nullptr, bHasClub ? &Club : nullptr);
+    // A putt reads in putting units; the shot's launch surface decides, so a chip onto the green stays in yards.
+    Tiles = ShotDisplay::BuildTiles(bHasResult ? &Result : nullptr, bHasShot ? &Shot : nullptr, bHasClub ? &Club : nullptr,
+        GolfSettings::ShortOnGreen(Mode && Mode->IsShotFromGreen()));
     TileValues.SetNum(Tiles.Num());TileLabels.SetNum(Tiles.Num());
     for(int32 I=0;I<Tiles.Num();++I)
     {

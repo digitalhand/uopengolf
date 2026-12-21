@@ -39,6 +39,8 @@ public class UOpenGolf : ModuleRules
         if (Target.bBuildEditor)
         {
             PrivateDependencyModuleNames.AddRange(new[] { "DesktopPlatform", "PythonScriptPlugin", "ToolMenus", "OpenGolfCourseEditor", "UnrealEd", "UMGEditor", "AssetRegistry", "AssetTools" });
+            // Course tests inspect the Water plugin's zone and ocean a course map is built with.
+            PrivateDependencyModuleNames.Add("Water");
         }
     }
 

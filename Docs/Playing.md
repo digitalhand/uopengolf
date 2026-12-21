@@ -151,8 +151,8 @@ checked.
     - The lines' colours are a height map of the green: red on its lowest ground, orange and yellow partway up, and
       blue on its highest. White lines mark flat ground. The colours stay put whichever way you look or putt from,
       so a putt from red towards blue runs uphill and one from blue towards red runs downhill.
-    - White dots run downhill along the lines. They barely move where the green is nearly flat and run faster the
-      steeper it is. An edge without a dot is level.
+    - Short white glows run downhill along the lines. They barely move where the green is nearly flat and run faster
+      the steeper it is. An edge without a glow is level.
 
     Under it, the heat map icon switches the **green heat map** on and off. It is drawn on the hole map only, never
     on the course:
@@ -228,6 +228,7 @@ round choices until you close it.
 | Match | Gimmie | On or off | On at 3 ft by default, configurable in **Settings › Game › Gimmie radius**. A change there also starts the next round's setup, and in a round it applies from the next putt |
 | Match | Gimmie radius | 3 ft or 6 ft | **Settings › Game › Gimmie radius** |
 | Course | Green speed | Move the slider in whole feet from 8 to 15. 8–9 Slow, 10–11 Medium, 12–13 Fast, 14–15 Tour | **Settings › Game › Stimp** |
+| Course | Fairway speed | Move the slider in half feet from 2.5 to 6.0. The green's fringe (collar) stays at 4.0 ft and rough at 1.0 ft | **Settings › Game › Fairway speed** |
 | Course | Holes to play | **All**, **Front 9** or **Back 9** (on courses with more than nine holes), or tick the holes to play; **Custom** shows a hand-picked set. A line under the boxes adds up the holes, par and length | All |
 
 Course details sit beside the settings on wide windows and follow them in the same scrolling area on narrow windows.
@@ -253,8 +254,9 @@ The bottom bar stays visible while you scroll. It shows the selected holes, par 
   final scorecard adds up each nine you played (**OUT**, **IN**) and the total against par for the holes played.
 - **Play again** on the final scorecard starts another round with the same choices and a new wind.
 - The wind indicator shows the round's wind for the hole you are on, and the HUD's wind controls stay closed in a round.
-- Fairway speed is not part of the setup: one value in **Settings › Game** applies to every course and to
-  Training.
+- Fairway speed applies to every fairway on the course. **Settings › Game › Fairway speed** sets Training's and the
+  starting choice for a round; the setup's own slider sets the round's. The green's fringe (collar) always plays at
+  4.0 ft and rough at 1.0 ft.
 
 ### Downloaded courses and 18-hole rounds
 
@@ -514,11 +516,12 @@ The footer says **All changes saved**, or why the last change could not be saved
 | Wind direction | 0° (headwind) | In Play: the wind controls' **Direction**. Saved with the map: **Wind From (degrees)**: `90` from the right, `180` tailwind, `270` from the left |
 | Editor flag preview | On | **Preview Wind in Editor**; viewport Realtime must be enabled |
 | Green speed | Stimp 10 ft | **Settings › Game › Stimp** (Training, and the starting choice for a round); a round's own on its [Club House](#club-house). Console: `uopengolf.GreenStimp 8` to `15`; applies from the next shot |
-| Fairway speed | 4.0 ft | Training and new rounds use the Game setting. Course setup offers a round-specific slider from 2.5 to 6.0 ft in half-foot steps. Rough plays at a fixed 1.0 ft equivalent. |
+| Fairway speed | 4.0 ft | Training and new rounds use the Game setting. Course setup offers a round-specific slider from 2.5 to 6.0 ft in half-foot steps. The green's fringe (collar) plays at a fixed 4.0 ft and rough at a fixed 1.0 ft; neither follows the fairway setting. |
 | Gimmie radius | 3 ft | **Settings › Game › Gimmie radius**: Off, 3 ft or 6 ft (earlier 5, 8 and 10 ft choices became 6 ft). Settings saved with Off by versions before the 3 ft default start at 3 ft once; Off chosen again is kept. It is the starting choice for a round, whose own is on its [Club House](#club-house). Changed during a round, it applies to that round from the next putt |
 | Auto club | On | **Settings › Game › Auto club**: course rounds pick the club from the lie and the distance to the pin (see [Auto club](#auto-club)) |
 | Auto tee delay | 3 seconds | **Settings › Game › Auto tee delay**: 3, 5 or 8 seconds after a shot stops, or **Manual** (**R** resets the ball) |
 | Auto fast-forward | 4.5 seconds | **Settings › Game › Auto fast-forward**: Off, or 3.5 to 6.5 seconds in half seconds. A ball still rolling that long after it lands skips to where it stops, as a tap of **Space** does, in course rounds, training games and free Training alike. It never skips on the green: putts, and balls that roll onto the green, play at normal speed. It stops in the same place as an unskipped roll |
+| Green distances | Feet | **Settings › Game › Green distances**: **Feet** (the Player page's Putting units) or **Yards** (its Distance units). Covers distances while the ball is on the green: a putt's Total, Carry, Roll and Offline tiles, the To Pin readout, and the map's pin and aim chips. A chip that ends on the green keeps its tiles in yards |
 | Auto-reconnect after a dropped link | On, up to twelve attempts | `UOpenLaunchMonitorSubsystem::bAutoReconnect` |
 | Left-handed | Off | `UOpenLaunchMonitorSubsystem::SetLeftHanded` |
 

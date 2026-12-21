@@ -117,6 +117,7 @@ const FName AOpenGolfTerrainArea::TreesTag(TEXT("OpenGolf.Terrain.Trees"));
 const FName AOpenGolfTerrainArea::TreeCollidersTag(TEXT("OpenGolf.Terrain.TreeColliders"));
 const FName AOpenGolfTerrainArea::TreeCanopyTag(TEXT("OpenGolf.Terrain.TreeCanopy"));
 const FName AOpenGolfTerrainArea::BoundarySurfaceTag(TEXT("OpenGolf.Terrain.BoundarySurface"));
+const FName AOpenGolfTerrainArea::BackdropTag(TEXT("OpenGolf.Terrain.Backdrop"));
 
 namespace
 {
@@ -298,6 +299,20 @@ double UOpenGolfTerrainDefinition::DistanceFromPlay(FVector2D PointM) const
     return Distance;
 }
 
+double UOpenGolfTerrainDefinition::PlayBandFill(FVector2D PointM) const
+{
+    double Fill = TNumericLimits<double>::Lowest();
+    for (const auto& Region : Regions)
+    {
+        if (Region.Surface && Region.Surface->bFillPlayBand && Region.OutlineM.Num() >= 3)
+        {
+            const double Edge = DistanceToOutline(Region.OutlineM, PointM);
+            Fill = FMath::Max(Fill, Contains(Region.OutlineM, PointM) ? Edge : -Edge);
+        }
+    }
+    return Fill;
+}
+
 bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset, const TArray<FVector2D>* AreaOutlineM, FGroundQuery Ground,
     TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg, const TSet<FIntPoint>* Squares) const
 {
@@ -373,7 +388,10 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
         if (bBanded)
         {
             const double FromPlay = Preset.bUseDistanceSurface ? DistanceFromSurface(P, Preset.DistanceSurface) : DistanceFromPlay(P);
-            if (FromPlay < Preset.MinimumDistanceFromPlayM || (Preset.MaximumDistanceFromPlayM > 0 && FromPlay > Preset.MaximumDistanceFromPlayM))
+            // A band measured from all play reaches all through a mapped rough (bFillPlayBand).
+            const bool bBeyond = Preset.MaximumDistanceFromPlayM > 0 && FromPlay > Preset.MaximumDistanceFromPlayM &&
+                (Preset.bUseDistanceSurface || PlayBandFill(P) < 0);
+            if (FromPlay < Preset.MinimumDistanceFromPlayM || bBeyond)
                 return;
         }
         if (Preset.FairwayClearanceM > 0 && DistanceFromSurface(P, EOpenFairwaySurface::Fairway) < Preset.FairwayClearanceM)
@@ -493,7 +511,7 @@ double FOpenGolfWaterBed::Carve(FVector2D PointM, double Ground) const
 {
     if (OutlineM.Num() < 3)
         return Ground;
-    const double Reach = CrestReachM();
+    const double Reach = ReachM();
     if (BoundsM.bIsValid && !BoundsM.ExpandBy(Reach).IsInsideOrOn(PointM))
         return Ground;
     const bool bInside = OpenFairway::Polygon::Contains(OutlineM, PointM);
@@ -575,7 +593,7 @@ double FOpenGolfWaterBed::FaceFootInsetM() const
 double FOpenGolfWaterBed::NaturalBank(FVector2D OnEdgeM, double XM, double Ground) const
 {
     const double K = BankCurvature();
-    if (K <= 0 || XM >= CrestReachM())
+    if (K <= 0 || XM >= ReachM())
         return Ground;
     const double FootDepth = FMath::Min(FaceFootM, DepthM);
     const double EdgeHeight = FMath::Lerp(EdgeHeightMinM, FMath::Max(EdgeHeightMinM, EdgeHeightMaxM), BankNoise(OnEdgeM));
@@ -585,6 +603,15 @@ double FOpenGolfWaterBed::NaturalBank(FVector2D OnEdgeM, double XM, double Groun
     {
         // The face curves inward: level at its foot under the water, steeper the higher it stands.
         Bank = LevelM - FootDepth + K * FMath::Square(XM - Foot);
+        if (GradeReachM > 0)
+        {
+            // Ground taller than the face slopes down to the face's top at 1 in GradeRunM, rolling into it (a smooth
+            // minimum of width GradeRollM), instead of stepping up past it.
+            const double Top = Foot + FMath::Sqrt((FaceTallestM + FootDepth) / K);
+            const double Slope = LevelM + FaceTallestM + (XM - Top) / GradeRunM;
+            const double Roll = FMath::Max(GradeRollM - FMath::Abs(Slope - Bank), 0.0) / GradeRollM;
+            Bank = FMath::Min(Bank, Slope) - Roll * Roll * GradeRollM * 0.25;
+        }
     }
     else
     {
@@ -600,6 +627,40 @@ double FOpenGolfWaterBed::NaturalBank(FVector2D OnEdgeM, double XM, double Groun
     const double Height = FMath::Min(Ground, Bank) - Blend * Blend * LipRollM * 0.25;
     // Outside the edge the roll never takes the ground under the water.
     return XM > 0 ? FMath::Max(Height, FMath::Min(Ground, LevelM)) : Height;
+}
+
+double FOpenGolfWaterBed::MeasureGradeReach(TFunctionRef<double(FVector2D)> Ground) const
+{
+    const double Crest = CrestReachM();
+    const int32 Count = OutlineM.Num();
+    if (Crest <= 0 || Count < 3)
+        return 0.0;
+    double Area = 0.0;
+    for (int32 I = 0; I < Count; ++I)
+        Area += FVector2D::CrossProduct(OutlineM[I], OutlineM[(I + 1) % Count]);
+    // Outward is right of the walk round an anticlockwise outline.
+    const double Side = Area > 0 ? 1.0 : -1.0;
+    auto Out = [Side](FVector2D Along) { return FVector2D(Along.Y, -Along.X).GetSafeNormal() * Side; };
+    // The slope from the face's top, measured from the face's furthest reach so it stands no higher than any face's own:
+    // where the ground is within the turf's roll of it, the bed changes it.
+    constexpr double Step = 0.25;
+    double Reach = 0.0;
+    auto Walk = [&](FVector2D From, FVector2D Normal)
+    {
+        if (Normal.IsNearlyZero())
+            return;
+        for (double X = Crest; X <= MaxGradeReachM; X += Step)
+            if (Ground(From + Normal * X) - LevelM + LipRollM > FaceTallestM + (X - Crest) / GradeRunM)
+                Reach = FMath::Max(Reach, X);
+    };
+    for (int32 I = 0; I < Count; ++I)
+    {
+        const FVector2D Before = OutlineM[(I + Count - 1) % Count], Here = OutlineM[I], After = OutlineM[(I + 1) % Count];
+        // Each point along the bisector of its corner, and each side's middle straight out from it.
+        Walk(Here, Out((Here - Before).GetSafeNormal() + (After - Here).GetSafeNormal()));
+        Walk((Here + After) * 0.5, Out(After - Here));
+    }
+    return Reach > 0 ? FMath::Min(Reach + Step, MaxGradeReachM) : 0.0;
 }
 
 double FOpenGolfWaterBed::FaceTopM(FVector2D OnEdgeM, double Ground) const
@@ -664,7 +725,7 @@ UOpenGolfTerrainDefinition* UOpenGolfTerrainDefinition::MakeWindow(const FBox2D&
         if (!Region.OutlineM.IsEmpty() && FBox2D(Region.OutlineM).Intersect(Reach))
             Window->Regions.Add(Region);
     for (const FOpenGolfWaterBed& Bed : WaterBeds)
-        if (Bed.OutlineM.Num() >= 3 && FBox2D(Bed.OutlineM).ExpandBy(Bed.CrestReachM()).Intersect(Reach))
+        if (Bed.OutlineM.Num() >= 3 && FBox2D(Bed.OutlineM).ExpandBy(Bed.ReachM()).Intersect(Reach))
             Window->WaterBeds.Add(Bed);
     Window->ElevationSpacingM = ElevationSpacingM;
     if (ElevationSize.X >= 2 && ElevationSize.Y >= 2 && ElevationSpacingM > 0 && int64(ElevationSize.X) * ElevationSize.Y == ElevationM.Num())
@@ -792,6 +853,15 @@ FBox2D UOpenGolfTerrainDefinition::ShoreBounds() const
         if ((Bed.HasShore() || Bed.CrestReachM() > 0) && Bed.OutlineM.Num() >= 3)
             Bounds += FBox2D(Bed.OutlineM).ExpandBy(FMath::Max(Bed.ShoreMinWidthM, Bed.ShoreMaxWidthM) + Bed.CrestReachM());
     return Bounds;
+}
+
+TArray<float> UOpenGolfTerrainDefinition::HeightsAt(const TArray<FVector2D>& PointsM, bool bBeforeWaterBeds) const
+{
+    TArray<float> Heights;
+    Heights.Reserve(PointsM.Num());
+    for (const FVector2D& Point : PointsM)
+        Heights.Add(static_cast<float>(bBeforeWaterBeds ? HeightBeforeWaterBeds(Point) : HeightAt(Point)));
+    return Heights;
 }
 
 double UOpenGolfTerrainDefinition::DistanceFromSurface(FVector2D PointM, EOpenFairwaySurface Surface) const

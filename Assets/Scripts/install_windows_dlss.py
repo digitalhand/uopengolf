@@ -12,11 +12,27 @@ from zipfile import ZipFile
 SHA256 = "adeeb59b9635794e05252438bf01307bf8a629769e8f0517237363f690bb380c"
 PLUGINS = {"DLSS", "StreamlineNGXCommon"}
 
+# UE 5.9 requires format arguments to match the integer width and rejects scoped enums.
+FORMAT_FIXES = {
+    "Plugins/DLSS/Source/DLSSBlueprint/Private/DLSSLibrary.cpp": (
+        (b"invalid DLSSMode enum value (%d)", b"invalid DLSSMode enum value (%lld)"),
+        (b'code"), InDLSSQualityMode);', b'code"), int32(InDLSSQualityMode));'),
+        (b'%u "), DLSSModule->QueryDLSSSRSupport());', b'%u "), uint32(DLSSModule->QueryDLSSSRSupport()));'),
+    ),
+    "Plugins/DLSS/Source/DLSS/Private/DLSSUpscaler.cpp": (
+        (b"%u is not a valid Quality mode", b"%d is not a valid Quality mode"),
+        (b'Quality mode"), DLSSQualityMode);', b'Quality mode"), int32(DLSSQualityMode));'),
+        (b"GetMaxUpsampleResolutionFraction(), DLSSQualityMode);",
+         b"GetMaxUpsampleResolutionFraction(), int32(DLSSQualityMode));"),
+        (b'Quality mode"), Quality);', b'Quality mode"), int32(Quality));'),
+    ),
+}
+
 
 def install(archive: Path, destination: Path) -> None:
     with archive.open("rb") as source:
         if hashlib.file_digest(source, "sha256").hexdigest() != SHA256:
-            raise ValueError("Expected NVIDIA's UE 5.8 DLSS 8.9.0 archive.")
+            raise ValueError("Expected the pinned NVIDIA DLSS 8.9.0 archive.")
 
     with ZipFile(archive) as package:
         members = set(package.namelist())
@@ -37,10 +53,17 @@ def install(archive: Path, destination: Path) -> None:
             with package.open(member) as source:
                 if parts[2:] == (f"{parts[1]}.uplugin",):
                     descriptor = json.load(source)
+                    # UnrealBuildTool rebuilds the modules for the current engine.
+                    descriptor.pop("EngineVersion", None)
                     # Discover the installed project plugin without a packaged optional reference.
                     descriptor["EnabledByDefault"] = True
                     descriptor["SupportedTargetPlatforms"] = ["Win64"]
                     output.write_text(json.dumps(descriptor, indent=4) + "\n", encoding="utf-8")
+                elif member.filename in FORMAT_FIXES:
+                    contents = source.read()
+                    for original, replacement in FORMAT_FIXES[member.filename]:
+                        contents = contents.replace(original, replacement)
+                    output.write_bytes(contents)
                 else:
                     with output.open("wb") as target:
                         shutil.copyfileobj(source, target)

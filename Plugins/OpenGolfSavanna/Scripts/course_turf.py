@@ -25,7 +25,8 @@ sys.path.insert(0, str(HERE.parents[1] / 'OpenGolfCourse' / 'Scripts'))
 import course_corrections  # noqa: E402
 from course_coordinates import unreal_xy  # noqa: E402
 
-COURSES = {'HunterRanch': {'map': '/HunterRanch/Course/L_HunterRanch', 'source': 'Saved/CourseDesign/HunterRanch'}}
+COURSES = {course: {'map': f'/{course}/Course/L_{course}', 'source': f'Saved/CourseDesign/{course}'}
+           for course in ('HunterRanch', 'CampestreSanJose')}
 FIELD_SIZE = (4096, 4096)
 FOLDER = 'Turf'
 SHARED = '/OpenGolfSavanna/CutTurf/Materials/'
@@ -110,8 +111,8 @@ def turf_folder(course):
 def built_layout(course):
     """The layout as build_course.py builds it: the prepared layout with the author's corrections."""
     folder = source_folder(course)
-    recipe = json.loads((folder / 'recipe.json').read_text())
-    layout = json.loads((folder / 'source_layout.json').read_text())
+    recipe = json.loads((folder / 'recipe.json').read_text(encoding="utf-8"))
+    layout = json.loads((folder / 'source_layout.json').read_text(encoding="utf-8"))
     return course_corrections.apply(layout, course_corrections.read(recipe))
 
 

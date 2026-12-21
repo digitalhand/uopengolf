@@ -11,8 +11,10 @@ Ground bands (Source/UOpenGolf/Private/Training/GroundBands.cpp) supply, per ver
   UV1 = (t, band width in cm): t is 0 on the band's inner row and 1 on its outer row
   UV2 = the radial unit direction in XY, away from the target's centre
 
-The drawn colour is the Color parameter times the vertex colour. Meshes without vertex colours (the rings) get white,
-so Color alone; the green grid (Source/UOpenGolf/Private/GreenGrid/) colours each line vertex by the green's height.
+The drawn colour is the Color parameter times the vertex colour, and the opacity is scaled by the vertex alpha. Meshes
+without vertex colours (the rings) get opaque white, so Color alone; the green grid (Source/UOpenGolf/Private/GreenGrid/)
+colours each line vertex by the green's height, and fades its moving glows out at both ends through the alpha.
+The Softness parameter (default 0, a hard edge) softens the band's sides; the grid's glows set it to 1.
 
 Run with UnrealEditor-Cmd -ExecutePythonScript, or py "<path>" in the editor, before a drill has
 loaded the material in that editor session: rebuilding deletes its expressions.
@@ -56,11 +58,15 @@ float Grow = Spread >= 0.0 ? Band.x : 1.0 - Band.x;
 return float4(Grow * Extra * G, TruePx / max(TruePx, MinPixels));
 '''
 
-# A profile across the drawn band that fades to zero at both rows, at least a pixel each side.
+# A profile across the drawn band that fades to zero at both rows, scaled by the vertex alpha (Fade). Softness 0 fades
+# within a pixel each side, a hard edge; Softness 1 fades from the band's middle, so a glow has no hard sides.
 OPACITY_HLSL = '''
 float W = max(fwidth(Band.x), 1e-4);
-float Profile = saturate(Band.x / W) * saturate((1.0 - Band.x) / W);
-return Opacity * lerp(MinOpacityScale, 1.0, saturate(Coverage)) * Profile;
+float Hard = saturate(Band.x / W) * saturate((1.0 - Band.x) / W);
+float S = saturate(1.0 - abs(2.0 * Band.x - 1.0));
+float Soft = S * S * (3.0 - 2.0 * S);
+float Profile = lerp(Hard, Soft, saturate(Softness));
+return Opacity * lerp(MinOpacityScale, 1.0, saturate(Coverage)) * Profile * saturate(Fade);
 '''
 
 
@@ -85,7 +91,8 @@ def scalar(material, name, default, sort):
 
 
 def custom(material, description, code, inputs, output_type):
-    """A Custom HLSL node; inputs maps pin name to the source expression (first output)."""
+    """A Custom HLSL node; inputs maps pin name to the source expression (its first output) or to a pair of the source
+    expression and one of its named outputs."""
     pins = []
     for name in inputs:
         pin = u.CustomInput()
@@ -94,7 +101,8 @@ def custom(material, description, code, inputs, output_type):
     expression = node(material, u.MaterialExpressionCustom, code=code, output_type=output_type, inputs=pins,
                       description=description)
     for name, source in inputs.items():
-        assert MAT.connect_material_expressions(source, '', expression, name), f'{description}.{name}'
+        source, output = source if isinstance(source, tuple) else (source, '')
+        assert MAT.connect_material_expressions(source, output, expression, name), f'{description}.{name}'
     return expression
 
 
@@ -126,6 +134,7 @@ def build_material(material):
     opacity = scalar(material, 'Opacity', 0.9, 1)
     min_pixels = scalar(material, 'MinPixels', 2.0, 2)
     min_scale = scalar(material, 'MinOpacityScale', 0.6, 3)
+    softness = scalar(material, 'Softness', 0.0, 4)
 
     band = node(material, u.MaterialExpressionTextureCoordinate, coordinate_index=1)
     radial = node(material, u.MaterialExpressionTextureCoordinate, coordinate_index=2)
@@ -142,7 +151,10 @@ def build_material(material):
     coverage = node(material, u.MaterialExpressionVertexInterpolator)
     assert MAT.connect_material_expressions(mask(material, grow, a=True), '', coverage, '')
     alpha = custom(material, 'RingLineOpacity', OPACITY_HLSL,
-                   {'Band': band, 'Coverage': coverage, 'Opacity': opacity, 'MinOpacityScale': min_scale},
+                   {'Band': band, 'Coverage': coverage, 'Opacity': opacity, 'MinOpacityScale': min_scale,
+                    'Softness': softness,
+                    # The node's first output is RGB only; its alpha is the separate A output.
+                    'Fade': (vertex_color, 'A')},
                    u.CustomMaterialOutputType.CMOT_FLOAT1)
     assert MAT.connect_material_property(alpha, '', u.MaterialProperty.MP_OPACITY)
     MAT.layout_material_expressions(material)

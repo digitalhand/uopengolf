@@ -5,7 +5,8 @@
 
 Downloads are cached in the source folder, so a second run works offline. The recipe names the
 elevation tile, the OpenStreetMap extract, the course boundary way, the scorecard and optionally an
-aerial image service and an author corrections file (relative to the recipe).
+aerial image service, an author corrections file and a folder of local map edits (osm_edits: iD osmChange files,
+hole_01.osc, ..., applied in name order over the cached extract), both relative to the recipe.
 """
 import argparse
 from collections import defaultdict
@@ -17,17 +18,25 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile
 
+import numpy as np
 from osgeo import gdal
 
+import apply_osm_changes
 from course_coordinates import GRID_FILE
 import course_corrections
 from prepare_course_elevation import prepare
+import prepare_course_backdrop as backdrop
 from course_layout import WATER_KINDS, make_layout, rings_from_ways
 from ground_grid import GroundGrid
 
 WATER_TAGS = {"natural": ("water",), "water": ("pond", "lake", "reservoir"), "golf": WATER_KINDS}
 AERIAL_MAX_PIXELS = 4000
+# Survey tiles cut along a chart edge carry unreliable outermost samples there: Campestre's two tiles agree exactly
+# where they overlap, except for the last valid sample of each, which is up to a metre off and drew a ridge between
+# them. That many samples next to missing data are dropped before tiles are joined; overlapping tiles still cover them.
+EDGE_TRIM_SAMPLES = 2
 
 
 def cache(url, path):
@@ -82,7 +91,19 @@ def layout(xml, config):
         for index, ring in enumerate(rings_from_ways(outer)):
             suffix = "" if index == 0 else f"#{index + 1}"
             features.append(_feature(f"relation/{relation.get('id')}{suffix}", kind, tags, ring, True))
-    review = {str(i): routes[str(i)] for i in range(1, config["hole_count"] + 1) if len(routes[str(i)]) != 1}
+    # An author's route is the whole route of its hole: the map's ways for that hole would be joined to it.
+    authored = config.get("author_routes_lonlat", {})
+    features = [feature for feature in features if feature["properties"]["kind"] != "hole"
+                or feature["properties"].get("ref") not in authored]
+    for number, coords in authored.items():
+        features.append(_feature(f"author/hole/{number}", "hole", {"ref": number}, coords, False))
+        routes[number] = [f"author/hole/{number}"]
+    if config.get("trial_feature_ids"):
+        allowed = set(config["trial_feature_ids"])
+        features = [feature for feature in features if feature["id"] in allowed or
+                    feature["properties"]["kind"] in ("course_boundary", "hole")]
+    review = {str(i): routes[str(i)] for i in config.get("source_holes", range(1, config["hole_count"] + 1))
+              if len(routes[str(i)]) != 1}
     return {"type": "FeatureCollection", "attribution": "© OpenStreetMap contributors, ODbL 1.0",
             "license": "https://www.openstreetmap.org/copyright", "features": features}, review
 
@@ -101,6 +122,62 @@ def aerial_request(config):
                                            "source": aerial["source"], "license": aerial["license"]}
 
 
+def erode(valid, samples):
+    """valid with every cell within samples (4-neighbour steps) of an invalid one cleared; the array's own border is
+    not an edge."""
+    valid = valid.copy()
+    for _ in range(samples):
+        inner = valid.copy()
+        inner[1:, :] &= valid[:-1, :]
+        inner[:-1, :] &= valid[1:, :]
+        inner[:, 1:] &= valid[:, :-1]
+        inner[:, :-1] &= valid[:, 1:]
+        valid = inner
+    return valid
+
+
+def join_tiles(sources, stage):
+    """One raster of several elevation tiles: each without its samples next to missing data, joined in a VRT so the
+    later bilinear warp reads across the joins. A single tile is used as it is."""
+    if len(sources) == 1:
+        return sources[0]
+    trimmed = []
+    for index, source in enumerate(sources):
+        raster = gdal.Open(source)
+        band = raster.GetRasterBand(1)
+        nodata = band.GetNoDataValue()
+        if nodata is None:
+            nodata = -999999.0
+        samples = band.ReadAsArray().astype(np.float32)
+        kept = erode(band.GetMaskBand().ReadAsArray() > 0, EDGE_TRIM_SAMPLES)
+        path = stage / f"tile_{index}.tif"
+        target = gdal.GetDriverByName("GTiff").Create(str(path), raster.RasterXSize, raster.RasterYSize, 1, gdal.GDT_Float32,
+                                                      ["COMPRESS=DEFLATE", "TILED=YES"])
+        target.SetGeoTransform(raster.GetGeoTransform())
+        target.SetProjection(raster.GetProjection())
+        out = target.GetRasterBand(1)
+        out.SetNoDataValue(nodata)
+        if band.GetScale() not in (None, 1.0) or band.GetOffset() not in (None, 0.0):
+            out.SetScale(band.GetScale() or 1.0)
+            out.SetOffset(band.GetOffset() or 0.0)
+        out.WriteArray(np.where(kept, samples, np.float32(nodata)))
+        target.FlushCache()
+        target = None
+        trimmed.append(str(path))
+    joined = stage / "tiles.vrt"
+    gdal.BuildVRT(str(joined), trimmed).FlushCache()
+    return str(joined)
+
+
+def hole_heights(layout, ground, origin):
+    """Ground above sea level at each hole's tees and cup, from the prepared survey."""
+    def above_sea(point):
+        height = ground.height(*point)
+        return None if height is None else round(height + origin[2], 2)
+    return [{"number": h["number"], "tees_m": {name: above_sea(p) for name, p in h["tees_m"].items()},
+             "cup_m": above_sea(h["cup_m"])} for h in layout["holes"] if "cup_m" in h]
+
+
 def recipe_record(site_path, config):
     """The recipe as used, with the corrections file resolved, for tools that only see the source folder."""
     record = dict(config)
@@ -109,37 +186,78 @@ def recipe_record(site_path, config):
     return record
 
 
+def map_data(site_path, config, folder):
+    """The cached map extract, with the recipe's local edits applied over it when it names any.
+
+    The edits are written to source-edited.osm beside the extract, which stays as fetched: move source.osm aside to
+    fetch the map again (after the edits are uploaded, drop osm_edits from the recipe)."""
+    xml = folder / "source.osm"
+    cache(config["osm_url"], xml)
+    if not config.get("osm_edits"):
+        return xml, []
+    edits_folder = site_path.parent / config["osm_edits"]
+    edits = sorted(edits_folder.glob("*.osc"))
+    if not edits:
+        raise ValueError(f"The recipe's osm_edits folder {edits_folder} holds no .osc files.")
+    edited = folder / "source-edited.osm"
+    apply_osm_changes.write(xml, edits, edited)
+    return edited, [path.name for path in edits]
+
+
 def build(site_path, config, folder):
     folder.mkdir(parents=True, exist_ok=True)
-    dem = folder / config["elevation_url"].rsplit("/", 1)[-1]
-    xml = folder / "source.osm"
-    cache(config["elevation_url"], dem)
-    cache(config["osm_url"], xml)
+    dem_urls = config.get("elevation_urls") or [config["elevation_url"]]
+    terrain_sources = []
+    for url in dem_urls:
+        dem = folder / url.rsplit("/", 1)[-1]
+        cache(url, dem)
+        if dem.suffix.lower() == ".zip":
+            with ZipFile(dem) as archive:
+                tiffs = [name for name in archive.namelist() if name.lower().endswith((".tif", ".tiff"))]
+            if len(tiffs) != 1:
+                raise ValueError(f"{dem.name} must contain exactly one terrain GeoTIFF.")
+            terrain_sources.append(f"/vsizip/{dem.resolve().as_posix()}/{tiffs[0]}")
+        else:
+            terrain_sources.append(str(dem))
+    xml, edits = map_data(site_path, config, folder)
     if config.get("aerial"):
         url, georeference = aerial_request(config)
         sidecar = folder / "aerial.json"
         # A cached image taken for other bounds or size would be placed wrongly; fetch it again.
-        if not sidecar.is_file() or json.loads(sidecar.read_text()) != georeference:
+        if not sidecar.is_file() or course_corrections.load_json(sidecar) != georeference:
             (folder / "aerial.jpg").unlink(missing_ok=True)
         cache(url, folder / "aerial.jpg")
         (folder / "aerial.json").write_text(json.dumps(georeference, indent=2), encoding="utf-8")
     features, review = layout(xml, config)
-    with TemporaryDirectory(dir=folder) as workspace:
+    # The joined tiles get their own scratch folder: everything left in stage moves into the source folder.
+    with TemporaryDirectory(dir=folder) as workspace, TemporaryDirectory(dir=folder) as scratch:
         stage = Path(workspace)
         west, south, east, north = config["sample_bounds_m"]
         spacing = config["spacing_m"]
         half = spacing / 2
-        raster = gdal.Warp(str(stage / "ground.tif"), str(dem), dstSRS=config["crs"],
+        raster = gdal.Warp(str(stage / "ground.tif"), join_tiles(terrain_sources, Path(scratch)), dstSRS=config["crs"],
                            outputBounds=(west-half, south-half, east+half, north+half),
                            xRes=spacing, yRes=spacing, resampleAlg="bilinear", dstNodata=-999999)
         raster.FlushCache()
         raster = None
+        surroundings = config.get("backdrop") or config.get("ocean")
+        if config.get("ocean") and not config.get("backdrop"):
+            raise ValueError("An ocean needs a backdrop block: its coast is traced over the backdrop grid.")
+        checks = {}
+        if surroundings:
+            checks["survey"] = backdrop.column_steps(GroundGrid.open(stage / "ground.tif", config["origin_m"]).samples)
+        if config.get("ocean"):
+            # The sea's bed, before anything reads the survey: the grid, the layout's slopes and the backdrop.
+            checks["survey"]["sea"] = backdrop.carve_survey(stage / "ground.tif", config["ocean"])
         prepare(stage / "ground.tif", stage / GRID_FILE, config["origin_m"])
         ground = GroundGrid.open(stage / "ground.tif", config["origin_m"])
         recipe = recipe_record(site_path, config)
         result = make_layout(config, features, ground.slope, course_corrections.read(recipe))
         # Information for the round setup's Course information: the median ground inside the boundary.
         result["elevation_m"] = ground.elevation_inside(result["boundary_m"], config["origin_m"]) if result["boundary_m"] else None
+        if surroundings:
+            checks["holes"] = hole_heights(result, ground, config["origin_m"])
+            backdrop.prepare_backdrop(config, folder, stage, result, cache, checks)
         (stage / "source.geojson").write_text(json.dumps(features), encoding="utf-8")
         (stage / "source_layout.json").write_text(json.dumps(result), encoding="utf-8")
         (stage / "route_review.json").write_text(json.dumps(review, indent=2), encoding="utf-8")
@@ -149,6 +267,10 @@ def build(site_path, config, folder):
     flagged = [h["number"] for h in result["holes"] if h["review"]]
     print(f'{len(features["features"])} features, {len(result["regions"])} surfaces, {len(result["water"])} lakes. '
           f'Holes with review notes: {flagged}. Joined split routes: {list(review)}')
+    if edits:
+        print(f"Local map edits applied: {', '.join(edits)}")
+    for estimate, mapped in result.get("mapped_estimates", {}).items():
+        print(f"{estimate} is now mapped as {mapped} and was left out: delete it from the corrections' features.")
 
 
 if __name__ == "__main__":
@@ -157,4 +279,4 @@ if __name__ == "__main__":
     parser.add_argument("cache", type=Path, help="Dedicated source folder for this site")
     args = parser.parse_args()
     gdal.UseExceptions()
-    build(args.site.resolve(), json.loads(args.site.read_text()), args.cache)
+    build(args.site.resolve(), course_corrections.load_json(args.site), args.cache)

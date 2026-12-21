@@ -151,6 +151,12 @@
     "license": "Public domain (USDA Farm Production and Conservation Business Center)"
   },
   "corrections": "HunterRanch/corrections.json",
+  "out_of_bounds": [
+    {
+      "id": "Property",
+      "from": "course_boundary"
+    }
+  ],
   "turf": {
     "surface_presets": {
       "rough": "/HunterRanch/Turf/Presets/DA_HunterRanch_TurfRough.DA_HunterRanch_TurfRough",

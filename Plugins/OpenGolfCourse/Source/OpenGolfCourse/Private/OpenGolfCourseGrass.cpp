@@ -78,6 +78,13 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
     if (!P.bUseDistanceSurface)
         for (const auto& [Bed, BoundsM] : NaturalBanks)
             Play.Emplace(Bed->OutlineM);
+    // A band measured from all play reaches all through a mapped rough (bFillPlayBand), however far it is from play.
+    const bool bFills = !P.bUseDistanceSurface && MaximumFromPlay > 0;
+    TArray<FBox2D> Fills;
+    if (bFills)
+        for (const auto& Region : Regions)
+            if (Region.Surface && Region.Surface->bFillPlayBand && Region.OutlineM.Num() >= 3)
+                Fills.Emplace(Region.OutlineM);
     // Each top cell draws from its own stream, so placing some squares again gives exactly the tiles a full placement would.
     FRandomStream Random(P.Seed);
     bool bOverBudget = false;
@@ -115,14 +122,18 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
             bool bNear = false;
             for (const FBox2D& Box : Play)
                 bNear |= BoxDistance(Box, Center) <= MaximumFromPlay + Half * UE_SQRT_2;
+            for (const FBox2D& Box : Fills)
+                bNear |= BoxDistance(Box, Center) <= Half * UE_SQRT_2;
             if (!bNear)
                 return;
         }
         if (MinimumFromPlay > 0 || MaximumFromPlay > 0)
         {
             const double FromPlay = P.bUseDistanceSurface ? DistanceFromSurface(Center, P.DistanceSurface) : DistanceFromPlay(Center);
+            // Inside the band or inside a fill region: the larger of the two signed margins.
+            const double Within = Fills.IsEmpty() ? MaximumFromPlay - FromPlay : FMath::Max(MaximumFromPlay - FromPlay, PlayBandFill(Center));
             if (!Judge(FitBeyond(FromPlay, MinimumFromPlay, Reach)) ||
-                (MaximumFromPlay > 0 && !Judge(FitBeyond(MaximumFromPlay - FromPlay, 0, Reach))))
+                (MaximumFromPlay > 0 && !Judge(FitBeyond(Within, 0, Reach))))
                 return;
         }
         if (P.FairwayClearanceM > 0 && !Judge(FitBeyond(DistanceFromSurface(Center, EOpenFairwaySurface::Fairway), P.FairwayClearanceM, Reach)))

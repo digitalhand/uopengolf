@@ -9,21 +9,22 @@ it still uses is kept. Only folders named exactly as the builder names them are 
 
 A downloadable course's ground is built in squares under <course>/Generated/Tiles: each square goes to
 Tile_<x>_<y>_<GUID>, and moving an outline rebuilds the squares it touches into new folders. Each lake goes to
-<course>/Generated/Water/Water_<GUID> the same way. Pass --course to clean those instead.
+<course>/Generated/Water/Water_<GUID> the same way, and the land around the course to
+<course>/Generated/Backdrop/Backdrop_<GUID>. Pass --course to clean those instead.
 
 A run baked in this editor session stays loaded, because the engine still holds its point data, and
 force-deleting a loaded package fails part-way and leaves it corrupt. Such a folder is kept and logged;
 the next rebuild, or this script run after restarting the editor, removes it.
 
     py "<project>/Plugins/OpenGolfCourse/Scripts/generated_folders.py" --root /Game/UOpenGolf/Terrain/Generated [--root ...] [--apply]
-    py "<project>/Plugins/OpenGolfCourse/Scripts/generated_folders.py" --course --root /HunterRanch/Course/Generated/Tiles --root /HunterRanch/Course/Generated/Water [--apply]
+    py "<project>/Plugins/OpenGolfCourse/Scripts/generated_folders.py" --course --root /HunterRanch/Course/Generated/Tiles --root /HunterRanch/Course/Generated/Water [--root .../Generated/Backdrop] [--apply]
 
 Without --apply it only lists what it would remove. Save every open level first.
 """
 import re
 
 PREFIXES = ("Build_", "Vegetation_")
-COURSE_PREFIXES = ("Tile_", "Water_")
+COURSE_PREFIXES = ("Tile_", "Water_", "Backdrop_")
 GUID = "[0-9A-F]{32}"
 # A course tile folder also carries the square's grid position before its GUID.
 TILE_POSITION = r"-?\d+_-?\d+_"

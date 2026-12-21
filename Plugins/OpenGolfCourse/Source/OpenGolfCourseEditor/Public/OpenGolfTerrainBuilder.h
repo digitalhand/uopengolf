@@ -27,6 +27,17 @@ public:
     static bool BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPoint Tile, const FString& OutputFolder, FString& Error);
 
     /**
+     * Builds the land and seabed around a course's squares, MinTile to MaxTile (exclusive, as the squares were built),
+     * out to the edge of BackdropFile (an OGE1 grid of the course's surroundings, prepare_course_backdrop.py), and
+     * replaces the previous backdrop. Inside the course's own elevation grid the ground follows the definition's heights,
+     * meeting the squares' outer edge vertex for vertex, and has collision; beyond it the ground follows BackdropFile,
+     * coarser with distance, and has none. Both use the definition's default surface.
+     */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static bool BuildBackdrop(AOpenGolfTerrainArea* Area, FIntPoint MinTile, FIntPoint MaxTile, const FString& BackdropFile,
+        const FString& OutputFolder, FString& Error);
+
+    /**
      * Writes the level's water beds (AOpenGolfWaterBody::CollectBeds) into Area's terrain definition, so the ground
      * built next is carved under the water, then fills every water body in the level over the ground as carved. True
      * when the beds changed: the definition is then modified, for the caller to save with the rest of its build. The
@@ -159,4 +170,16 @@ public:
     // and the next vegetation rebuild removes it. Returns null, with a logged error, on failure.
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
     static AActor* AddVegetationHost(AOpenGolfTerrainArea* Area, const FString& Label);
+
+    /**
+     * Sets the view the editor opens the area's map at: StartViewBackM behind Tee and StartViewRiseM above the ground,
+     * looking down the line to Aim. Tee and Aim are world positions; their heights are ignored. The editor opens a map
+     * at the user's own last view of it when it has one (EditorPerProjectUserSettings), so that is replaced too, and so
+     * are the cameras of the level viewports showing the map. Save the map afterwards.
+     */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static bool SetStartView(AOpenGolfTerrainArea* Area, FVector Tee, FVector Aim, FString& Error);
+
+    static constexpr double StartViewBackM = 25;
+    static constexpr double StartViewRiseM = 12;
 };

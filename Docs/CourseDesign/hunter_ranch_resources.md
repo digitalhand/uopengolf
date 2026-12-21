@@ -98,8 +98,8 @@ the author's machine for this course. Verify controls in the installed version.
 ## Version and evidence notes
 
 QGIS examples refer to 3.44 documentation; Blender references may show 5.0; the local project
-README specifies Unreal 5.8.4. This is a documentation reference set, not a validated software
-bundle. Epic's unversioned pages can show 5.9, so select the project version where available.
+targets Unreal Engine 5.9. This is a documentation reference set, not a validated software
+bundle. Epic's unversioned pages can show newer versions, so select the project version where available.
 
 Exact Hunter Ranch elevations, source tile IDs, imagery dates, tee coordinates and pin positions
 have not been measured in this documentation task. Read those from acquired metadata and

@@ -88,8 +88,7 @@ bool UOpenGolfGameUserSettings::SupportsLumen()
 
 bool UOpenGolfGameUserSettings::SupportsHardwareTracing()
 {
-    return SupportsLumen() && GRHISupportsInlineRayTracing &&
-        IsRayTracingAllowed() && IsRayTracingEnableOnDemandSupported();
+    return SupportsLumen() && GRHISupportsInlineRayTracing && IsRayTracingAllowed();
 }
 
 bool UOpenGolfGameUserSettings::IsLumenActive()
@@ -144,7 +143,7 @@ void UOpenGolfGameUserSettings::ApplyNonResolutionSettings()
     SetRendererOption(TEXT("r.ReflectionMethod"), bReflections ? int32(EReflectionMethod::Lumen) : 0);
     SetRendererOption(TEXT("r.Lumen.HardwareRayTracing"), bHardware);
     if (IConsoleVariable* RayTracing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Enable"));
-        RayTracing && IsRayTracingEnableOnDemandSupported() && RayTracing->GetBool() != bHardware &&
+        RayTracing && RayTracing->GetBool() != bHardware &&
         (RayTracing->GetFlags() & ECVF_SetByMask) <= ECVF_SetByProjectSetting)
     {
         // Mesh stream-ins must finish with the same ray tracing state they started with.

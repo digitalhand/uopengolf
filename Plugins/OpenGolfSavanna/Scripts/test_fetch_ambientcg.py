@@ -11,10 +11,16 @@ import FetchAmbientCG as fetch
 
 class AmbientCGDownloadTests(unittest.TestCase):
     def test_every_asset_is_pinned(self):
-        self.assertEqual(set(fetch.ASSETS), {'Grass008', 'Ground093C', 'Rock029'})
+        self.assertEqual(set(fetch.ASSETS), {'Grass008', 'Ground093C', 'Ground079L', 'Rock029'})
         for asset, sha256 in fetch.ASSETS.items():
             self.assertEqual(len(sha256), 64, asset)
             int(sha256, 16)
+        self.assertLessEqual(set(fetch.RESOLUTIONS), set(fetch.ASSETS))
+
+    def test_an_asset_fetched_at_4k_names_its_archive_and_maps_4k(self):
+        self.assertEqual(fetch.url('Ground079L'), 'https://ambientcg.com/get?file=Ground079L_4K-JPG.zip')
+        self.assertEqual(fetch.map_name('Ground079L', 'NormalDX'), 'Ground079L_4K-JPG_NormalDX.jpg')
+        self.assertEqual(fetch.map_name('Rock029', 'Color'), 'Rock029_2K-JPG_Color.jpg')
 
     def test_download_identifies_client_and_writes_response(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -50,6 +56,20 @@ class AmbientCGDownloadTests(unittest.TestCase):
                 fetch.fetch('Test', archive, root / 'out')
             self.assertEqual(sorted(p.name for p in (root / 'out/Test').iterdir()),
                              ['Test_2K-JPG_Color.jpg', 'Test_2K-JPG_NormalDX.jpg', 'Test_2K-JPG_Roughness.jpg'])
+
+    def test_a_4k_archive_yields_its_4k_maps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / 'source.zip'
+            with ZipFile(archive, 'w') as zip_file:
+                for role in ('Color', 'NormalDX', 'NormalGL', 'Roughness', 'AmbientOcclusion'):
+                    zip_file.writestr(f'Test_4K-JPG_{role}.jpg', role)
+            import hashlib
+            with patch.dict(fetch.ASSETS, {'Test': hashlib.sha256(archive.read_bytes()).hexdigest()}), \
+                    patch.dict(fetch.RESOLUTIONS, {'Test': '4K'}):
+                fetch.fetch('Test', archive, root / 'out')
+            self.assertEqual(sorted(p.name for p in (root / 'out/Test').iterdir()),
+                             ['Test_4K-JPG_Color.jpg', 'Test_4K-JPG_NormalDX.jpg', 'Test_4K-JPG_Roughness.jpg'])
 
 
 if __name__ == '__main__':

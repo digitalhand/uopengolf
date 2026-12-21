@@ -426,8 +426,9 @@ void AUOpenGolfPlayerController::ShowFinishedRound()
     for(int32 N:Setup.Holes)
         if(Course.Layout.IsValidIndex(N-1))
         {
-            Pars.Add(N,Course.Layout[N-1].Par);
-            if(const auto* T=Course.Layout[N-1].FindTee(Tee))Info.Yards.Add(N,T->PublishedYards);
+            const int32 Number = Course.ScorecardNumber(N - 1);
+            Pars.Add(Number,Course.Layout[N-1].Par);
+            if(const auto* T=Course.Layout[N-1].FindTee(Tee))Info.Yards.Add(Number,T->PublishedYards);
         }
     if(Pars.IsEmpty())
     {
@@ -763,6 +764,17 @@ bool AUOpenGolfPlayerController::SelectReplayShot(int32 Index)
     SelectedReplayIndex = Index;
     bCustomShotSelected = false;
     return true;
+}
+
+void AUOpenGolfPlayerController::SelectCustomShot()
+{
+    // Already on Custom: the values are the player's own adjustments.
+    FLaunchMonitorShot Preset;
+    if (!bCustomShotSelected && UOpenLaunchMonitorSubsystem::GetReplayShot(SelectedReplayIndex, Preset))
+    {
+        SetCustomShot({Preset.BallSpeedMps, Preset.VerticalLaunchDeg, Preset.HorizontalLaunchDeg, Preset.TotalSpinRpm, Preset.SpinAxisDeg});
+    }
+    bCustomShotSelected = true;
 }
 
 FOpenGolfCustomShot FOpenGolfCustomShot::Clamped() const

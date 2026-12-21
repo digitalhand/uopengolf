@@ -88,6 +88,9 @@ struct FCourseLoadSnapshot
     ECourseLoadStage Stage = ECourseLoadStage::Map;
     ELaunchMonitorConnectionState Monitor = ELaunchMonitorConnectionState::Disconnected;
     float Opacity = 1.0f;
+    /** Same monotonic clock as Slate. Zero until travel starts. */
+    double MapStart = 0.0;
+    FText MapStatus;
     /**
      * What the engine is still preparing, listed: "Textures, Shaders, and Static Meshes"; empty when nothing is. The
      * status line names it, in place of the engine's own text in the corner of the screen.

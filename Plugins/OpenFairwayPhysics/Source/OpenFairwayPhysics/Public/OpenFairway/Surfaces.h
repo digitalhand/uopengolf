@@ -73,7 +73,7 @@ namespace OpenFairway
         /**
          * Single source of truth for surface tuning (the default green is 10 ft on the stimpmeter). The turf
          * surfaces (fairway, soft fairway, rough, firm, fringe) share a landing law and ground resistance fitted to
-         * launch-monitor roll-out on fairway, with separate roll-distance targets for fairway and rough.
+         * launch-monitor roll-out on fairway, with separate roll-distance targets for fairway, fringe and rough.
          */
         OPENFAIRWAYPHYSICS_API const FSurfacePhysicsSettings& Get(ESurface Surface);
 
@@ -117,4 +117,12 @@ namespace OpenFairway
         /** The fairway's rolling friction at this reading. */
         OPENFAIRWAYPHYSICS_API float RollingFriction(float StimpFeet);
     } // namespace FairwaySpeed
+
+    /** Fixed stimp readings of the turf no setting changes: the fairway setting never moves them. */
+    namespace TurfSpeed
+    {
+        /** The green's collar: mown about fairway height, so it reads the standard fairway. */
+        constexpr float FringeStimpFeet = 4.0f;
+        constexpr float RoughStimpFeet = 1.0f;
+    } // namespace TurfSpeed
 } // namespace OpenFairway
