@@ -123,6 +123,11 @@ def publish(files, host, entry, layout=()):
         temp.replace(catalog)
 
 
+def shipped_maps(ini=DEFAULT_INI):
+    """The maps the game's own cook names (Config/DefaultGame.ini), so a base cooked here has the same content."""
+    return re.findall(r'^\+MapsToCook=\(FilePath="([^"]+)"\)', Path(ini).read_text(encoding="utf-8"), re.MULTILINE)
+
+
 def cook_commands(engine, project, platform, course, work, staging, release, base_release=False, windows=None):
     """The BuildCookRun calls: a base cook that records `release` (unless base_release), then the course cook."""
     windows = os.name == "nt" if windows is None else windows
@@ -135,7 +140,7 @@ def cook_commands(engine, project, platform, course, work, staging, release, bas
                     f"-stagingdirectory={staging}"]
     if base_release:
         return [dlc]
-    base = common + ["-build", "-map=/Game/UOpenGolf/Maps/L_SavannaRange", f"-createreleaseversion={release}",
+    base = common + ["-build", "-map=" + "+".join(shipped_maps()), f"-createreleaseversion={release}",
                      f"-createreleaseversionroot={registry}", f"-stagingdirectory={work / 'Base'}"]
     return [base, dlc]
 

@@ -1,7 +1,8 @@
 # Turf boundaries
 
-Training's turf is drawn by spline boundaries. Each boundary is a closed spline actor
-(`AOpenGolfSurfaceBoundary`) in the Training map, `L_SavannaRange`. The ground inside it becomes its own mesh, with the
+The Savanna Range's turf is drawn by spline boundaries. Each boundary is a closed spline actor
+(`AOpenGolfSurfaceBoundary`) in its map, `L_SavannaRange`, which was the Training map until the
+[Training range](CourseDesign/training_range.md) replaced it. "Training" on this page means that map. The ground inside it becomes its own mesh, with the
 turf material, blades and physical surface of its kind.
 
 When you edit a boundary, the turf follows within a few seconds. This page explains how to create, resize, stretch,

@@ -32,8 +32,10 @@ class AUOpenGolfRange;
 class SHoleMinimap : public SLeafWidget
 {
 public:
-    SLATE_BEGIN_ARGS(SHoleMinimap) {}
+    SLATE_BEGIN_ARGS(SHoleMinimap) : _Tools(FVector2f::ZeroVector) {}
     SLATE_ARGUMENT(TWeakObjectPtr<AUOpenGolfPlayerController>, Controller)
+    /** How far the panel's tools reach from the map's top left corner; the distance chips stay off them. */
+    SLATE_ARGUMENT(FVector2f, Tools)
     SLATE_END_ARGS()
 
     /** Size in Slate units before the readable-DPI scale; the width follows the picture's aspect. */
@@ -83,12 +85,13 @@ private:
     FVector2f ToMap(const FVector2D& World, FVector2f Size) const { return FVector2f(View.ToUV(World)) * Size; }
     /**
      * At address: the aim line from the ball's Marker to the target ring and the ring's chip, kept off PinChipBox, then a
-     * thin line on to the Pin; or one line to the pin when the target is on it.
+     * thin line on to the Pin; or one line to the pin when the target is on it. No Pin is in play down an open range.
      */
     void PaintAim(const FHudPen& Pen, int32 ChipLayer, const AUOpenGolfRange& Range, const AOpenFairwayBall& Ball, FVector2f Marker,
-        FVector2f Pin, const FBox2f& PinChipBox) const;
+        TOptional<FVector2f> Pin, const FBox2f& PinChipBox) const;
 
     TWeakObjectPtr<AUOpenGolfPlayerController> Controller;
+    FVector2f Tools = FVector2f::ZeroVector;
     /** The range's finished picture; the range owns the texture for the whole of Play. */
     FSlateBrush Aerial;
     FSlateRoundedBoxBrush BallDot{FLinearColor::White, BallDotSize * 0.5f, HudStyle::MapInkColor(), 1.5f};

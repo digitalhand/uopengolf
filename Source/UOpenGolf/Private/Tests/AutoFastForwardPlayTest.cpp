@@ -18,6 +18,7 @@
 #include "Tests/PermissionTestAccess.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
+#include "UOpenGolfRange.h"
 
 namespace AutoFastForwardPlayTestDetail
 {
@@ -130,7 +131,7 @@ namespace AutoFastForwardPlayTestDetail
                     return false;
                 if (!Commit(*World, DelayTenths))
                     return true;
-                const FVector Cup = Mode->GetCupLocation();
+                const FVector Cup = Mode->GetRange()->GetCupLocation();
                 FVector Spot;
                 if (!LieSearch::FindLie(*Mode, EOpenFairwaySurface::Green, FVector2D(Cup) - FVector2D(1000), FVector2D(Cup) + FVector2D(1000), 50,
                         6.0, 9.0, Spot))

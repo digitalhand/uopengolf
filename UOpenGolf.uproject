@@ -50,6 +50,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "TrainingRange",
+			"Enabled": true
+		},
+		{
 			"Name": "Water",
 			"Enabled": true
 		},

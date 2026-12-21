@@ -151,11 +151,24 @@ public:
     bool PlaceBallAt(const FVector& Location);
     bool CanPlaceBallAt(const FVector& Location) const;
 
-    /** The cup at the flag, on the green's surface; the range origin when there is no flag. */
+    /**
+     * The cup the ball plays to, on the green's surface; the range origin when there is no flag. Without a cup in play
+     * (HasCupInPlay), the far end of the practice range's target line.
+     */
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Play")
     FVector GetCupLocation() const;
 
-    /** Horizontal distance from the ball to the cup in metres. */
+    /**
+     * The ball plays to a cup: always on a hole and in a Training game. In free practice on a practice range only near
+     * its putting green; shots down the open range have no flag to measure to.
+     */
+    bool HasCupInPlay() const;
+    bool HasCupInPlayFrom(const FVector& Location) const;
+
+    /** The way to play from the ball: at the cup in play, or straight down the practice range. */
+    float GetLineDeg() const;
+
+    /** Horizontal distance from the ball to the cup (GetCupLocation) in metres. */
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Play")
     float GetDistanceToCupM() const;
     float DistanceToCupFromM(const FVector& Location) const;

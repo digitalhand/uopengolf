@@ -6,7 +6,10 @@
 Downloads are cached in the source folder, so a second run works offline. The recipe names the
 elevation tile, the OpenStreetMap extract, the course boundary way, the scorecard and optionally an
 aerial image service, an author corrections file and a folder of local map edits (osm_edits: iD osmChange files,
-hole_01.osc, ..., applied in name order over the cached extract), both relative to the recipe.
+hole_01.osc, ..., applied in name order over the cached extract; a list of folders is applied in its order), both
+relative to the recipe. A recipe that "extends" another one beside it takes every setting it does not have itself, and
+drops one it sets to null. One with a "practice_ground" block has a mapped practice range, whose green and tee are
+levelled; a "practice_range" block makes a map of that range, not of a course (practice_range.py).
 """
 import argparse
 from collections import defaultdict
@@ -30,6 +33,8 @@ from prepare_course_elevation import prepare
 import prepare_course_backdrop as backdrop
 from course_layout import WATER_KINDS, make_layout, rings_from_ways
 from ground_grid import GroundGrid
+from ground_levelling import ground_levelled
+import practice_range
 
 WATER_TAGS = {"natural": ("water",), "water": ("pond", "lake", "reservoir"), "golf": WATER_KINDS}
 AERIAL_MAX_PIXELS = 4000
@@ -178,6 +183,15 @@ def hole_heights(layout, ground, origin):
              "cup_m": above_sea(h["cup_m"])} for h in layout["holes"] if "cup_m" in h]
 
 
+def load_recipe(site_path):
+    """The site recipe, with the settings of the one it extends where it has none; null drops one."""
+    recipe = course_corrections.load_json(site_path)
+    base = recipe.pop("extends", None)
+    if base:
+        recipe = {**load_recipe(site_path.parent / base), **recipe}
+    return {key: value for key, value in recipe.items() if value is not None}
+
+
 def recipe_record(site_path, config):
     """The recipe as used, with the corrections file resolved, for tools that only see the source folder."""
     record = dict(config)
@@ -195,10 +209,13 @@ def map_data(site_path, config, folder):
     cache(config["osm_url"], xml)
     if not config.get("osm_edits"):
         return xml, []
-    edits_folder = site_path.parent / config["osm_edits"]
-    edits = sorted(edits_folder.glob("*.osc"))
-    if not edits:
-        raise ValueError(f"The recipe's osm_edits folder {edits_folder} holds no .osc files.")
+    folders = config["osm_edits"] if isinstance(config["osm_edits"], list) else [config["osm_edits"]]
+    edits = []
+    for edits_folder in (site_path.parent / name for name in folders):
+        found = sorted(edits_folder.glob("*.osc"))
+        if not found:
+            raise ValueError(f"The recipe's osm_edits folder {edits_folder} holds no .osc files.")
+        edits += found
     edited = folder / "source-edited.osm"
     apply_osm_changes.write(xml, edits, edited)
     return edited, [path.name for path in edits]
@@ -249,10 +266,15 @@ def build(site_path, config, folder):
         if config.get("ocean"):
             # The sea's bed, before anything reads the survey: the grid, the layout's slopes and the backdrop.
             checks["survey"]["sea"] = backdrop.carve_survey(stage / "ground.tif", config["ocean"])
+        if config.get("practice_ground"):
+            # The practice green and tee, levelled before anything reads their heights or slopes.
+            levelled = ground_levelled(stage / "ground.tif", config["origin_m"], practice_range.levelled_ground(config, features))
+            (stage / "levelled.json").write_text(json.dumps(levelled, indent=2), encoding="utf-8")
         prepare(stage / "ground.tif", stage / GRID_FILE, config["origin_m"])
         ground = GroundGrid.open(stage / "ground.tif", config["origin_m"])
         recipe = recipe_record(site_path, config)
-        result = make_layout(config, features, ground.slope, course_corrections.read(recipe))
+        result = (practice_range.make_layout(config, features, ground.slope) if config.get("practice_range") else
+                  make_layout(config, features, ground.slope, course_corrections.read(recipe)))
         # Information for the round setup's Course information: the median ground inside the boundary.
         result["elevation_m"] = ground.elevation_inside(result["boundary_m"], config["origin_m"]) if result["boundary_m"] else None
         if surroundings:
@@ -279,4 +301,5 @@ if __name__ == "__main__":
     parser.add_argument("cache", type=Path, help="Dedicated source folder for this site")
     args = parser.parse_args()
     gdal.UseExceptions()
-    build(args.site.resolve(), course_corrections.load_json(args.site), args.cache)
+    site = args.site.resolve()
+    build(site, load_recipe(site), args.cache)

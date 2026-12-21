@@ -83,7 +83,10 @@ Copy `Assets/Data/CourseDesign/HunterRanch.json` and change:
 - `elevation_url`: a bare-earth elevation tile that covers the whole square. Check its actual footprint.
 - `osm_url` and `boundary_way`: an OpenStreetMap extract and the ID of the course's `leisure=golf_course` way.
 - `aerial`: an image service for review (optional).
-- `hole_count`, `par` and `tee_yards`: from the club's scorecard, one list per tee set, longest set first.
+- `hole_count`, `par` and `tee_yards`: from the club's scorecard. `tee_yards` always names the four standard sets,
+  Black (the tips), Blue, White and Red, longest first. Fill them from the card by rank, whatever the club calls
+  them: the longest card set is Black, the next is Blue, and so on. Leave out extra card sets such as Combo or Gold.
+  Hunter Ranch's card Blue, White, Silver and Red are its Black, Blue, White and Red.
 - `corrections`: the corrections file, relative to the recipe.
 - `author_routes_lonlat` (optional): hole routes by hole number, each a list of `[lon, lat]` points from the back tee
   to the green, for holes the map data has no `golf=hole` route for. An author's route replaces the map's route of
@@ -98,7 +101,15 @@ Copy `Assets/Data/CourseDesign/HunterRanch.json` and change:
 - `location` and `designer`: where the course is and who designed it, for the round setup's Course information.
 - `display_name`: the course's name on its card in **Courses** and in the round setup.
 - `osm_edits` (optional): a folder of iD edits saved as osmChange files, relative to the recipe, such as
-  `"<Course>/mapping/edits"` ([Map holes in iD](#map-holes-in-id-as-local-edits)).
+  `"<Course>/mapping/edits"` ([Map holes in iD](#map-holes-in-id-as-local-edits)). A list of folders applies them in
+  order.
+- `extends` (optional): another recipe beside this one to start from. This recipe's keys replace its keys, and a key
+  set to `null` is dropped.
+- `practice_ground` (optional): the course has a practice range mapped with `tee=range_tee`, `fairway=range` and
+  `green=range_green`. Its `green_slope` and `tee_slope` are the median slopes the putting green and the tee are
+  levelled to. The range is built with the course, and no hole takes its tee, green or rough.
+- `practice_range` (optional): build a practice range instead of a course, as the [Training range](training_range.md)
+  does.
 
 ## Map holes in iD as local edits
 
@@ -184,7 +195,7 @@ The Course Designer's **Prepare site data…** button runs the same command. It:
     has a mapped rough, every hole without one.
 
   Other holes keep their band, 16 m clear of the bare ground. A rough under another surface, such as grass in a
-  bunker, is left out. Reshape a rough in the map and prepare again; **Save corrections** does not keep rough or bare
+  bunker, is left out; a [practice range](training_range.md) keeps one inside its fairway. Reshape a rough in the map and prepare again; **Save corrections** does not keep rough or bare
   outlines.
 - outlines the play area: the course boundary grown by 25 m and around any surface that reaches past it
 - writes `source_layout.json`, plus `route_review.json` for holes whose route was split in the map data
@@ -387,8 +398,9 @@ before moving on.
 1. **Pick the data.** Find a bare-earth elevation tile (1 m or finer) that covers the whole course, and check its
    footprint. Check that the map data has the course boundary, a hole route for every hole (`golf=hole` with `ref`),
    and greens, fairways, tees and bunkers. Multipolygon fairways are fine.
-2. **Write the recipe** from the club's scorecard. List the tee sets longest first. Check that each set's total
-   matches the scorecard.
+2. **Write the recipe** from the club's scorecard. Fill the standard tee sets Black, Blue, White and Red from the
+   card by rank, longest first, and leave out any other card sets. Check that each set's total matches its card set.
+   Tag mapped tee boxes with the same colours, `tee=black` for the back box through `tee=red` for the front one.
 3. **Prepare the site** and read its summary line. A hole listed under "review notes" or "Joined split routes" needs a
    look in the next step.
 4. **Review every hole image**, not only the ones `checks.json` flags. Compare each tee and cup with the aerial.
@@ -425,11 +437,11 @@ Recorded 2026-11-24 from `Saved/CourseDesign/HunterRanch` and `/HunterRanch/Cour
 
 | Item | Value |
 | --- | --- |
-| Holes, tee sets | 18; Blue, White, Combo, Silver, Red |
-| Tee-set totals (yards) | 6,751 / 6,292 / 6,035 / 5,781 / 5,424 |
+| Holes, tee sets | 18; Black, Blue, White, Red (card Blue, White, Silver, Red; card Combo left out, 2026-12-18) |
+| Tee-set totals (yards) | 6,751 / 6,292 / 5,781 / 5,424 |
 | Map features | 224, giving 228 cleaned surfaces, including 60 tee pads |
 | Lakes | 1 on the course; 9 other ponds lie outside the boundary and are left out |
-| Author corrections | Hole 2 White tee; hole 10 Silver and Red tees |
+| Author corrections | Hole 2 Blue tee; hole 10 White and Red tees |
 | Ground squares | 64 m; 460 squares within two squares of the boundary's bounding box |
 | Ground meshes | 722 (one per surface per square); 60 MB, of which rough is 38 MB |
 | Course content | 84 MB, mostly the ground squares and the 23 MB elevation grid in `DA_HunterRanch_Terrain` |

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 import io
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -12,7 +13,7 @@ except ImportError:
 
 if gdal:
     import numpy as np
-    from prepare_course_site import aerial_request, feature_kind, join_tiles, layout, map_data, recipe_record
+    from prepare_course_site import aerial_request, feature_kind, join_tiles, layout, load_recipe, map_data, recipe_record
 
 OSM = """<osm>
   <node id="1" lon="0" lat="0"/><node id="2" lon="1" lat="0"/><node id="3" lon="1" lat="1"/><node id="4" lon="0" lat="1"/>
@@ -120,6 +121,20 @@ class MapDataTests(unittest.TestCase):
         kinds = {f["id"]: f["properties"].get("kind") for f in collection["features"]}
         self.assertEqual(kinds.get("way/12"), "bunker")
 
+    def test_a_list_of_edit_folders_is_applied_in_its_order(self):
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            (folder / "source.osm").write_text(OSM, encoding="utf-8")
+            for name, kind in (("Z_first", "bunker"), ("A_second", "tee")):
+                (folder / name).mkdir()
+                (folder / name / "edit.osc").write_text(self.EDIT.replace("bunker", kind), encoding="utf-8")
+            config = {"osm_url": "unused", "osm_edits": ["Z_first", "A_second"], **CONFIG}
+            xml, applied = map_data(folder / "Course.json", config, folder)
+            self.assertEqual(applied, ["edit.osc", "edit.osc"])
+            collection, _ = layout(xml, config)
+        kinds = {f["id"]: f["properties"].get("kind") for f in collection["features"]}
+        self.assertEqual(kinds.get("way/12"), "tee")
+
     def test_an_empty_edits_folder_is_refused(self):
         with TemporaryDirectory() as scratch:
             folder = Path(scratch)
@@ -127,6 +142,32 @@ class MapDataTests(unittest.TestCase):
             (folder / "edits").mkdir()
             with self.assertRaises(ValueError):
                 map_data(folder / "Course.json", {"osm_url": "unused", "osm_edits": "edits"}, folder)
+
+
+@unittest.skipUnless(gdal, "GDAL Python bindings are not installed")
+class RecipeTests(unittest.TestCase):
+    """A recipe that extends another one, as the Training range extends the course it stands on."""
+
+    def recipes(self, scratch, child):
+        folder = Path(scratch)
+        (folder / "Course.json").write_text(json.dumps({"name": "Course", "par": [4, 3], "corrections": "Course/c.json"}),
+                                            encoding="utf-8")
+        (folder / "Range.json").write_text(json.dumps(child), encoding="utf-8")
+        return folder / "Range.json"
+
+    def test_it_takes_the_other_recipes_settings_where_it_has_none(self):
+        with TemporaryDirectory() as scratch:
+            recipe = load_recipe(self.recipes(scratch, {"extends": "Course.json", "name": "Range"}))
+        self.assertEqual(recipe, {"name": "Range", "par": [4, 3], "corrections": "Course/c.json"})
+
+    def test_null_drops_a_setting_of_the_other_recipe(self):
+        with TemporaryDirectory() as scratch:
+            recipe = load_recipe(self.recipes(scratch, {"extends": "Course.json", "corrections": None}))
+        self.assertNotIn("corrections", recipe)
+
+    def test_a_recipe_on_its_own_is_read_as_written(self):
+        with TemporaryDirectory() as scratch:
+            self.assertEqual(load_recipe(self.recipes(scratch, {"name": "Alone"})), {"name": "Alone"})
 
 
 @unittest.skipUnless(gdal, "GDAL Python bindings are not installed")

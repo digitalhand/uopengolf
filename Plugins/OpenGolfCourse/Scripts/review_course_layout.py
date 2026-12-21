@@ -9,6 +9,10 @@ block in its recipe) is drawn over shaded relief of its survey instead. A hole p
 pad clear of the water, in bounds and nearly level, a pad made at a tee (not a mapped tee box) stands near the line of
 play, the cup sits on its green away from the edge, and the mapped route is within five percent of the published
 back-tee yardage.
+
+A practice range (practice_range.py) has no holes: its images are range.png, the whole map, and range_tee.png, the tee
+and the practice green. It passes when its tee stands on the range's tee and its cup on a practice green that a putt
+stops on, away from the edge.
 """
 import argparse
 import json
@@ -93,6 +97,27 @@ def hole_checks(layout, hole, ground):
     return problems
 
 
+def range_checks(layout, ground):
+    """Problems with a practice range, in plain words; empty when it passes."""
+    practice = layout["practice_range"]
+    problems = list(practice.get("review", []))
+    outlines = {part: next(r["outline_m"] for r in layout["regions"] if r["id"] == region_id)
+                for part, region_id in practice["parts"].items()}
+    if not _inside(outlines["tee"], practice["tee_m"]):
+        problems.append(f"the tee is on {surface_at(layout, practice['tee_m'])}, not the range tee")
+    cup, green = practice["cup_m"], _polygon(outlines["green"])
+    if not _inside(outlines["green"], cup):
+        problems.append("the cup is not on the practice green")
+    elif (edge := green.Boundary().Distance(_point(*cup))) < CUP_FALLBACK_EDGE_M:
+        problems.append(f"the cup is {edge:.1f} m from the green's edge")
+    west, east, south, north = green.GetEnvelope()
+    slopes = [ground.slope(x, y) for x in np.arange(west, east, 1.0) for y in np.arange(south, north, 1.0)
+              if green.Contains(_point(x, y))]
+    if slopes and (steep := float(np.median(slopes))) >= CUP_MAX_SLOPE:
+        problems.append(f"the practice green slopes {steep * 100:.1f} %: a putt does not stop")
+    return problems
+
+
 def hillshade(ground, origin):
     """Shaded relief of the survey as an RGB image, with its georeference in the form of aerial.json: one pixel per
     sample, black where the survey has no ground."""
@@ -165,6 +190,36 @@ def draw_hole(aerial, georeference, layout, hole, problems, path, max_scale=1.0)
     picture.image.save(path)
 
 
+def draw_range(aerial, georeference, layout, problems, path, points, max_scale):
+    practice = layout["practice_range"]
+    picture = Picture(aerial, georeference, layout["origin_m"], points, max_scale)
+    own = set(practice["own_regions"])
+    for region in layout["regions"]:
+        picture.outline(region["outline_m"], COLOURS[region["surface"]], 3 if region["id"] in own else 1)
+    for water in layout["water"]:
+        picture.outline(water["outline_m"], COLOURS["water"])
+    picture.draw.line([picture.at(practice["tee_m"]), picture.at(practice["target_m"])], fill=COLOURS["route"], width=2)
+    for yards in range(50, int(practice["length_m"] / YARD_M) + 1, 50):
+        share = yards * YARD_M / practice["length_m"]
+        picture.mark([a + (b - a) * share for a, b in zip(practice["tee_m"], practice["target_m"])], COLOURS["route"], f"{yards} yd", 3)
+    picture.mark(practice["tee_m"], COLOURS["tee"], "ball")
+    picture.mark(practice["cup_m"], COLOURS["cup"], "cup", 4)
+    for i, line in enumerate([layout["name"]] + (problems or ["no problems found"])):
+        picture.draw.text((8, 8 + i * 19), line, fill=(255, 255, 255), font=picture.font, stroke_width=2, stroke_fill=(0, 0, 0))
+    picture.image.save(path)
+
+
+def review_range(aerial, georeference, layout, ground, out, max_scale):
+    practice = layout["practice_range"]
+    problems = range_checks(layout, ground)
+    outlines = {r["id"]: r["outline_m"] for r in layout["regions"]}
+    near = [p for part in ("tee", "green") for p in outlines[practice["parts"][part]]]
+    draw_range(aerial, georeference, layout, problems, out / "range.png", layout["boundary_m"], max_scale)
+    draw_range(aerial, georeference, layout, problems, out / "range_tee.png", near, max_scale * 3)
+    (out / "checks.json").write_text(json.dumps({"range": problems}, indent=2), encoding="utf-8")
+    print(f"Reviewed the range; problems: {problems or 'none'}. Images in {out}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=Path)
@@ -181,6 +236,9 @@ def main():
         max_scale = RELIEF_MAX_SCALE
     out = args.source / "review"
     out.mkdir(exist_ok=True)
+    if layout.get("practice_range"):
+        review_range(aerial, georeference, layout, ground, out, max_scale)
+        return
     report = {}
     for hole in layout["holes"]:
         if args.holes and hole["number"] not in args.holes:

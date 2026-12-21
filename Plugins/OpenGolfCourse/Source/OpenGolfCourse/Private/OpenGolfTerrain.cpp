@@ -289,9 +289,9 @@ bool UOpenGolfTerrainDefinition::Validate(FString& Error) const
 double UOpenGolfTerrainDefinition::DistanceFromPlay(FVector2D PointM) const
 {
     double Distance = TNumericLimits<double>::Max();
-    for (const auto& Region : Regions)
-        if (Region.Surface && Region.Surface->Surface != EOpenFairwaySurface::Rough)
-            Distance = FMath::Min(Distance, DistanceFromOutline(Region.OutlineM, PointM));
+    for (int32 I = 0; I < Regions.Num(); ++I)
+        if (Regions[I].Surface && Regions[I].Surface->Surface != EOpenFairwaySurface::Rough)
+            Distance = FMath::Min(Distance, DistanceFromRegion(I, PointM));
     // Turf runs round a natural bank's water as round play, so the rough and its blades reach it from every side.
     for (const FOpenGolfWaterBed& Bed : WaterBeds)
         if (Bed.SurroundedByTurf())
@@ -867,10 +867,21 @@ TArray<float> UOpenGolfTerrainDefinition::HeightsAt(const TArray<FVector2D>& Poi
 double UOpenGolfTerrainDefinition::DistanceFromSurface(FVector2D PointM, EOpenFairwaySurface Surface) const
 {
     double Distance = TNumericLimits<double>::Max();
-    for (const auto& Region : Regions)
-        if (Region.Surface && Region.Surface->Surface == Surface)
-            Distance = FMath::Min(Distance, Contains(Region.OutlineM, PointM) ? 0.0 : DistanceToOutline(Region.OutlineM, PointM));
+    for (int32 I = 0; I < Regions.Num(); ++I)
+        if (Regions[I].Surface && Regions[I].Surface->Surface == Surface)
+            Distance = FMath::Min(Distance, DistanceFromRegion(I, PointM));
     return Distance;
+}
+
+double UOpenGolfTerrainDefinition::DistanceFromRegion(int32 Index, FVector2D PointM) const
+{
+    const double Distance = DistanceFromOutline(Regions[Index].OutlineM, PointM);
+    if (Distance > 0)
+        return Distance;
+    for (int32 I = Index + 1; I < Regions.Num(); ++I)
+        if (Regions[I].Surface && Regions[I].Surface->Surface == EOpenFairwaySurface::Rough && Contains(Regions[I].OutlineM, PointM))
+            return DistanceToOutline(Regions[I].OutlineM, PointM);
+    return 0;
 }
 
 UOpenGolfSurfacePreset* UOpenGolfTerrainDefinition::SurfaceAt(FVector2D PointM) const

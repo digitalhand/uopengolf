@@ -138,6 +138,10 @@ def texture(name, role, *descriptors):
 # Source material and file names (Poly Haven, Blender exports) -> asset name and part. The longest match wins, so
 # island_tree_02_leaves is the leaves and island_tree_02 alone is the trunk.
 SOURCE_ASSETS = {
+    "mojavedesertplum": "MojaveDesertPlum",
+    "mexicanfanpalm": "MexicanFanPalm",
+    "mexicanfanpalmv2": "MexicanFanPalmV2",
+    "blueoak01": "BlueOak01",
     "jacaranda_tree_trunk": "Jacaranda_Trunk",
     "jacaranda_tree_branches": "Jacaranda_Branches",
     "jacaranda_tree_leaves": "Jacaranda_Leaves",

@@ -8,8 +8,8 @@ implementation details. Keep the physics pins and meaningful regression cases.
 
 Build the matching editor configuration. Development builds do not update DebugGame
 modules. Run only one editor, including automation processes. Let the owner close an
-interactive editor before starting an automated one. Use the public map:
-`/Game/UOpenGolf/Maps/L_SavannaRange`.
+interactive editor before starting an automated one. Use the Training map:
+`/TrainingRange/Course/L_TrainingRange`.
 
 ## Headless checks
 

@@ -5,10 +5,10 @@ from pathlib import Path
 import re
 import sys
 
-STARTUP_MAP = "/Game/UOpenGolf/Maps/L_SavannaRange"
+STARTUP_MAP = "/TrainingRange/Course/L_TrainingRange"
 CRASH_MARKERS = ("Fatal error", "Assertion failed", "Unhandled Exception", "appError called")
-# Content the game loads only by a C++ path, which the cook silently drops. The startup map has Training's pond and golf
-# bag, so each of these is loaded, and its warning logged, while the start check runs:
+# Content the game loads only by a C++ path, which the cook silently drops. The startup map has the sea and Training's
+# golf bag, so each of these is loaded, and its warning logged, while the start check runs:
 # - the wind HUD (AUOpenGolfHUD::RefreshTheme);
 # - FXS_WaterSplash and the Water plugin's ripple simulation (UOpenGolfWaterEffects), including a cooked simulation
 #   whose Blueprint fields no longer match the names the game sets;

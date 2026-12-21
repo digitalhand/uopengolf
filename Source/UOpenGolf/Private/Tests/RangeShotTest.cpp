@@ -4,7 +4,11 @@
 #include "LaunchMonitorTypes.h"
 #include "TestMaps.h"
 #include "OpenFairwayBall.h"
+#include "Tests/FlightTrace.h"
 #include "UOpenGolfGameMode.h"
+#include "UOpenGolfRange.h"
+#include "OpenGolfTerrain.h"
+#include "UOpenGolfBall.h"
 
 #include "Editor.h"
 #include "Engine/World.h"
@@ -14,7 +18,7 @@
 
 namespace
 {
-    /** The drive fixture: it lands and rolls out on the back fairway, so the whole shot stays on one surface. */
+    /** The drive fixture: it flies the range's whole length and rolls out beyond its end. */
     FOpenFairwayLaunch DriveLaunch()
     {
         FOpenFairwayLaunch Launch;
@@ -35,11 +39,9 @@ namespace
     // The world sweep and the headless loop split the landing step differently; allow for that.
     constexpr float CarryToleranceYd = 1.0f;
     constexpr float LandingOfflineToleranceYd = 0.5f;
-    // After landing the live ball rolls over the range's real contours, which the flat headless ground lacks: where
-    // this drive rolls out, the back fairway falls about 0.7 degrees to the right, worth about 1.2 yd over its
-    // 25 yd roll. On flat ground the live ball matches the prediction within 0.1 yd (UOpenGolf.Range.RolloutSurfaces).
-    constexpr float TotalToleranceYd = 2.0f;
-    constexpr float OfflineToleranceYd = 2.0f;
+    // The range falls away from its tee, so a live shot lands lower, farther out and on ground the flat headless
+    // prediction lacks: the flights are compared where they pass the launch height (FlightTrace.h), and the roll-out by
+    // its direction. On flat ground the live roll matches the prediction within 0.1 yd (UOpenGolf.Range.RolloutSurfaces).
     // A cross-slope gentler than this is treated as flat for the downhill check.
     constexpr float CrossSlopeCheckDeg = 0.2f;
 
@@ -48,36 +50,12 @@ namespace
     {
         bool bLanded = false;
         FVector3f LandingPosition = FVector3f::ZeroVector;
+        FlightTrace::FReturn Return;
         FVector3f GroundNormalSum = FVector3f::ZeroVector;
         int32 GroundSteps = 0;
         float MaxTiltDeg = 0.0f;
     };
 
-    /** The first landing's position in a headless shot traced with the same profile and air as PredictShot. */
-    OpenFairway::FShotSimulationResult PredictWithLanding(const AOpenFairwayBall& Ball, FVector3f& OutLanding)
-    {
-        OpenFairway::FAirConditions Air;
-        Air.TemperatureF = Ball.TemperatureF;
-        Air.AltitudeFt = Ball.AltitudeFt;
-        Air.RelativeHumidity = Ball.RelativeHumidity;
-        Air.PressurePa = Ball.PressurePa;
-        Air.WindSpeedMph = Ball.WindSpeedMph;
-        Air.WindFromDeg = Ball.WindFromDeg - Ball.AimYawDeg;
-        OpenFairway::FBallPhysicsProfile Predicted = Ball.Profile;
-        Predicted.GreenStimpFeet = OpenFairway::GreenSpeed::Clamp(Ball.GreenStimpFeet);
-        bool bLanded = false;
-        OpenFairway::FShotSimulationOptions Options;
-        Options.Trace = [&bLanded, &OutLanding](const OpenFairway::FPhysicsTraceSample& Sample)
-        {
-            if (!bLanded && Sample.Phase == TEXT("ImpactIn"))
-            {
-                bLanded = true;
-                OutLanding = Sample.State.Position;
-            }
-        };
-        return OpenFairway::ShotSimulator::Simulate(AOpenFairwayBall::ToLaunchData(DriveLaunch()), OpenFairway::ESurface::Fairway, Predicted, Air,
-            OpenFairway::ShotSimulator::DefaultMaxTimeSeconds, FVector3f(0.0f, 1.0f, 0.0f), Options);
-    }
 } // namespace
 
 DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FHitRangeShot, FAutomationTestBase*, Test, TSharedPtr<FRangeShotTrace>, Trace);
@@ -98,6 +76,7 @@ bool FHitRangeShot::Update()
     // Diagnostics only: the trace never drives the physics.
     Mode->GetBall()->DiagnosticTrace = [Trace = Trace](const OpenFairway::FPhysicsTraceSample& Sample)
     {
+        Trace->Return.Add(Sample);
         if (!Trace->bLanded && Sample.Phase == TEXT("ImpactIn"))
         {
             Trace->bLanded = true;
@@ -148,11 +127,11 @@ bool FVerifyRangeShot::Update()
         Shot.CarryM * Yards, Shot.TotalM * Yards, Shot.LateralM * Yards, Predicted.CarryM * Yards, Predicted.TotalM * Yards, Predicted.LateralM * Yards));
 
     // Split the offline difference into flight-and-landing and roll-out, and report the ground the live ball rolled on.
-    FVector3f HeadlessLanding = FVector3f::ZeroVector;
-    const OpenFairway::FShotSimulationResult Traced = PredictWithLanding(*Ball, HeadlessLanding);
+    FlightTrace::FReturn Headless;
+    const OpenFairway::FShotSimulationResult Traced = FlightTrace::Predict(*Ball, DriveLaunch(), Headless);
     const FVector3f AimRight = OpenFairway::ShotSetup::Rotate(FVector3f(0.0f, 0.0f, 1.0f), FVector3f(0.0f, 1.0f, 0.0f), FMath::DegreesToRadians(-Ball->AimYawDeg));
     const float LiveLandingOffline = FVector3f::DotProduct(Trace->LandingPosition, AimRight) * Yards;
-    const float HeadlessLandingOffline = HeadlessLanding.Z * Yards;
+    const float HeadlessLandingOffline = Headless.Position.Z * Yards;
     const FVector3f MeanNormal = Trace->GroundSteps > 0 ? Trace->GroundNormalSum.GetSafeNormal() : FVector3f(0.0f, 1.0f, 0.0f);
     const float CrossSlopeDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector3f::DotProduct(MeanNormal, AimRight), -1.0f, 1.0f)));
     Test->AddInfo(FString::Printf(TEXT("Landing offline: range %.2f, headless %.2f yd. Roll-out drift: range %.2f, headless %.2f yd. ")
@@ -163,12 +142,17 @@ bool FVerifyRangeShot::Update()
         Traced.TotalM * Yards, Predicted.TotalM * Yards));
     Test->TestTrue(TEXT("Landed"), Shot.bLanded);
     Test->TestTrue(TEXT("At rest"), Shot.bAtRest);
-    Test->TestTrue(TEXT("Landed on fairway"), Shot.LandingSurface == EOpenFairwaySurface::Fairway);
+    const AOpenGolfTerrainArea& Terrain = *Mode->GetRange()->Terrain;
+    const FVector Landing = Mode->GetRange()->GetTeeLocation() + FVector(Trace->LandingPosition.X, Trace->LandingPosition.Z, 0) * 100.0;
+    const UOpenGolfSurfacePreset* Ground = Terrain.Definition->SurfaceAt(FVector2D(Terrain.GetActorTransform().InverseTransformPosition(Landing)) / 100.0);
+    Test->TestTrue(TEXT("Landed on the ground mapped there"), Ground && Shot.LandingSurface == Ground->Surface);
     Test->TestTrue(TEXT("The live landing was traced"), Trace->bLanded && Trace->GroundSteps > 0);
-    Test->TestEqual(TEXT("Carry matches headless"), Shot.CarryM * Yards, Predicted.CarryM * Yards, CarryToleranceYd);
-    Test->TestEqual(TEXT("Landing offline matches headless"), LiveLandingOffline, HeadlessLandingOffline, LandingOfflineToleranceYd);
-    Test->TestEqual(TEXT("Total matches headless"), Shot.TotalM * Yards, Predicted.TotalM * Yards, TotalToleranceYd);
-    Test->TestEqual(TEXT("Offline matches headless"), Shot.LateralM * Yards, Predicted.LateralM * Yards, OfflineToleranceYd);
+    Test->TestTrue(TEXT("Both flights were followed"), Trace->Return.bFound && Headless.bFound);
+    Test->TestEqual(TEXT("The flight matches headless down to the launch height"), Trace->Return.DistanceYd(), Headless.DistanceYd(), CarryToleranceYd);
+    Test->TestEqual(TEXT("Its offline matches headless there"), FVector3f::DotProduct(Trace->Return.Position, AimRight) * Yards, HeadlessLandingOffline,
+        LandingOfflineToleranceYd);
+    if (Trace->LandingPosition.Y < 0.0f)
+        Test->TestTrue(TEXT("Falling ground adds carry"), Shot.CarryM > Predicted.CarryM);
     if (FMath::Abs(CrossSlopeDeg) > CrossSlopeCheckDeg)
     {
         // A normal tilted toward the right means the ground falls to the right, so the live roll drifts that way.
@@ -307,8 +291,8 @@ private:
 };
 
 /**
- * The recorded range shots that exposed the rollout faults (2026-11-13), hit on the real range: each must come to rest with
- * the headless carry. Totals are reported, not asserted: the range's contours and rough take part in the roll-out.
+ * The recorded range shots that exposed the rollout faults (2026-11-13), hit on the real range: each must come to rest, its
+ * flight the headless one down to the launch height. Carries and totals are reported, not asserted: the range's contours and rough take part in the roll-out.
  */
 class FReplayRecordedShots : public IAutomationLatentCommand
 {
@@ -345,20 +329,28 @@ public:
             Launch.BackSpinRpm = Recorded.Back;
             Launch.SideSpinRpm = Recorded.Side;
             Mode->ResetBallToTee();
+            const TSharedRef<FlightTrace::FReturn> Live = FlightTrace::Follow(*Ball);
             if (!Test->TestTrue(FString::Printf(TEXT("%s accepted"), Name), Ball->Launch(Launch)))
                 continue;
             for (int32 Frame = 0; Ball->IsMoving() && Frame < 60 * 60; ++Frame)
                 Ball->Tick(1.0f / 60.0f);
             FOpenFairwayShotResult Result;
             Ball->GetShotResult(Result);
-            const OpenFairway::FShotSimulationResult Predicted = Ball->PredictShot(Launch, EOpenFairwaySurface::Fairway);
+            Ball->DiagnosticTrace = nullptr;
+            // The tee falls toward the range, so a shot launched along it flies a little before it lands.
+            FVector Ground, TeeNormal = FVector::UpVector;
+            Mode->GetRange()->Terrain->GroundAt(Mode->GetRange()->GetTeeLocation(), Ground, TeeNormal, AUOpenGolfBall::ContactChannel);
+            FlightTrace::FReturn Headless;
+            const OpenFairway::FShotSimulationResult Predicted = FlightTrace::Predict(*Ball, Launch, Headless, TeeNormal);
             Test->AddInfo(FString::Printf(TEXT("%s on the range: carry %.1f, total %.1f, offline %.1f yd, rests on %s after %.1f s; flat fairway: carry %.1f, total %.1f yd"),
                 Name, Result.CarryM * Yards, Result.TotalM * Yards, Result.LateralM * Yards,
                 OpenFairway::SurfaceCatalog::GetName(static_cast<OpenFairway::ESurface>(Result.Surface)), Result.ElapsedS,
                 Predicted.CarryM * Yards, Predicted.TotalM * Yards));
             Test->TestTrue(FString::Printf(TEXT("%s comes to rest"), Name),
                 Result.bAtRest && Result.TerminationReason == EOpenFairwayShotTermination::Rest);
-            Test->TestEqual(FString::Printf(TEXT("%s carry matches headless (yd)"), Name), Result.CarryM * Yards, Predicted.CarryM * Yards, CarryToleranceYd);
+            Test->TestTrue(FString::Printf(TEXT("%s was followed"), Name), Live->bFound && Headless.bFound);
+            Test->TestEqual(FString::Printf(TEXT("%s flight matches headless down to the launch height (yd)"), Name), Live->DistanceYd(),
+                Headless.DistanceYd(), CarryToleranceYd);
         }
         return true;
     }

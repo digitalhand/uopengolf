@@ -49,13 +49,12 @@ PREVIEW_RADIUS_M = 70
 
 def built_spec(definition):
     """The field outlines of the open course's terrain, named as build_course.py names its regions."""
-    regions = []
-    for region in definition.get_editor_property('regions'):
-        surface = turf.region_surface(str(region.get_editor_property('name')))
-        if surface in turf.FIELD_SURFACES:
-            regions.append({'surface': turf.FIELD_SURFACES[surface],
-                            'outline': [[p.x, p.y] for p in region.get_editor_property('outline_m')]})
-    return {'default_surface': 'ROUGH', 'regions': regions}
+    drawn = [(str(region.get_editor_property('name')), [[p.x, p.y] for p in region.get_editor_property('outline_m')])
+             for region in definition.get_editor_property('regions')]
+    drawn = [(turf.region_surface(name), outline) for name, outline in drawn if '|' in name]
+    regions = [{'surface': turf.FIELD_SURFACES[surface], 'outline': outline} for surface, outline in drawn
+               if surface in turf.FIELD_SURFACES]
+    return turf.with_cuts({'default_surface': 'ROUGH', 'regions': regions}, drawn)
 
 
 def open_area(course):
@@ -218,10 +217,21 @@ def remove_preview(course):
 
 
 def blades(course):
-    """Training's blades over the whole course, baked into the map as Training's are, one actor per 64 m square."""
+    """Training's blades over the whole course, baked into the map as Training's are, one actor per 64 m square. A
+    practice range's grow on its own surfaces only (course_turf.blade_regions)."""
     area = open_area(course)
     presets, remap = blade_inputs(course)
-    result = ue.OpenGolfTerrainBuilder.place_course_turf(area, presets, remap, turf.BLADES_FOLDER)
+    own = turf.blade_regions(turf.built_layout(course))
+    definition = area.definition
+    every = list(definition.get_editor_property('regions'))
+    try:
+        # The placement reads the terrain's regions, so for its run the terrain holds only the range's own.
+        if own is not None:
+            definition.set_editor_property('regions', [r for r in every if str(r.get_editor_property('name')) in own])
+        result = ue.OpenGolfTerrainBuilder.place_course_turf(area, presets, remap, turf.BLADES_FOLDER)
+    finally:
+        if own is not None:
+            definition.set_editor_property('regions', every)
     # Unreal Python returns the out values, or None when the function returns false.
     if not result:
         raise RuntimeError(f'Course turf failed and the previous blades were kept: {result}')

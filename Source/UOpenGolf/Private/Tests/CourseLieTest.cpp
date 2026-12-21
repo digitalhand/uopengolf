@@ -214,7 +214,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCourseLieTest, "UOpenGolf.Course.LiePenalty",
 
 bool FCourseLieTest::RunTest(const FString& Parameters)
 {
-    if (!FEditorFileUtils::LoadMap(TestMaps::Range, false, true))
+    if (!FEditorFileUtils::LoadMap(TestMaps::SavannaRange, false, true))
     {
         AddError(TEXT("Could not load the range map."));
         return false;

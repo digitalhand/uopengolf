@@ -47,7 +47,7 @@ cloth and vegetation animation before Play when the viewport has Realtime enable
 flag at rest is expected. See [Validate wind and flag movement](#validate-wind-and-flag-movement).
 The pole mesh contains no flag faces, and the cloth material has no vertex deformation.
 
-Open `L_SavannaRange` to see the turf in the level viewport with Play stopped. Training shows the
+Open `L_TrainingRange` to see the turf in the level viewport with Play stopped. It shows the
 [Training turf sample](TurfWorkflow.md#training-turf-sample--2026-11-30) (2026-11-30):
 - **Palette.** Fairway passes use `#4A6330` and `#41572A`, the first cut uses `#334520`, and primary rough uses
   `#344721`. See [the full Training palette](TurfWorkflow.md#current-turf-palette).
@@ -81,12 +81,15 @@ enables instanced static mesh support.
 
 ### Golf bag
 
-Training stands a white stand bag beside the tee. It is a **TrainingGolfBag** actor in `L_SavannaRange` (Outliner
+Training stands a white stand bag beside the tee. It is a **TrainingGolfBag** actor in `L_TrainingRange` (Outliner
 folder `Range/Props`), so you can see it in the editor and move it like any other actor:
 
 1. Select **TrainingGolfBag** in the Outliner, or click the bag in the viewport.
 2. Move and turn it with the gizmo, then press **End** to drop it onto the ground.
 3. Save the map.
+
+On the Training range it stands 3.4 m left of the target line, where `PlacePracticeProps.py` puts it and the two tee
+rocks again after a [rebuild](CourseDesign/training_range.md#rebuild-it).
 
 **Stand Beside Tee** (Details → **Golf Bag**) puts it back at its default spot: 0.6 m ahead of the ball and 2.7 m right
 of the target line, outside the right tee marker, turned three-quarter to the tee camera, and resting on the ground
@@ -179,7 +182,7 @@ where it stands. To rebuild it:
 1. Run `~/Code/Blender/golfbag/scripts/PrepareGolfBag.py` in Blender. It writes the FBX and textures to
    `Saved/AssetImport/Prepared`.
 2. Run `~/Code/Blender/golfbag/scripts/BuildGolfBag.py` through Unreal Python (`-ExecutePythonScript`, or `py <path>`
-   in the editor). It is not in this repository. It edits no map: the bag in `L_SavannaRange` picks up the rebuilt mesh.
+   in the editor). It is not in this repository. It edits no map: the bag in `L_TrainingRange` picks up the rebuilt mesh.
 
 `TrainingGolfBag.h` mirrors the spec's placement numbers for **Stand Beside Tee**, so change them in both places.
 
@@ -273,7 +276,7 @@ For CPU measurements without screenshot encoding, set `UE_ROOT`, build the edito
 and run on an otherwise idle machine:
 
 ```powershell
-python Assets/Scripts/check_range_render.py --map /Game/UOpenGolf/Maps/L_SavannaRange --shot-trail --trail-timing
+python Assets/Scripts/check_range_render.py --map /TrainingRange/Course/L_TrainingRange --shot-trail --trail-timing
 ```
 
 Timing mode sets and checks a 1280x720 render

@@ -18,7 +18,10 @@ class UOpenGolfTerrainDefinition;
 namespace OpenGolfTerrainTiles
 {
     constexpr double TileM = 64.0;
-    /** Spacing of the vertices along every square's edge; outline crossings snap to it when closer than SnapM. */
+    /**
+     * Spacing of the vertices along every square's edge; an outline crossing closer than SnapM to one snaps to it, unless
+     * that would carry one outline over another.
+     */
     constexpr double EdgeSpacingM = 0.5;
     constexpr double SnapM = 0.1;
 

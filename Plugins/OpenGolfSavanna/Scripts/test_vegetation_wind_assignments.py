@@ -62,6 +62,22 @@ class AssignmentsTest(unittest.TestCase):
             placed = trees if assign.JACARANDA in path else understory if "NatureEssentials" in path else assign.PRESET_MAX_SCALE
             self.assertGreaterEqual(entry.max_scale, placed, path)
 
+    def test_mojave_plum_moves_only_the_visible_mesh_and_flutters_only_leaves(self):
+        self.assertEqual(assign.mesh_wind_distance_m(assign.PLUM[0]), 150.0)
+        for suffix in ("_Collision", "_Canopy"):
+            self.assertIsNone(assign.mesh_wind_distance_m(assign.PLUM[0] + suffix))
+        for part in ("Leaves", "Twigs", "Branches", "Trunk"):
+            wind = assign.MATERIALS[f"{assign.MOJAVE_PLUM}/Materials/MI_MojaveDesertPlum_{part}"]
+            self.assertEqual((wind.profile, wind.flutter, wind.size_meshes), ("BroadleafTree", part == "Leaves", assign.PLUM))
+
+    def test_mexican_fan_palm_moves_only_the_visible_mesh_and_flutters_only_fronds(self):
+        self.assertEqual(assign.mesh_wind_distance_m(assign.PALM[0]), 150.0)
+        for suffix in ("_Collision", "_Canopy"):
+            self.assertIsNone(assign.mesh_wind_distance_m(assign.PALM[0] + suffix))
+        for part in ("Fronds", "Petioles", "LeafBases", "Trunk"):
+            wind = assign.MATERIALS[f"{assign.MEXICAN_FAN_PALM}/Materials/MI_MexicanFanPalm_{part}"]
+            self.assertEqual((wind.profile, wind.flutter, wind.size_meshes), ("BroadleafTree", part == "Fronds", assign.PALM))
+
     def test_hunter_ranch_tree_sways_and_its_helpers_stay_still(self):
         self.assertEqual(assign.mesh_wind_distance_m(f"{assign.ISLAND_TREE}/Meshes/SM_IslandTree02"), 150.0)
         for helper in ("SM_IslandTree02_Collision", "SM_IslandTree02_Canopy"):

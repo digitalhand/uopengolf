@@ -1,6 +1,6 @@
 # Club Campestre San Jose
 
-The installed course picker lists **Club Campestre San Jose**: 18 holes, par 71 (35 out, 36 in), with five tee sets.
+The installed course picker lists **Club Campestre San Jose**: 18 holes, par 71 (35 out, 36 in), with four tee sets.
 The name is plain ASCII (`display_name` in the recipe, `FriendlyName` in the plugin); the location keeps "San José del
 Cabo". The course card shows hole 17's approach, the green on its rise with the sea behind
 (`Plugins/CampestreSanJose/Images/T_CampestreSanJose_Preview_D.png`, 1000 × 600, captured 2026-12-15 by
@@ -10,9 +10,13 @@ Its Unreal assets live in the `CampestreSanJose` course plugin. The site recipe 
 was first built as a one-hole trial of hole 17; the sections on elevation, turf and surroundings record what that trial
 established, and they hold for the whole course.
 
-| Tee set | Black | Gold | Blue | White | Red |
-| --- | --- | --- | --- | --- | --- |
-| Yards | 6,966 | 6,552 | 6,090 | 5,416 | 4,720 |
+| Tee set | Black | Blue | White | Red |
+| --- | --- | --- | --- | --- |
+| Yards | 6,966 | 6,090 | 5,416 | 4,720 |
+
+The card's Gold set (6,552 yd) was left out on 2026-12-18, under the standard four tee sets in the
+[map building standard](map_building_standard.md). Its 13 generated tee pads stay on the ground until the next
+re-prepare and rebuild.
 
 ## Holes
 
@@ -30,6 +34,11 @@ established, and they hold for the whole course.
   ([Map holes in iD](course_designer.md#map-holes-in-id-as-local-edits)). A rough outline is part of every hole's
   edits from now on. **Hole 1 still lacks one:** its one `golf=rough` is the grass island inside its big greenside
   bunker, which builds as sand, so the hole keeps the soft automatic band. The review flags it, with holes 4–18.
+- **Practice range.** The range beside hole 1 is mapped in `mapping/edits/range.osc` (2026-12-16): its tee, the rough
+  round it, three bunkers and a putting green; its fairway was already in OpenStreetMap. It has the course's turf and 3D
+  grass, but no flag, golf bag or tee rocks: those belong to the [Training range](training_range.md), which is built from the
+  same file. The recipe's `practice_ground` block levels the putting green to 1.75 % and the tee to 1 %, from 11.7 % and
+  2.5 % in the survey. No hole takes the range's tee or green, or lays its grass by the range's rough.
 - **Estimated surfaces.** Hole 5's fairway is mapped, but tagged `golf=tee` (way 1057791189, 15,000 m²), so it builds
   as tee turf and no tee set stands in it. Until it is fixed in OpenStreetMap, `CampestreSanJose/corrections.json`
   holds an estimate under `features`: a band along the route from 125 m off the back tee to the green front, 61 m
@@ -64,7 +73,7 @@ the prepared grids. The checks of 2026-12-11:
 | --- | --- |
 | Join between the tiles | Largest column step 0.305 m against a typical 0.125 m; no column steps three times the typical step |
 | Sea level | The open sea in the survey reads 0.0 m (142,521 cells) |
-| Tees above the sea | Black 79.87 m, Gold 78.02 m, Blue 77.11 m, White 76.03 m, Red 73.40 m |
+| Tees above the sea | Black 79.87 m, Blue 77.11 m, White 76.03 m, Red 73.40 m |
 | Cup above the sea | 60.66 m: the hole drops 19.2 m from the Black tee |
 | Survey against the 30 m surrounding elevation, all land | Median +0.20 m, NMAD 0.81 m, RMSE 1.24 m over 5,794 cells |
 | The same on open ground (fairway, green, tees, bare desert) | Median −0.38 m, RMSE 0.59 m over 31 cells |
@@ -245,7 +254,8 @@ On Windows the site tools run in the uv environment `Saved/Python/CourseGis` (GD
 The build sets the view the editor opens the map at, behind hole 1's back tee looking down the hole. Before
 2026-12-15 the map opened at the editor's default view near the world origin, under the ground.
 
-Checks: `ue.ps1 Test -Filter UOpenGolf.Course` covers the round, the surroundings and
+Checks: `ue.ps1 Test -Filter UOpenGolf.Course` covers the round, the surroundings, the practice range
+(`UOpenGolf.Course.CampestreSanJose.PracticeRange`: each part mapped and built, a level putting green, no second flag) and
 the ocean. Run `UOpenGolf.Course.Water.Ocean` with `-Rendered`, because the plugin
 builds no ocean mesh without a renderer.
 

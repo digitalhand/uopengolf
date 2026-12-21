@@ -16,6 +16,9 @@
 - `OpenGolfLinuxDLSS/`: the native Vulkan DLSS backend for Linux. It links NVIDIA's SDK only when
   `UOPENGOLF_DLSS_SDK` points at it; otherwise the Linux build offers TSR only (see
   [Runner setup](../Docs/Releases.md#runner-setup)).
+- `TrainingRange/`: the Training map, built from the practice range at Club Campestre San José. It ships with the base
+  game, so it uses nothing from a course pack (see [Training range](../Docs/CourseDesign/training_range.md) and
+  [notices](TrainingRange/NOTICE.md)).
 - `HunterRanch/`: the Hunter Ranch course content, shipped as a downloadable course pack (see
   [Course Designer](../Docs/CourseDesign/course_designer.md) and [notices](HunterRanch/NOTICE.md)).
 

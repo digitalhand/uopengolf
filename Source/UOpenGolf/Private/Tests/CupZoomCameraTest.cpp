@@ -54,7 +54,7 @@ public:
         UOpenLaunchMonitorSubsystem* LaunchMonitor = World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UOpenLaunchMonitorSubsystem>() : nullptr;
         if (!Mode || !Ball || !Controller || !Controller->GetViewTarget() || !LaunchMonitor || !Mode->GetRange() || !Mode->GetRange()->Terrain)
             return false;
-        const FVector Cup = Mode->GetCupLocation();
+        const FVector Cup = Mode->GetRange()->GetCupLocation();
         // A spot on the green Distance cm short of the cup along the target line.
         auto GreenSpot = [&](double DistanceCm)
         {

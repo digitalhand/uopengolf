@@ -12,9 +12,12 @@ binds keys (C connect, T disconnect, H replay shot, Tab next club, R tee up, A/D
 arrows held to turn the aim, Space to fast-forward a rolling ball) and runs the shot camera along the ball's aim line. The keys are Enhanced Input
 actions and one mapping context built in code (no input assets); a HUD panel that holds keyboard
 focus hands its keys to the controller (`ForwardUIKey`), so they act as they would from the viewport. There is no player pawn. A course round plays par 3, 4 and 5 holes, each with its own par, and supports gimmies;
-Training places practice lies. `L_SavannaRange`
-is the saved range map used for editor and game startup and the bundled course; each downloadable course has its own
-map in its content plugin (see [Downloadable courses](#downloadable-courses)). A world
+Training places practice lies. `L_TrainingRange`
+(`Plugins/TrainingRange`) is the Training map, used for editor and game startup; see
+[Training range](CourseDesign/training_range.md). The bundled Savanna Range course plays on `L_SavannaRange`, and each
+downloadable course has its own map in its content plugin (see [Downloadable courses](#downloadable-courses)). On the
+Training range the range controller's flag stands on the putting green, and its target line (`TargetLineM`) takes the
+place of the tee-to-pin line; a training game adds a flag of its own to the range and takes it away when it ends. A world
 without a range controller gets one with daylight and a flag; the ground always comes from a
 terrain area.
 

@@ -26,7 +26,7 @@ We welcome good quality AI prompt engineering, small code feature base that are 
 - Search existing issues and pull requests first.
 - For anything bigger than a small fix, open an issue describing the problem and your
   proposed approach before writing code. Agreeing on the direction early saves rework.
-- Say in the issue if you plan to edit the map (`/Game/UOpenGolf/Maps/L_SavannaRange`) or other
+- Say in the issue if you plan to edit a map (such as `/TrainingRange/Course/L_TrainingRange`) or other
   `.uasset` files. Unreal assets are binary and can't be merged, so two people editing the
   same asset at once means one of them redoes their work.
 - Be respectful and constructive in issues, reviews and discussions.

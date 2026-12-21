@@ -119,6 +119,48 @@ bool FTerrainTileTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Outlines that run side by side, as a bunker's lip does along the desert behind it, cross a square's side within SnapM of
+// a regular vertex. Moving both crossings there would carry one outline over the other just inside the square.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainTileCloseOutlinesTest, "UOpenGolf.Course.Terrain.TilesCloseOutlines",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerrainTileCloseOutlinesTest::RunTest(const FString& Parameters)
+{
+    namespace Detail = TerrainTileTestDetail;
+    UOpenGolfSurfacePreset* Unused = nullptr;
+    auto* D = Detail::Course(Unused);
+    FOpenGolfTerrainRegion Desert, Bunker;
+    Desert.Name = TEXT("bare/1");
+    Desert.Surface = Detail::Preset(EOpenFairwaySurface::Rough);
+    Desert.OutlineM = {{20.274, -0.903}, {20.279, -0.895}, {20.971, 0.026}, {21.251, 0.465}, {21.414, 0.963}, {27, 0.963}, {27, -0.903}};
+    Bunker.Name = TEXT("way/1");
+    Bunker.Surface = Detail::Preset(EOpenFairwaySurface::Sand);
+    Bunker.OutlineM = {{20.262, -0.891}, {20.959, 0.037}, {21.24, 0.477}, {21.399, 0.968}, {15, 0.968}, {15, -0.891}};
+    Desert.SpacingM = Bunker.SpacingM = 0.5;
+    D->Regions = {Desert, Bunker};
+
+    OpenGolfTerrainTiles::FTile South, North;
+    FString Error;
+    if (!TestTrue(TEXT("The south square triangulates"), OpenGolfTerrainTiles::Triangulate(*D, {0, -1}, South, Error)) ||
+        !TestTrue(TEXT("The north square triangulates"), OpenGolfTerrainTiles::Triangulate(*D, {0, 0}, North, Error)))
+    {
+        AddError(Error);
+        return false;
+    }
+    auto Edge = [](const OpenGolfTerrainTiles::FTile& Tile)
+    {
+        TSet<FVector2D> Result;
+        for (const FVector2D& P : Tile.Points)
+            if (P.Y == 0)
+                Result.Add(P);
+        return Result;
+    };
+    const TSet<FVector2D> SouthEdge = Edge(South), NorthEdge = Edge(North);
+    TestEqual(TEXT("Both squares place the same vertices along their shared edge"), SouthEdge.Num(), NorthEdge.Num());
+    TestTrue(TEXT("The shared edge vertices match exactly"), SouthEdge.Difference(NorthEdge).IsEmpty());
+    return true;
+}
+
 namespace TerrainTileTestDetail
 {
     /** Course ground with a pond whose natural bank (Training's maintained pond) straddles the edge x = 0. */

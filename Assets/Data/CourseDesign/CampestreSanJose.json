@@ -66,26 +66,6 @@
       606,
       422
     ],
-    "Gold": [
-      419,
-      166,
-      389,
-      532,
-      321,
-      162,
-      500,
-      333,
-      208,
-      379,
-      202,
-      444,
-      531,
-      392,
-      181,
-      435,
-      565,
-      393
-    ],
     "Blue": [
       402,
       150,
@@ -149,6 +129,10 @@
   },
   "corrections": "CampestreSanJose/corrections.json",
   "osm_edits": "CampestreSanJose/mapping/edits",
+  "practice_ground": {
+    "green_slope": 0.0175,
+    "tee_slope": 0.01
+  },
   "turf": {
     "bake_from_layout": true,
     "mowing_collection": "/OpenGolfSavanna/CutTurf/Materials/MPC_TurfMowing",

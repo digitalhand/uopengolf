@@ -64,5 +64,57 @@ class CourseBladesTest(unittest.TestCase):
             self.assertEqual(remap[shared].replace('MI_HunterRanch_', 'MI_'), shared)
 
 
+class PracticeRangeTurfTest(unittest.TestCase):
+    """The Training range's map: a rough inside its fairway, and neighbouring holes drawn without blades."""
+
+    @staticmethod
+    def box(x0, y0, x1, y1):
+        return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+    def layout(self):
+        def region(rid, surface, *outline):
+            return {'id': rid, 'surface': surface, 'outline_m': self.box(*outline)}
+        return {'regions': [
+            region('bare/1', 'bare', 5, -90, 30, -70), region('way/1', 'rough', -30, -75, 15, -45),
+            region('way/2', 'fairway', -20, -40, 240, 40), region('way/3', 'fairway', 60, 120, 300, 160),
+            region('way/4', 'rough', -18, -35, 18, 35), region('way/5', 'tee', -12, -30, 12, 30),
+            region('tee/1/Blue', 'tee', -20, -90, -10, -85), region('tee/9/Blue', 'tee', 300, 300, 310, 310),
+            region('way/6', 'green', -20, -68, 10, -50)],
+            'practice_range': {'own_regions': ['way/1', 'way/2', 'way/4', 'way/5', 'way/6']}}
+
+    def test_the_field_cuts_only_a_rough_drawn_over_a_fairway(self):
+        spec = turf.mask_spec(self.layout())
+        self.assertEqual([c['surface'] for c in spec['cuts']], ['FAIRWAY'])
+        self.assertEqual(len(spec['cuts'][0]['outline']), 4)
+        self.assertEqual(spec['cuts'][0]['outline'][0], [-18, 35])  # Terrain metres run south.
+        self.assertNotIn('ROUGH', [r['surface'] for r in spec['regions']])
+
+    def test_a_course_without_such_a_rough_bakes_the_field_it_did(self):
+        layout = self.layout()
+        layout['regions'] = [r for r in layout['regions'] if r['id'] != 'way/4']
+        self.assertNotIn('cuts', turf.mask_spec(layout))
+
+    def test_the_built_outlines_must_match_the_cuts_too(self):
+        spec, other = turf.mask_spec(self.layout()), turf.mask_spec(self.layout())
+        self.assertTrue(turf.same_spec(spec, other))
+        other['cuts'][0]['outline'][0][0] += 1
+        self.assertFalse(turf.same_spec(spec, other))
+        other.pop('cuts')
+        self.assertFalse(turf.same_spec(spec, other))
+
+    def test_blades_grow_on_the_ranges_own_surfaces_and_keep_off_the_tees_and_desert_beside_them(self):
+        self.assertEqual(turf.blade_regions(self.layout()),
+                         {'bare|bare/1', 'rough|way/1', 'fairway|way/2', 'rough|way/4', 'tee|way/5', 'green|way/6',
+                          'tee|tee/1/Blue'})
+
+    def test_every_region_of_a_course_takes_blades(self):
+        layout = self.layout()
+        layout.pop('practice_range')
+        self.assertIsNone(turf.blade_regions(layout))
+
+    def test_the_range_is_a_course_the_turf_tools_know(self):
+        self.assertEqual(turf.COURSES['TrainingRange']['map'], '/TrainingRange/Course/L_TrainingRange')
+
+
 if __name__ == '__main__':
     unittest.main()

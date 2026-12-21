@@ -2,6 +2,16 @@
 
 Choose **Training** to practise from the tee or a selected lie. For a scored round, open **Courses**, select **Savanna Range** to view its scorecard, then choose **Play**. Click the viewport once to focus the gameplay keys.
 
+### The Training range
+
+Training is the practice range of Club Campestre San José. The range itself has no flag: you aim straight down it from
+the tee, and a [training game](#training-games) adds a flag at its target. The putting green to the right of the tee
+has a flag of its own. To putt, press **B**, click the green on the ground or the hole map, and play: within 30 yards of
+that flag the aim, distance and green grid use its cup.
+
+The range is the real ground: it falls about 8 m from the tee, so long shots carry a little farther than on level
+ground (a 250-yard drive gains about 10 yards). The shot tiles report what the ball did on this ground.
+
 ### Training games
 
 In Training, open the target icon beside **X**. Choose a game and a **Winning radius** of **3 ft**,
@@ -25,8 +35,8 @@ Choose **Exit Drill** to switch or press **Esc** to keep playing the current dri
 
 Finished balls stay where they stopped throughout Training. Press **Esc** or click **X** for
 **Restart Drill** or **Exit Drill**. Restart (**Play Again** once the ladder is finished) keeps your
-choices, clears the balls hit during this run and starts a new count; the ladder starts again at 15 yd. Exit restores
-the original flag and keeps your finished balls. Press Esc again to return to the game. Leaving
+choices, clears the balls hit during this run and starts a new count; the ladder starts again at 15 yd. Exit takes the
+game's flag off the range and keeps your finished balls. Press Esc again to return to the game. Leaving
 Training clears the range.
 
 ### Installing and updating
@@ -137,7 +147,8 @@ checked.
 
     The hole and par are in the top-right heading. While the ball is in the air the header keeps the lie and penalties
     you hit with; once the ball lands it names the surface the ball is on.
-  - **Flag:** the distance to the pin.
+  - **Flag:** the distance to the pin. On the Training range the putting green's flag shows its distance only while it is
+    the one you are playing to.
   - **At address:** your aim runs to a target ring that shows its own distance and height change. A thin line
     continues from the ring to the flag. Click anywhere on the map to aim at that point and put the target there. A
     and D, or the Left and Right arrows, turn the aim and keep the target's distance.

@@ -85,7 +85,7 @@ bool UTargetRings::PlaceLabel(UTextRenderComponent& Label, AOpenGolfTerrainArea&
         return false;
     }
     // Text faces its +X and stands along +Z: lay it on the ground with its top away from the tee.
-    Label.SetWorldLocationAndRotation(Ground + Normal * TurfClearanceCm, FRotationMatrix::MakeFromXZ(Normal, LineDir).Rotator());
+    Label.SetWorldLocationAndRotation(Ground + FVector::UpVector * TurfClearanceCm, FRotationMatrix::MakeFromXZ(Normal, LineDir).Rotator());
     Label.SetVisibility(true);
     return true;
 }

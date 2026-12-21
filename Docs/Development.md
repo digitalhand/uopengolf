@@ -82,7 +82,7 @@ Unreal's command-line equivalents to Godot console/headless workflows are
 `RunUAT.bat` / `RunUAT.sh` with `BuildCookRun` for packaging.
 
 The `UOpenGolf.Smoke.UOpenGolf` startup test (named after the project) checks that the configured startup map is
-`L_SavannaRange`, loads it, starts Play In Editor, and verifies the game mode, HUD, range, and a ball
+`L_TrainingRange`, loads it, starts Play In Editor, and verifies the game mode, HUD, range, and a ball
 resting on the tee. It does not verify pixels; check the range visually with
 rendering enabled as well.
 
@@ -101,8 +101,9 @@ Build logs are under `Saved/Logs/`. Generated outputs are ignored by Git.
 The engine-free script checks run from the repository root with
 `python -m unittest discover -s Assets/Scripts -p "test_*.py"` (`python3` on Linux); see [Testing](Testing.md).
 
-The public range map, `/Game/UOpenGolf/Maps/L_SavannaRange`, is the base game's map and is
-committed with its terrain, vegetation and range actors. Downloadable courses keep their maps in their own content
+The Training map, `/TrainingRange/Course/L_TrainingRange`, belongs to the base game and is committed with its terrain,
+vegetation and range actors in `Plugins/TrainingRange` (see [Training range](CourseDesign/training_range.md)). The
+bundled Savanna Range course plays on `/Game/UOpenGolf/Maps/L_SavannaRange`. Downloadable courses keep their maps in their own content
 plugins, such as `L_HunterRanch` in `Plugins/HunterRanch`, and ship as course packs (see
 [Course packs](Releases.md#course-packs)).
 
@@ -151,7 +152,7 @@ without the editor. Close the Unreal Editor first, then run from the repository 
 | Output | `Packaged/Windows/` | `Packaged/Linux/` |
 | Run the game | `Packaged/Windows/UOpenGolf.exe` | `Packaged/Linux/UOpenGolf.sh` |
 | Game logs | `Packaged/Windows/UOpenGolf/Saved/Logs/` | `Packaged/Linux/UOpenGolf/Saved/Logs/` |
-| Verified | Manual `RunUAT` package, 2026-10-15 (about 1 GB); `Package` action not yet run | `package`, 2026-10-18 (1.1 GB, about 2 minutes with a warm cache) |
+| Verified | `Package`, 2026-12-17 (1.8 GB with DLSS, about 6 minutes; starts on the Training range) | `package`, 2026-10-18 (1.1 GB, about 2 minutes with a warm cache) |
 
 The action deletes the previous `Packaged/<platform>/` folder, runs `RunUAT BuildCookRun`
 for a Development package (log: `Saved/Logs/Package.log`), then starts the packaged game
@@ -182,7 +183,7 @@ choose the `Packaged` folder.
 
 | Setting | Where | Purpose |
 | --- | --- | --- |
-| Map to cook | `Config/DefaultGame.ini`, `[/Script/UnrealEd.ProjectPackagingSettings]` `+MapsToCook` | Cooks `/Game/UOpenGolf/Maps/L_SavannaRange` |
+| Maps to cook | `Config/DefaultGame.ini`, `[/Script/UnrealEd.ProjectPackagingSettings]` `+MapsToCook` | Cooks `/TrainingRange/Course/L_TrainingRange` and `/Game/UOpenGolf/Maps/L_SavannaRange` |
 | Startup map and game mode | `Config/DefaultEngine.ini`, `[/Script/EngineSettings.GameMapsSettings]` | `GameDefaultMap` and `GlobalDefaultGameMode` used by the packaged game |
 | Project name and version | `Config/DefaultGame.ini`, `[/Script/EngineSettings.GeneralProjectSettings]` | Package metadata and the HUD version label (`ProjectVersion`, shown with a leading **v**); CI release builds stamp it from the tag ([Versioning](Releases.md#versioning)) |
 | Game target | `Source/UOpenGolf.Target.cs` | The `UOpenGolf` game target that `-build` compiles |

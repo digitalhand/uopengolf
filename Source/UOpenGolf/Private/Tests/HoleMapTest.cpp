@@ -337,7 +337,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHoleMapClickTest, "UOpenGolf.Minimap.RenderedC
 
 bool FHoleMapClickTest::RunTest(const FString&)
 {
-    if (!FEditorFileUtils::LoadMap(TestMaps::Range, false, true))
+    // Its last stage plays the bundled course's hole, which is on that course's own map.
+    if (!FEditorFileUtils::LoadMap(TestMaps::SavannaRange, false, true))
         return false;
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<RenderedPlay::FStartInWindow>());
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FClickHoleMap>(*this));

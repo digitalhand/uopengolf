@@ -34,6 +34,8 @@ private:
     {
         FBox2D Bounds;
         TArray<FVector2D> OutlineM;
+        /** Roughs drawn over it, which take their ground back. */
+        TArray<TArray<FVector2D>> RoughOver;
     };
     TArray<FRegion> Regions;
     double CapM = 0;

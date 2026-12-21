@@ -16,6 +16,7 @@
 #include "OpenGolfFlagstickComponent.h"
 #include "OpenGolfTerrain.h"
 #include "OpenGolfWindSubsystem.h"
+#include "Play/OpenGolfPlayRules.h"
 #include "UOpenGolfBall.h"
 #include "UOpenGolfGameMode.h"
 #include "GolfCourseDefinition.h"
@@ -122,13 +123,86 @@ void AUOpenGolfRange::BeginPlay()
 
 FVector AUOpenGolfRange::GetCupLocation() const
 {
-    if (Cup && Cup->GetFlagstick())
-        return Cup->GetCupLocation();
+    const UOpenGolfCupComponent* Active = GetCup();
+    if (Active && Active->GetFlagstick())
+        return Active->GetCupLocation();
     return IsValid(Flagstick) ? Flagstick->GetComponentLocation() : GetTeeLocation();
+}
+
+FVector AUOpenGolfRange::GetTargetLineEnd() const
+{
+    if (IsPracticeRange())
+        return GetActorLocation() + FVector(TargetLineM * CmPerM, 0, 0);
+    return HasActorBegunPlay() ? OriginalCup.Position : GetCupLocation();
+}
+
+bool AUOpenGolfRange::IsOnTeePad(const FVector& Location) const
+{
+    const UOpenGolfTerrainDefinition* Definition = IsValid(Terrain) ? Terrain->Definition.Get() : nullptr;
+    const UOpenGolfSurfacePreset* Ground = Definition
+        ? Definition->SurfaceAt(FVector2D(Terrain->GetActorTransform().InverseTransformPosition(Location)) / CmPerM) : nullptr;
+    return Ground && Ground->Surface == EOpenFairwaySurface::Fairway && Ground->bKeepVegetationOff;
+}
+
+const UOpenGolfCupComponent* AUOpenGolfRange::GetCupInPlay(const FVector& Location) const
+{
+    if (!IsPracticeRange() || TargetCup)
+        return GetCup();
+    // The tee's near end lies within a chip of the putting green, but shots from the tee go down the range.
+    const double DistanceM = FVector::Dist2D(Location, GetCupLocation()) / CmPerM;
+    return OpenGolfPlay::IsShortGame(DistanceM, false) && !IsOnTeePad(Location) ? Cup : nullptr;
+}
+
+void AUOpenGolfRange::PlaceTarget(const FOpenFairwayCup& Surface)
+{
+    if (!IsPracticeRange())
+    {
+        Cup->PlaceOnSurface(Surface, Flagstick);
+        return;
+    }
+    if (!TargetCup)
+    {
+        FActorSpawnParameters Params;
+        Params.Owner = this;
+        Params.ObjectFlags |= RF_Transient;
+        AActor* Actor = GetWorld()->SpawnActor<AActor>(Params);
+        TargetFlagstick = NewObject<UOpenGolfFlagstickComponent>(Actor, TEXT("TargetFlagstick"));
+        TargetFlagstick->SetMobility(EComponentMobility::Movable);
+        Actor->SetRootComponent(TargetFlagstick);
+        TargetCup = NewObject<UOpenGolfCupComponent>(Actor, TEXT("TargetCup"));
+        TargetFlagstick->SetWorldLocation(Surface.Position);
+        Actor->RegisterAllComponents();
+        // The new flag takes the wind the other already flies in.
+        bFlagWindApplied = false;
+    }
+    TargetCup->PlaceOnSurface(Surface, TargetFlagstick);
+    SyncWindToScene();
+}
+
+void AUOpenGolfRange::ClearTarget()
+{
+    if (!TargetCup)
+    {
+        Cup->PlaceOnSurface(OriginalCup, Flagstick);
+        return;
+    }
+    AActor* Actor = TargetCup->GetOwner();
+    TargetCup = nullptr;
+    TargetFlagstick = nullptr;
+    Actor->Destroy();
+}
+
+void AUOpenGolfRange::UpdatePinLift(const FVector& BallLocation, float DeltaSeconds)
+{
+    for (UOpenGolfCupComponent* Each : {Cup.Get(), TargetCup.Get()})
+        if (Each)
+            Each->UpdatePinLift(BallLocation, DeltaSeconds);
 }
 
 void AUOpenGolfRange::SetCourseHole(FVector TeeLocation, FVector CupLocation, const TArray<FVector>& Routing)
 {
+    if (TargetCup)
+        ClearTarget();
     CourseRouting = Routing;
     CourseTee = TeeLocation;
     FVector Ground, Normal = FVector::UpVector;
@@ -206,7 +280,8 @@ void AUOpenGolfRange::ApplyTurfMowing()
     UWorld* World = GetWorld();
     if (TurfMowing && World && IsValid(Flagstick))
     {
-        const FVector Direction = (Flagstick->GetComponentLocation() - CourseTee.Get(GetActorLocation())).GetSafeNormal2D();
+        const FVector LineEnd = IsPracticeRange() ? GetTargetLineEnd() : Flagstick->GetComponentLocation();
+        const FVector Direction = (LineEnd - CourseTee.Get(GetActorLocation())).GetSafeNormal2D();
         float CollarWidthM = 0;
         if (IsValid(Terrain))
             for (const UOpenGolfVegetationPreset* Preset : Terrain->CourseGrassPresets)
@@ -332,6 +407,8 @@ void AUOpenGolfRange::SyncWindToScene()
     if (bFlagWindApplied && FlagWind.Equals(AppliedWindMps, 0.01) && FMath::IsNearlyEqual(AirDensity, AppliedAirDensityKgM3, 0.001f))
         return;
     Flagstick->SetWind(FlagWind, AirDensity);
+    if (TargetFlagstick)
+        TargetFlagstick->SetWind(FlagWind, AirDensity);
     bFlagWindApplied = true;
     AppliedWindMps = FlagWind;
     AppliedAirDensityKgM3 = AirDensity;

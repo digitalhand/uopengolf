@@ -11,10 +11,11 @@
 #include "OpenFairwayBall.h"
 #include "OpenLaunchMonitorSubsystem.h"
 #include "Tests/AutomationEditorCommon.h"
+#include "Tests/FlightTrace.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
 
-DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FVerifyReplaySelection, FAutomationTestBase*, Test);
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FVerifyReplaySelection, FAutomationTestBase*, Test, TSharedRef<FlightTrace::FReturn>, Wood);
 
 bool FVerifyReplaySelection::Update()
 {
@@ -56,6 +57,8 @@ bool FVerifyReplaySelection::Update()
     Test->TestFalse(TEXT("Bad selection rejected"), Controller->SelectReplayShot(999));
     Test->TestEqual(TEXT("Bad selection retains preset"), Controller->GetSelectedReplayShot(), 3);
     Test->TestTrue(TEXT("Wood can be reselected"), Controller->SelectReplayShot(0));
+    // Diagnostics only: the trace never drives the physics.
+    Mode->GetBall()->DiagnosticTrace = [Wood = Wood](const OpenFairway::FPhysicsTraceSample& Sample) { Wood->Add(Sample); };
     Controller->InjectReplayShot();
     Monitor->GetLastShot(Shot);
     Test->TestEqual(TEXT("New preset takes effect"), Shot.GetBallSpeedMph(), 114.46f, 0.01f);
@@ -69,22 +72,23 @@ bool FVerifyReplaySelection::Update()
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReplaySelectionTest, "UOpenGolf.Range.ReplaySelection",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FVerifySelectedWoodCarry, FAutomationTestBase*, Test);
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FVerifySelectedWoodCarry, FAutomationTestBase*, Test, TSharedRef<FlightTrace::FReturn>, Wood);
 
 bool FVerifySelectedWoodCarry::Update()
 {
     UWorld* World = GEditor->PlayWorld;
-    const auto* Mode = World ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
+    auto* Mode = World ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
     FOpenFairwayShotResult Result;
     if (Mode && Mode->GetBall() && Mode->GetBall()->GetShotResult(Result) && Result.bLanded)
     {
-        // The wood lands about 110 m out on the fairway's gentle contour, some 12 cm above the tee, so it carries a
-        // little short of the flat-ground prediction; 1 yd tells a wrong replay from a right one.
-        const float Yards = OpenFairway::YardsPerMeter;
-        const float Carry = Result.CarryM * Yards;
-        const float Predicted = Mode->GetBall()->PredictShot(Result.Launch, EOpenFairwaySurface::Fairway).CarryM * Yards;
-        Test->AddInfo(FString::Printf(TEXT("Selected wood in range: %.4f yd carry; flat-ground prediction %.4f yd"), Carry, Predicted));
-        Test->TestEqual(TEXT("Game replay uses corrected low-launch flight"), Carry, Predicted, 1.0f);
+        // Compared where it passes the launch height, since the range falls away; 1 yd tells a wrong replay from a right one.
+        FlightTrace::FReturn Headless;
+        FlightTrace::Predict(*Mode->GetBall(), Result.Launch, Headless);
+        Mode->GetBall()->DiagnosticTrace = nullptr;
+        Test->AddInfo(FString::Printf(TEXT("Selected wood in range: %.4f yd carry, %.4f yd to the launch height; flat-ground prediction %.4f yd"),
+            Result.CarryM * OpenFairway::YardsPerMeter, Wood->DistanceYd(), Headless.DistanceYd()));
+        Test->TestTrue(TEXT("The wood's flight was followed"), Wood->bFound && Headless.bFound);
+        Test->TestEqual(TEXT("Game replay uses corrected low-launch flight"), Wood->DistanceYd(), Headless.DistanceYd(), 1.0f);
         return true;
     }
     if (GetCurrentRunTime() > 30.0)
@@ -103,8 +107,9 @@ bool FReplaySelectionTest::RunTest(const FString& Parameters)
         return false;
     }
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
-    ADD_LATENT_AUTOMATION_COMMAND(FVerifyReplaySelection(this));
-    ADD_LATENT_AUTOMATION_COMMAND(FVerifySelectedWoodCarry(this));
+    const TSharedRef<FlightTrace::FReturn> Wood = MakeShared<FlightTrace::FReturn>();
+    ADD_LATENT_AUTOMATION_COMMAND(FVerifyReplaySelection(this, Wood));
+    ADD_LATENT_AUTOMATION_COMMAND(FVerifySelectedWoodCarry(this, Wood));
     ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
     return true;
 }

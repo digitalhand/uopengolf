@@ -149,6 +149,13 @@ class CookCommandTests(unittest.TestCase):
         self.assertIn(f"-createreleaseversionroot={self.WORK / 'Releases'}", base)
         self.assertIn("-basedonreleaseversion=Courses-0.2.4", dlc)
 
+    def test_its_own_base_has_the_maps_the_game_ships(self):
+        base, _ = self.commands(release="Courses-0.2.4")
+        ini = (package_course.ROOT / "Config/DefaultGame.ini").read_text(encoding="utf-8")
+        shipped = re.findall(r'^\+MapsToCook=\(FilePath="([^"]+)"\)', ini, re.MULTILINE)
+        self.assertIn("/TrainingRange/Course/L_TrainingRange", shipped)
+        self.assertIn("-map=" + "+".join(shipped), base)
+
     def test_a_base_release_cooks_only_the_course(self):
         commands = self.commands(release="Courses-0.2.4", base_release=True)
         self.assertEqual(len(commands), 1)

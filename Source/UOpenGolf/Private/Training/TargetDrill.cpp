@@ -65,7 +65,7 @@ void UTargetDrill::Finish(ATrainingSession& Session, bool bRestorePin)
     AUOpenGolfGameMode* Mode = Session.Mode();
     if (AUOpenGolfRange* Range = (bRestorePin && Mode) ? Mode->GetRange() : nullptr)
     {
-        Range->GetCup()->PlaceOnSurface(Range->GetOriginalCup(), Range->GetFlagstick());
+        Range->ClearTarget();
         Mode->GetBall()->SetCups({Range->GetOriginalCup()});
     }
     if (Rings)
@@ -100,7 +100,7 @@ bool UTargetDrill::PlacePin(int32 Yards)
     if (!Range || !Range->Terrain || !Range->GetFlagstick() || !Range->GetCup())
         return false;
     const FVector Tee = Range->GetTeeLocation();
-    const FVector Line = (Range->GetOriginalCup().Position - Tee).GetSafeNormal2D();
+    const FVector Line = (Range->GetTargetLineEnd() - Tee).GetSafeNormal2D();
     if (Line.IsNearlyZero())
         return false;
     const double DistanceCm = Yards * TrainingScoring::CmPerYard;
@@ -109,7 +109,7 @@ bool UTargetDrill::PlacePin(int32 Yards)
         return false;
     if (!Rings->Place(*Range->Terrain, Ground, Line, DistanceCm, GetRadiusCm(), AUOpenGolfBall::ContactChannel))
         return false;
-    Range->GetCup()->PlaceOnSurface({Ground, Normal}, Range->GetFlagstick());
+    Range->PlaceTarget({Ground, Normal});
     Mode->GetBall()->SetCups({Range->GetCup()->GetCupDescriptor()});
     PinYards = Yards;
     return true;

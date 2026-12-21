@@ -221,7 +221,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHolePlayTest, "UOpenGolf.Range.HolePlay",
 
 bool FHolePlayTest::RunTest(const FString& Parameters)
 {
-    if (!FEditorFileUtils::LoadMap(TestMaps::Range, false, true))
+    if (!FEditorFileUtils::LoadMap(TestMaps::SavannaRange, false, true))
     {
         AddError(TEXT("Could not load the range map."));
         return false;

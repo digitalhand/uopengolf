@@ -50,12 +50,31 @@ bool FCupThirtyFootTest::RunTest(const FString& Parameters)
             AddError(TEXT("Cannot sample the saved cup."));
             break;
         }
+        // The saved green's cup stands at one end: the putt comes along the green, from the first heading with 30 ft of it.
+        double LineDeg = 0;
         FVector Start = Cup.Position - FVector(DistanceCm, 0, 0), StartNormal;
-        if (bSaved && !Range->Terrain->GroundAt(Start, Start, StartNormal))
+        if (bSaved)
         {
-            AddError(TEXT("Cannot sample the 30 ft start."));
-            break;
+            auto OnGreen = [&](double Deg)
+            {
+                for (double Cm = 0; Cm <= DistanceCm; Cm += 50)
+                {
+                    const FVector Point = Cup.Position - FRotator(0, Deg, 0).Vector() * Cm;
+                    const FVector Local = Range->Terrain->GetActorTransform().InverseTransformPosition(Point);
+                    const UOpenGolfSurfacePreset* Surface = Range->Terrain->Definition->SurfaceAt(FVector2D(Local) / 100);
+                    if (!Surface || Surface->Surface != EOpenFairwaySurface::Green)
+                        return false;
+                }
+                return true;
+            };
+            while (LineDeg < 360 && !OnGreen(LineDeg))
+                LineDeg += 5;
+            if (!TestTrue(TEXT("The saved green has room for 30 ft"), LineDeg < 360) ||
+                !TestTrue(TEXT("The 30 ft start has ground"),
+                    Range->Terrain->GroundAt(Cup.Position - FRotator(0, LineDeg, 0).Vector() * DistanceCm, Start, StartNormal)))
+                break;
         }
+        const FVector Line = FRotator(0, LineDeg, 0).Vector(), Right = FRotator(0, LineDeg + 90, 0).Vector();
         TestEqual(TEXT("Start is exactly 30 horizontal feet away"), FVector::Dist2D(Start, Cup.Position), DistanceCm, 0.001);
         Ball->SetCups({{Cup.Position + FVector(500, 500, 0), Cup.Normal}, Cup});
         for (int32 Variant = 0; Variant < 3; ++Variant)
@@ -72,7 +91,7 @@ bool FCupThirtyFootTest::RunTest(const FString& Parameters)
             for (int32 Attempt = 0; Attempt < (bAimThroughCup ? 8 : 1); ++Attempt)
             {
                 Ball->PlaceAt(Start + FVector(0, 0, 5));
-                Ball->AimYawDeg = Aim;
+                Ball->AimYawDeg = LineDeg + Aim;
                 TestTrue(TEXT("The 11.8 mph putt launches"), Ball->Launch(Launch));
                 FVector Previous = Ball->GetActorLocation();
                 double MissCm = 0;
@@ -81,10 +100,10 @@ bool FCupThirtyFootTest::RunTest(const FString& Parameters)
                 {
                     Ball->Tick(1.0f / 240);
                     const FVector Current = Ball->GetActorLocation();
-                    if (!bPassedCup && Previous.X < Cup.Position.X && Current.X >= Cup.Position.X)
+                    const double Before = (Previous - Cup.Position) | Line, After = (Current - Cup.Position) | Line;
+                    if (!bPassedCup && Before < 0 && After >= 0)
                     {
-                        const double Alpha = (Cup.Position.X - Previous.X) / (Current.X - Previous.X);
-                        MissCm = FMath::Lerp(Previous.Y, Current.Y, Alpha) - Cup.Position.Y;
+                        MissCm = (FMath::Lerp(Previous, Current, Before / (Before - After)) - Cup.Position) | Right;
                         bPassedCup = true;
                     }
                     Previous = Current;

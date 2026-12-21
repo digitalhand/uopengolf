@@ -15,7 +15,9 @@ textures in place, keeping tuned material instances and meshes. --meshes=A,B imp
 reuses the existing material instances, for example the jacaranda's collision helpers without the tree.
 
 A `tree` mesh gets Nanite shape preservation "Preserve Area", so its leaves keep their coverage in the
-distance instead of thinning to shimmering specks.
+distance instead of thinning to shimmering specks. A card material with `alpha_coverage` (its clip value) gets an
+opacity mask whose mips keep the share of texels above that value; sparse leaf cards otherwise average below the clip
+and vanish from about 35 m.
 
 A mesh entry with `nanite: false` and a `collision` mode is a hidden ball-contact helper: "complex"
 collides on its triangles (a tree's wood) and "convex" keeps the FBX's single UCX_ hull (a canopy
@@ -61,7 +63,8 @@ def instance_name(material):
     return names.material_instance(material)
 
 
-def layer_textures(layer, folder, suffix, reuse):
+def layer_textures(layer, folder, suffix, reuse, coverage=None):
+    """A layer's textures by material parameter; coverage is the material's alpha_coverage, for its opacity mask."""
     textures = {}
     normal = s.import_texture(layer["normal"], folder, "normal", reuse=reuse) if "normal" in layer else None
     textures["Albedo" + suffix] = s.import_texture(layer["albedo"], folder, "albedo", reuse=reuse)
@@ -74,7 +77,8 @@ def layer_textures(layer, folder, suffix, reuse):
     if not suffix:
         for role, parameter in (("ao", "AmbientOcclusion"), ("opacity", "Opacity")):
             if role in layer:
-                textures[parameter] = s.import_texture(layer[role], folder, role, reuse=reuse)
+                textures[parameter] = s.import_texture(layer[role], folder, role, reuse=reuse,
+                                                       coverage=coverage if role == "opacity" else None)
     return textures
 
 
@@ -85,9 +89,9 @@ def shared_parents(kinds):
     return {"card": s.required(f"{s.MOUNT}/Shared/Materials/M_SavannaCard"), "solid": s.required(f"{s.MOUNT}/Shared/Materials/M_SavannaSolid")}
 
 
-def build_materials(manifest, folder, reuse):
+def build_materials(manifest, folder, reuse, reuse_parents=False):
     kinds = {entry["kind"] for entry in manifest["materials"].values()}
-    if not destination.is_savanna(a.MOUNT):
+    if reuse_parents or not destination.is_savanna(a.MOUNT):
         parents = shared_parents(kinds)
     else:
         s.white_mask(s.PROJECT / "Saved/AssetImport/OpenGolfSavanna/defaults")
@@ -103,7 +107,8 @@ def build_materials(manifest, folder, reuse):
         textures = {}
         target = folders(entry, folder)
         for index, layer in enumerate(layers[:2]):
-            textures.update(layer_textures(layer, target["Textures"], "" if index == 0 else "B", reuse))
+            textures.update(layer_textures(layer, target["Textures"], "" if index == 0 else "B", reuse,
+                                           entry.get("alpha_coverage")))
         if entry["kind"] == "textures":
             continue  # textures for another material, such as the ground under the grass tiles
         if entry["kind"] == "grass":
@@ -129,7 +134,8 @@ def import_textures(manifest, folder):
         target = folders(entry, folder)
         for index, layer in enumerate(entry["layers"][:2]):
             textures.update({texture.get_path_name(): texture for texture in
-                             layer_textures(layer, target["Textures"], "" if index == 0 else "B", False).values()})
+                             layer_textures(layer, target["Textures"], "" if index == 0 else "B", False,
+                                            entry.get("alpha_coverage")).values()})
     return textures
 
 
@@ -237,7 +243,8 @@ def import_meshes(manifest, folder, materials, only=None):
     return meshes
 
 
-def main(argv):
+def main(argv, *, reuse_parents=False):
+    """Species imports can reuse the shared parents without rebuilding other vegetation."""
     paths = [arg for arg in argv if not arg.startswith("--")]
     if len(paths) != 1:
         raise RuntimeError("Pass one export.json")
@@ -254,7 +261,8 @@ def main(argv):
         ue.log(f"SAVANNA_IMPORT_COMPLETE folder={folder} textures={len(textures)} textures_only=True")
         return
     with s.course_helpers(mount, content_dir, owner):
-        materials = existing_materials(manifest, folder) if only else build_materials(manifest, folder, reuse)
+        materials = existing_materials(manifest, folder) if only else build_materials(
+            manifest, folder, reuse, reuse_parents)
         meshes = [] if reuse else import_meshes(manifest, folder, materials, only)
         # Rebuilt instances get their wind back (vegetation_wind_assignments.py).
         import ApplyVegetationWind

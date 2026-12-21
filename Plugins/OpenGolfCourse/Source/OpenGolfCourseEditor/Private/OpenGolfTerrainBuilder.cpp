@@ -730,7 +730,11 @@ bool UOpenGolfTerrainBuilder::BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPo
     }
     OpenGolfTerrainTiles::FTile Ground;
     if (!OpenGolfTerrainTiles::Triangulate(*Area->Definition, Tile, Ground, Error))
+    {
+        // Python gets only None from a call that fails, so the reason goes to the log too.
+        UE_LOG(LogTemp, Error, TEXT("OpenGolf course ground: %s"), *Error);
         return false;
+    }
     TMap<UOpenGolfSurfacePreset*, TArray<FIndex3i>> Groups;
     for (int32 I = 0; I < Ground.Triangles.Num(); ++I)
         Groups.FindOrAdd(Ground.Surfaces[I]).Add(Ground.Triangles[I]);

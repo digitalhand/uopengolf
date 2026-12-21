@@ -85,9 +85,9 @@ public:
             }
             // A 10 mph wind from the right through the console variables reaches the ball and then the flag;
             // a 13 ft green speed reaches the ball.
-            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindMph"))->Set(10.0f, ECVF_SetByTemp, TEXT("RangePresentation"));
-            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindFromDeg"))->Set(90.0f, ECVF_SetByTemp, TEXT("RangePresentation"));
-            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.GreenStimp"))->Set(13.0f, ECVF_SetByTemp, TEXT("RangePresentation"));
+            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindMph"))->Set(10.0f, ECVF_SetByConsole, TEXT("RangePresentation"));
+            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindFromDeg"))->Set(90.0f, ECVF_SetByConsole, TEXT("RangePresentation"));
+            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.GreenStimp"))->Set(13.0f, ECVF_SetByConsole, TEXT("RangePresentation"));
             GrassVar->Set(1, ECVF_SetByConsole, TEXT("RangePresentation"));
             SettingsReadyAt = World->GetTimeSeconds() + 0.5;
             Stage = 1;
@@ -105,9 +105,9 @@ public:
             Test->TestTrue(TEXT("Ball wind at flag height reaches the flag"),
                 Range->GetFlagstick()->GetCloth().GetWindMps().Equals(Mode->GetBall()->GetWindVelocityMps() * FlagShare, 0.01));
             Test->TestEqual(TEXT("Green stimp console variable reaches the ball"), Mode->GetBall()->GreenStimpFeet, 13.0f, 1e-4f);
-            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindMph"))->Set(0.0f, ECVF_SetByTemp, TEXT("RangePresentation"));
-            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindFromDeg"))->Set(0.0f, ECVF_SetByTemp, TEXT("RangePresentation"));
-            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.GreenStimp"))->Set(10.0f, ECVF_SetByTemp, TEXT("RangePresentation"));
+            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindMph"))->Set(0.0f, ECVF_SetByConsole, TEXT("RangePresentation"));
+            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindFromDeg"))->Set(0.0f, ECVF_SetByConsole, TEXT("RangePresentation"));
+            IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.GreenStimp"))->Set(10.0f, ECVF_SetByConsole, TEXT("RangePresentation"));
             // The switch shows and hides the terrain's 3D grass and ground cover; its instances stay saved in the map.
             InitialCount = Range->GetGrassInstanceCount();
             Test->TestTrue(TEXT("Grass is instantiated"), InitialCount > 1000);
@@ -151,8 +151,8 @@ public:
             GrassVar->Set(View == 1 ? 0 : 1, ECVF_SetByConsole, TEXT("RangePresentation"));
             if (View == 6)
             {
-                IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindFromDeg"))->Set(90.0f, ECVF_SetByTemp, TEXT("RangePresentation"));
-                IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindMph"))->Set(10.0f, ECVF_SetByTemp, TEXT("RangePresentation"));
+                IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindFromDeg"))->Set(90.0f, ECVF_SetByConsole, TEXT("RangePresentation"));
+                IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindMph"))->Set(10.0f, ECVF_SetByConsole, TEXT("RangePresentation"));
             }
             ReadyAt = GetCurrentRunTime() + 5;
             Stage = 5;
@@ -202,8 +202,8 @@ public:
             SequenceFrame = 0;
             if (++View == 7)
             {
-                IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindMph"))->Set(0.0f, ECVF_SetByTemp, TEXT("RangePresentation"));
-                IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindFromDeg"))->Set(0.0f, ECVF_SetByTemp, TEXT("RangePresentation"));
+                IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindMph"))->Set(0.0f, ECVF_SetByConsole, TEXT("RangePresentation"));
+                IConsoleManager::Get().FindConsoleVariable(TEXT("uopengolf.WindFromDeg"))->Set(0.0f, ECVF_SetByConsole, TEXT("RangePresentation"));
                 return true;
             }
             Stage = 4;

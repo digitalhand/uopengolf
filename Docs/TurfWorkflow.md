@@ -835,8 +835,9 @@ The live Unreal assets are in the public plugin:
 - `/OpenGolfSavanna/CutTurf/Materials/`, including `M_CutTurfSurface`
 - `/OpenGolfSavanna/CutTurf/Presets/`
 
-The public range, `/Game/UOpenGolf/Maps/L_SavannaRange`, is the bundled startup and training map. Each downloadable
-course has its own map; this workflow changes the range only. Confirm the current map and Play state before doing
+`/Game/UOpenGolf/Maps/L_SavannaRange` is the bundled Savanna Range course, and was the Training map until the
+[Training range](CourseDesign/training_range.md) replaced it. Each downloadable course has its own map; this workflow
+changes `L_SavannaRange` only. Confirm the current map and Play state before doing
 anything. This work does not modify the terrain layout,
 physical surface types or ball tuning. Scripts that rebuild course grass or ground meshes delete the
 generated folders they replace once the map is saved.

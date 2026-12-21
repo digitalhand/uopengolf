@@ -57,7 +57,7 @@ namespace
                 if (!Range->GetHoleMapTexture())
                     return false;
                 {
-                    const auto Frame = FHoleMapFrame::FromHole(Range->GetTeeLocation(), Range->GetOriginalCup().Position, Range->MapEndMargin,
+                    const auto Frame = FHoleMapFrame::FromHole(Range->GetTeeLocation(), Range->GetTargetLineEnd(), Range->MapEndMargin,
                         Range->MapMinimumWidth, Range->MapSideOffset);
                     Test.TestTrue(TEXT("Map captures the full authored hole during the drill"), Range->GetHoleMapFrame().Equals(Frame));
                     OriginalPicture = Range->GetHoleMapTexture();
@@ -201,7 +201,7 @@ namespace
                 if (!Range->Terrain || !Range->Terrain->GroundAt(Flat, Ground, Normal, AUOpenGolfBall::ContactChannel))
                     return false;
                 FVector2D Screen;
-                if (!Player.ProjectWorldLocationToScreen(Ground + Normal * UTargetRings::TurfClearanceCm, Screen, true))
+                if (!Player.ProjectWorldLocationToScreen(Ground + FVector::UpVector * UTargetRings::TurfClearanceCm, Screen, true))
                     return false;
                 Fraction = Screen / ViewportSize;
                 return true;

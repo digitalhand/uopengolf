@@ -15,7 +15,8 @@ game.
   the forward tees are placed along each hole by their yardage.
 - **Course elevation.** Ground heights on and around the course come from two INEGI 1.5 m digital terrain model tiles,
   F12B44F3 and F12B44F4. Fuente: INEGI. Used under INEGI's
-  [Terms of Free Use](https://www.inegi.org.mx/inegi/terminos.html).
+  [Terms of Free Use](https://www.inegi.org.mx/inegi/terminos.html). The practice range's putting green and tee are
+  levelled from the survey's slopes (`ground_levelling.py`), so they are not surveyed heights.
 - **Surrounding elevation.** The land beyond those tiles, out to about 20 km, comes from the Copernicus DEM GLO-30:
   produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided
   under COPERNICUS by the European Union and ESA; all rights reserved. It is corrected toward the INEGI heights near

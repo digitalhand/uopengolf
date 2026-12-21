@@ -1,7 +1,8 @@
 # Map building standard
 
 The owner set this standard on 2026-12-01: every course map is built like Training. It covers:
-- the bundled range, `L_SavannaRange`;
+- the bundled Savanna Range, `L_SavannaRange`, called Training below because it was the Training map then;
+- the [Training range](training_range.md), `L_TrainingRange`;
 - every downloadable course, starting with Hunter Ranch.
 
 Training is the reference. Its hole is hand-designed (`Plugins/OpenGolfSavanna/Scripts/savanna_hole.py`). A course
@@ -55,6 +56,10 @@ folders, not in the project. The turf look itself is in the [course turf recipe]
     - Change mesh build settings in the builder.
 
     See [Editing the generated ground](course_designer.md#editing-the-generated-ground).
+11. **Tee sets.** Every course has four tee sets: **Black (the tips), Blue, White and Red**, in order of distance
+    (decided 2026-12-18). The recipe fills them from the club's card by rank and leaves out extra card sets such as
+    Combo or Gold. Mapped tee boxes carry the same colours, `tee=black` at the back to `tee=red` at the front, so
+    each set stands in its own box. See [the recipe](course_designer.md).
 
 ## Numbers
 
@@ -107,7 +112,8 @@ the rows marked Training equal `savanna_hole.py`.
 
 ## Where each map stands · 2026-12-03
 
-- **Training (`L_SavannaRange`)** is the reference.
+- **Training (`L_SavannaRange`)** is the reference. The [Training range](training_range.md) that replaced it as the
+  Training map (2026-12-16) follows Campestre's version of the standard.
 - **Hunter Ranch.**
   - Its layout was prepared with fringe rings on 2026-12-01:
     - 25 rings with about 3,900 m² of fringe;

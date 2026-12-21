@@ -169,7 +169,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRangeWaterHazardTest, "UOpenGolf.Range.WaterHa
 
 bool FRangeWaterHazardTest::RunTest(const FString& Parameters)
 {
-    if (!FEditorFileUtils::LoadMap(TestMaps::Range, false, true))
+    if (!FEditorFileUtils::LoadMap(TestMaps::SavannaRange, false, true))
     {
         AddError(TEXT("Could not load the range map."));
         return false;
@@ -432,7 +432,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterPondVisualTest, "UOpenGolf.Visual.WaterPo
 
 bool FWaterPondVisualTest::RunTest(const FString& Parameters)
 {
-    if (!FEditorFileUtils::LoadMap(TestMaps::Range, false, true))
+    if (!FEditorFileUtils::LoadMap(TestMaps::SavannaRange, false, true))
     {
         AddError(TEXT("Could not load the range map."));
         return false;

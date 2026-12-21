@@ -2,6 +2,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Engine/StaticMesh.h"
+#include "OpenGolfPlayDistance.h"
 #include "OpenGolfTerrain.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainTiledGrassTest, "UOpenGolf.Course.Terrain.TiledGrass",
@@ -9,6 +10,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainTiledGrassTest, "UOpenGolf.Course.Terra
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainTiledGrassEdgeOverlapTest, "UOpenGolf.Course.Terrain.TiledGrassEdgeOverlap",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainGrassFillsMappedRoughTest, "UOpenGolf.Course.Terrain.GrassFillsMappedRough",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainGrassRoughInsideFairwayTest, "UOpenGolf.Course.Terrain.GrassRoughInsideFairway",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 namespace TerrainTiledGrassTestDetail
@@ -497,6 +500,60 @@ bool FTerrainGrassFillsMappedRoughTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Scattered tufts succeed"), D->Scatter(*P, nullptr, FlatGround, Tufts, Error));
     TestTrue(TEXT("Tufts grow past the band inside the mapped rough"), Beyond(Tufts, OutsideFarthest) > 20);
     TestTrue(FString::Printf(TEXT("Tufts outside it stay in the band (farthest %.2f m)"), OutsideFarthest), OutsideFarthest <= 5.0 + 1e-6);
+    return true;
+}
+
+// Rough drawn over a fairway, as round the Training range's tee, is rough: distances from the fairway are measured from
+// the rough's edge, so the first cut lines that edge instead of filling the rough.
+bool FTerrainGrassRoughInsideFairwayTest::RunTest(const FString& Parameters)
+{
+    using namespace TerrainTiledGrassTestDetail;
+    UOpenGolfTerrainDefinition* D = MakeDefinition();
+    D->LevelTeeHalfSizeM = FVector2D::ZeroVector;
+    UOpenGolfSurfacePreset* Fairway = D->Regions[0].Surface;
+    auto Box = [](UOpenGolfSurfacePreset* Surface, double X, double Y)
+    {
+        FOpenGolfTerrainRegion Region;
+        Region.Surface = Surface;
+        Region.OutlineM = {{-X, -Y}, {X, -Y}, {X, Y}, {-X, Y}};
+        return Region;
+    };
+    auto* Rough = NewObject<UOpenGolfSurfacePreset>();
+    Rough->Surface = EOpenFairwaySurface::Rough;
+    // A tee 6 x 4 m, standing in rough 20 x 16 m, on a fairway 36 x 30 m.
+    D->Regions = {Box(Fairway, 18, 15), Box(Rough, 10, 8), Box(Fairway, 3, 2)};
+
+    auto Near = [this, D](const TCHAR* What, FVector2D PointM, double Expected)
+    {
+        TestEqual(What, D->DistanceFromSurface(PointM, EOpenFairwaySurface::Fairway), Expected, 1e-6);
+        TestEqual(FString(What) + TEXT(", from any play"), D->DistanceFromPlay(PointM), Expected, 1e-6);
+        const FOpenGolfPlayDistance Fast(*D, FBox2D(PointM, PointM), 30);
+        TestEqual(FString(What) + TEXT(", by the capped measure"), Fast.At(PointM), Expected, 1e-6);
+    };
+    Near(TEXT("The fairway is on itself"), FVector2D(14, 0), 0);
+    Near(TEXT("The tee is on itself"), FVector2D(1, 1), 0);
+    Near(TEXT("Rough near the fairway is its distance from the rough's edge"), FVector2D(9, 0), 1);
+    Near(TEXT("Rough near the tee is its distance from the tee"), FVector2D(4.5, 0), 1.5);
+    Near(TEXT("Outside the fairway the rough inside it changes nothing"), FVector2D(20, 0), 2);
+
+    UOpenGolfVegetationPreset* FirstCut = MakePreset();
+    FirstCut->bUseDistanceSurface = true;
+    FirstCut->DistanceSurface = EOpenFairwaySurface::Fairway;
+    FirstCut->MaximumDistanceFromPlayM = 1;
+    TArray<FOpenGolfScatterPoint> Points;
+    FString Error;
+    TestTrue(TEXT("A first cut is placed"), D->Scatter(*FirstCut, nullptr, FlatGround, Points, Error));
+    int32 Lining = 0, Beyond = 0;
+    for (const auto& Point : Points)
+    {
+        const FVector2D Center = FVector2D(Point.Transform.GetLocation()) / 100;
+        const double FromEdge = FMath::Min(10 - FMath::Abs(Center.X), 8 - FMath::Abs(Center.Y));
+        const double FromTee = FMath::Max(FMath::Abs(Center.X) - 3, FMath::Abs(Center.Y) - 2);
+        if (FromEdge > 0 && FromTee > 0)
+            (FMath::Min(FromEdge, FromTee) > 1.5 ? Beyond : Lining)++;
+    }
+    TestTrue(FString::Printf(TEXT("It lines the rough's edges (%d tiles)"), Lining), Lining > 40);
+    TestEqual(TEXT("It does not fill the rough"), Beyond, 0);
     return true;
 }
 #endif

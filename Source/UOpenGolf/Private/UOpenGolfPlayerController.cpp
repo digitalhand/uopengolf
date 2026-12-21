@@ -107,11 +107,11 @@ namespace
 
     // The line the aim is read against (GetAimOffsetDeg): the range's target line, a course tee's opening aim, or the
     // line to the cup.
-    float AimCenterDeg(const AUOpenGolfGameMode& Mode, const AOpenFairwayBall& Ball)
+    float AimCenterDeg(const AUOpenGolfGameMode& Mode)
     {
         if (Mode.IsCourseRound() && Mode.IsBallOnTee())
             return Mode.GetOpeningAimDeg();
-        return (Mode.IsCourseRound() || Mode.IsPractice() || Mode.IsDrillActive()) ? OpenGolfPlay::BearingDeg(Ball.GetActorLocation(), Mode.GetCupLocation(), Ball.AimYawDeg) : 0.0f;
+        return (Mode.IsCourseRound() || Mode.IsPractice() || Mode.IsDrillActive()) ? Mode.GetLineDeg() : 0.0f;
     }
 } // namespace
 
@@ -593,7 +593,7 @@ bool AUOpenGolfPlayerController::IsShortGameView() const
 {
     const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
     const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-    if (!Ball || (!Mode->IsCourseRound() && !Mode->IsPractice()))
+    if (!Ball || (!Mode->IsCourseRound() && !Mode->IsPractice()) || !Mode->HasCupInPlay())
         return false;
     return OpenGolfPlay::IsShortGame(Mode->GetDistanceToCupM(), Ball->GetResult().Surface == EOpenFairwaySurface::Green);
 }
@@ -619,8 +619,8 @@ void AUOpenGolfPlayerController::PlayerTick(float DeltaTime)
     }
     UpdateShotCamera(DeltaTime, false);
     AdoptRangeWind();
-    if (const AUOpenGolfGameMode* Mode = GetRangeMode(*this); Mode && Mode->GetRange() && Mode->GetRange()->GetCup() && Mode->GetBall())
-        Mode->GetRange()->GetCup()->UpdatePinLift(Mode->GetBall()->GetActorLocation(), DeltaTime);
+    if (const AUOpenGolfGameMode* Mode = GetRangeMode(*this); Mode && Mode->GetRange() && Mode->GetBall())
+        Mode->GetRange()->UpdatePinLift(Mode->GetBall()->GetActorLocation(), DeltaTime);
 }
 
 void AUOpenGolfPlayerController::UpdateShotCamera(float DeltaTime, bool bSnap)
@@ -883,7 +883,7 @@ float AUOpenGolfPlayerController::GetAimOffsetDeg() const
 {
     const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
     const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-    return Ball ? FRotator::NormalizeAxis(Ball->AimYawDeg - AimCenterDeg(*Mode, *Ball)) : 0.0f;
+    return Ball ? FRotator::NormalizeAxis(Ball->AimYawDeg - AimCenterDeg(*Mode)) : 0.0f;
 }
 
 float AUOpenGolfPlayerController::GetAimYaw() const

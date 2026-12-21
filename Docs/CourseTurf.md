@@ -8,9 +8,10 @@ is the recipe. Read it first when you put turf on a new course or fix a turf edg
 the turf (fringe rings, the fairway's gap before them, bunker clearances) follows the
 [map building standard](CourseDesign/map_building_standard.md).
 
-## Edit the Training approach with splines
+## Edit the Savanna Range with splines
 
-Training's fairways, greens, bunkers, tee boxes, collars and first cuts are spline boundaries in `L_SavannaRange`
+The Savanna Range's fairways, greens, bunkers, tee boxes, collars and first cuts are spline boundaries in
+`L_SavannaRange`
 (Outliner folder `Terrain/Boundaries`). When you move, reshape, resize, rotate, grow, duplicate or delete a boundary,
 the turf regenerates within a few seconds. Undo and redo regenerate it too. Save the map to keep the change.
 

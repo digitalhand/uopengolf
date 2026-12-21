@@ -27,6 +27,8 @@ namespace HoleMapPanelDetail
     constexpr float MapToolSize = 24.0f;
     constexpr float MapToolInset = 6.0f;
     constexpr float MapToolGap = 4.0f;
+    /** The corner of the map the two tools take up. */
+    const FVector2f MapTools(MapToolInset + MapToolSize, MapToolInset + 2 * MapToolSize + MapToolGap);
 
     void SetIfChanged(FText& Text, const FString& Value)
     {
@@ -40,7 +42,7 @@ void SHoleMapPanel::Construct(const FArguments& Args)
     Controller = Args._Controller;
     SetTag(TEXT("HoleMapPanel"));
     SetVisibility(TAttribute<EVisibility>::CreateSP(this, &SHoleMapPanel::GetPanelVisibility));
-    Map = SNew(SHoleMinimap).Controller(Controller);
+    Map = SNew(SHoleMinimap).Controller(Controller).Tools(HoleMapPanelDetail::MapTools);
     ResizeStyle = HudStyle::ToolbarButton().SetNormal(FSlateRoundedBoxBrush(HudStyle::MapPanelColor(), HudStyle::TileRadius));
     // Faint over the picture until hovered, so the tools never compete with the map.
     MapToolStyle = HudStyle::ToolbarButton()
@@ -293,6 +295,6 @@ void SHoleMapPanel::Refresh()
     // Measured on the sampled ground at both ends, so a flat green reads level rather than a stray inch.
     const FHoleMapField& Heights = Range->GetHoleMapHeights();
     const double DeltaM = (Heights.At(FVector2D(Mode->GetCupLocation())) - Heights.At(FVector2D(Location))) / 100.0;
-    SetIfChanged(Elevation, Ball->IsMoving() || Ball->IsHoled() || !Heights.IsValid() ? FString(TEXT("—"))
+    SetIfChanged(Elevation, Ball->IsMoving() || Ball->IsHoled() || !Heights.IsValid() || !Mode->HasCupInPlay() ? FString(TEXT("—"))
         : HoleMapLabels::ElevationText(DeltaM, HoleMapLabels::MetricHeights()));
 }

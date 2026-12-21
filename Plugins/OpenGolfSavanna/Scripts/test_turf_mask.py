@@ -105,6 +105,14 @@ class CourseFieldTest(unittest.TestCase):
             self.assertTrue(np.array_equal(field_channels(spec, bounds, *size), full_bake(spec, bounds, *size)),
                             msg=(margin, size))
 
+    def test_a_rough_drawn_over_a_fairway_is_cut_out_of_it(self):
+        spec = {'default_surface': 'ROUGH', 'regions': [{'surface': 'FAIRWAY', 'outline': [(0, 0), (30, 0), (30, 20), (0, 20)]}],
+                'cuts': [{'surface': 'FAIRWAY', 'outline': [(10, 5), (20, 5), (20, 15), (10, 15)]}]}
+        bounds = field_bounds(spec)
+        data = field_channels(spec, bounds, 512, 512)
+        for point, expected in (((15, 10), 2.5), ((11, 10), 1.0), ((9, 10), -1.0), ((4, 10), -2.5), ((-1, 10), 1.0)):
+            self.assertAlmostEqual(sample(spec, data, bounds, point)['FAIRWAY'], expected, delta=.08, msg=str(point))
+
     def test_rejects_regions_that_break_layer_order(self):
         reordered = {'default_surface': 'ROUGH', 'regions': [SPEC['regions'][2], SPEC['regions'][0]]}
         with self.assertRaises(ValueError):

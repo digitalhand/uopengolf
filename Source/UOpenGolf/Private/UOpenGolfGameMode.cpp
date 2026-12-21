@@ -386,7 +386,7 @@ bool AUOpenGolfGameMode::SetPlayMode(EOpenGolfPlayMode Mode, const UGolfCourseDe
 
 bool AUOpenGolfGameMode::CanPlaceBallAt(const FVector& Location) const
 {
-    return CanPlaceTrainingBall() && Ball && !Ball->IsMoving() && OpenGolfPlay::CanPlaceBallAt(Location, GetCupLocation());
+    return CanPlaceTrainingBall() && Ball && !Ball->IsMoving() && OpenGolfPlay::CanPlaceBallAt(Location, Range ? Range->GetCupLocation() : FVector::ZeroVector);
 }
 
 bool AUOpenGolfGameMode::PlaceBallAt(const FVector& Location)
@@ -412,9 +412,31 @@ bool AUOpenGolfGameMode::PlaceBallAt(const FVector& Location)
     return true;
 }
 
+bool AUOpenGolfGameMode::HasCupInPlayFrom(const FVector& Location) const
+{
+    return Range && Range->GetCupInPlay(Location);
+}
+
+bool AUOpenGolfGameMode::HasCupInPlay() const
+{
+    return Range && HasCupInPlayFrom(Ball ? Ball->GetActorLocation() : Range->GetTeeLocation());
+}
+
 FVector AUOpenGolfGameMode::GetCupLocation() const
 {
-    return Range ? Range->GetCupLocation() : FVector::ZeroVector;
+    if (!Range)
+        return FVector::ZeroVector;
+    return HasCupInPlay() ? Range->GetCupLocation() : Range->GetTargetLineEnd();
+}
+
+float AUOpenGolfGameMode::GetLineDeg() const
+{
+    if (!Ball || !Range)
+        return 0.0f;
+    if (HasCupInPlay())
+        return OpenGolfPlay::BearingDeg(Ball->GetActorLocation(), Range->GetCupLocation(), Ball->AimYawDeg);
+    // Parallel to the target line, not at its end: a ball placed to one side still plays straight down the range.
+    return OpenGolfPlay::BearingDeg(Range->GetTeeLocation(), Range->GetTargetLineEnd());
 }
 
 float AUOpenGolfGameMode::GetDistanceToCupM() const
@@ -424,7 +446,10 @@ float AUOpenGolfGameMode::GetDistanceToCupM() const
 
 float AUOpenGolfGameMode::DistanceToCupFromM(const FVector& Location) const
 {
-    return static_cast<float>(FVector::Dist2D(Location, GetCupLocation())) / 100.0f;
+    if (!Range)
+        return static_cast<float>(Location.Size2D()) / 100.0f;
+    const FVector Cup = HasCupInPlayFrom(Location) ? Range->GetCupLocation() : Range->GetTargetLineEnd();
+    return static_cast<float>(FVector::Dist2D(Location, Cup)) / 100.0f;
 }
 
 bool AUOpenGolfGameMode::IsBallAtAddress() const
@@ -447,7 +472,7 @@ void AUOpenGolfGameMode::AimAtCup()
 {
     if (!Ball)
         return;
-    Ball->AimYawDeg = OpenGolfPlay::BearingDeg(Ball->GetActorLocation(), GetCupLocation(), Ball->AimYawDeg);
+    Ball->AimYawDeg = GetLineDeg();
     Ball->SetActorRotation(FRotator(0.0f, Ball->AimYawDeg, 0.0f));
 }
 
@@ -493,7 +518,9 @@ FOpenGolfLieCut AUOpenGolfGameMode::GetLieCut() const
     const bool bTrainingLie = PlayMode != EOpenGolfPlayMode::Range || (ActiveHole().bPractice && bAddressReady);
     if (!Ball || !LaunchMonitor || Ball->IsHoled() || Ball->IsInWater() || !bTrainingLie || IsBallOnTee())
         return FOpenGolfLieCut();
-    return GetLieRules().CutFor(Ball->GetResult().Surface, GetDistanceToCupM(), CourseClubs::Group(LaunchMonitor->GetClub()));
+    // Sand out on the open range is never greenside, however near the end of the target line it lies.
+    const float ToCupM = HasCupInPlay() ? GetDistanceToCupM() : TNumericLimits<float>::Max();
+    return GetLieRules().CutFor(Ball->GetResult().Surface, ToCupM, CourseClubs::Group(LaunchMonitor->GetClub()));
 }
 
 void AUOpenGolfGameMode::SelectClubForLie()

@@ -542,6 +542,11 @@ public:
      */
     double DistanceFromPlay(FVector2D PointM) const;
     /**
+     * Distance to the ground one region draws: 0 on it, and inside a rough drawn over it, as round the Training range's
+     * tee, the distance to that rough's edge.
+     */
+    double DistanceFromRegion(int32 Index, FVector2D PointM) const;
+    /**
      * Signed distance into the regions whose preset sets bFillPlayBand: inside one, the distance to its edge; outside,
      * minus the distance to the nearest; the lowest double without any.
      */

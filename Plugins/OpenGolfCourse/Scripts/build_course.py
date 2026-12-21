@@ -10,6 +10,10 @@ where the release workflows publish it beside the course pack; commit it with th
 Names follow Docs/ContentNaming.md (asset_naming.py): the map L_<Course>, the course definition DA_<Course>, the
 terrain DA_<Course>_Terrain, and the ground squares under Generated/ (SM_Rough_Tile_0_-10). Each lake is a water body
 (Water_Lake01, AOpenGolfWaterBody) whose bed is carved into the terrain before the squares are built.
+
+A layout with a "practice_range" block (practice_range.py) builds a range map instead of a course: no holes and no
+course definition. Its RangeSettings tees off at the block's tee, plays down its target line, and has its flag on the
+putting green. PlacePracticeProps.py then adds the golf bag and the rock.
 """
 import json
 import math
@@ -24,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from course_coordinates import AXES_TAG, EAST_SOUTH, GRID_FILE, unreal_xy  # noqa: E402
 import asset_naming as names  # noqa: E402
 import course_corrections  # noqa: E402
+import course_hole  # noqa: E402
 import course_recipe_turf  # noqa: E402
 import course_surroundings  # noqa: E402
 import course_water  # noqa: E402
@@ -154,13 +159,63 @@ def hole_records(layout):
     return holes
 
 
+def range_settings(area, recipe, tee):
+    """The map's one range controller: the tee, the flag, the daylight, the wind and the mowing."""
+    actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
+    controller = actors.spawn_actor_from_class(ue.UOpenGolfRange, position(tee))
+    controller.set_actor_label("RangeSettings")
+    controller.set_editor_property("terrain", area)
+    if mowing := course_recipe_turf.mowing_collection(recipe):
+        collection = ue.load_asset(mowing)
+        if not collection:
+            raise RuntimeError(f"Missing mowing collection {mowing}")
+        controller.set_editor_property("turf_mowing", collection)
+    return controller
+
+
+def practice_settings(area, recipe, practice):
+    """RangeSettings of a practice range: an open target line, and the flag on the putting green."""
+    controller = range_settings(area, recipe, practice["tee_m"])
+    controller.set_editor_property("target_line_m", practice["length_m"])
+    controller.build_default_layout()
+    course_hole.place_flag(controller, area, unreal_xy(practice["cup_m"]))
+
+
+def course_asset(root, recipe, layout):
+    """The course definition the Courses screen plays: its holes, tees, card and menu image."""
+    course = asset(root, names.course_definition(course_name(layout)), ue.GolfCourseDefinition)
+    course.set_editor_property("display_name", recipe.get("display_name", layout["name"]))
+    ue.EditorAssetLibrary.set_metadata_tag(course, AXES_TAG, EAST_SOUTH)
+    apply_information(course, recipe, layout)
+    apply_preview(course, root, course_name(layout))
+    course.set_editor_property("layout", hole_records(layout))
+    course.set_editor_property("holes", len(layout["holes"]))
+    course.set_editor_property("par", sum(h["par"] for h in layout["holes"]))
+    course.set_editor_property("length_m", sum(max(h["published_yards"].values()) for h in layout["holes"]) * 0.9144)
+    course.set_editor_property("map", ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world())
+    # The built area's edge, judged only on holes that no out-of-bounds line is played on.
+    course.set_editor_property("InBoundsCm", [ue.Vector2D(*unreal_xy(p, 100)) for p in layout["boundary_m"]])
+    require(ue.EditorAssetLibrary.save_loaded_asset(course), "Saving course")
+
+
+def start_line(layout):
+    """Where the editor opens the map: behind hole 1's back tee looking down its line of play, or behind a practice
+    range's tee looking down the range."""
+    if practice := layout.get("practice_range"):
+        return practice["tee_m"], practice["target_m"]
+    first = layout["holes"][0]
+    back = max(first["published_yards"], key=first["published_yards"].get)
+    return first["tees_m"][back], first["routing_m"][1]
+
+
 def build(source, root):
     if not re.fullmatch(r"/[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*", root):
         raise ValueError("Select a mounted Unreal content folder.")
     if not (source / GRID_FILE).is_file():
         raise ValueError(f"Prepare the course elevation again to generate {GRID_FILE}.")
     layout = load_layout(source)
-    if not layout["holes"] or any(len(h["routing_m"]) < 2 or "cup_m" not in h for h in layout["holes"]):
+    practice = layout.get("practice_range")
+    if not practice and (not layout["holes"] or any(len(h["routing_m"]) < 2 or "cup_m" not in h for h in layout["holes"])):
         raise ValueError("Resolve missing or disconnected hole routes in the corrections file.")
     if not layout.get("boundary_m"):
         raise ValueError("Add a closed course boundary.")
@@ -223,34 +278,14 @@ def build(source, root):
     # The out-of-bounds lines the author can reshape (course_bounds.py); without any, InBoundsCm below judges alone.
     for line in layout.get("out_of_bounds", []):
         PlaceOutOfBounds.bounds_actor(line)
-    controller = actors.spawn_actor_from_class(ue.UOpenGolfRange, position(layout["holes"][0]["tees_m"][next(iter(layout["holes"][0]["tees_m"]))]))
-    controller.set_actor_label("RangeSettings")
-    controller.set_editor_property("terrain", area)
-    if mowing := course_recipe_turf.mowing_collection(recipe):
-        collection = ue.load_asset(mowing)
-        if not collection:
-            raise RuntimeError(f"Missing mowing collection {mowing}")
-        controller.set_editor_property("turf_mowing", collection)
-    controller.build_default_layout()
-    course = asset(root, names.course_definition(course_name(layout)), ue.GolfCourseDefinition)
-    course.set_editor_property("display_name", recipe.get("display_name", layout["name"]))
-    library.set_metadata_tag(course, AXES_TAG, EAST_SOUTH)
-    apply_information(course, recipe, layout)
-    apply_preview(course, root, course_name(layout))
-    course.set_editor_property("layout", hole_records(layout))
-    course.set_editor_property("holes", len(layout["holes"]))
-    course.set_editor_property("par", sum(h["par"] for h in layout["holes"]))
-    course.set_editor_property("length_m", sum(max(h["published_yards"].values()) for h in layout["holes"]) * 0.9144)
-    course.set_editor_property("map", ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world())
-    # The built area's edge, judged only on holes that no out-of-bounds line is played on.
-    course.set_editor_property("InBoundsCm", [ue.Vector2D(*unreal_xy(p, 100)) for p in layout["boundary_m"]])
-    # The editor opens the map behind hole 1's back tee, looking down its line of play.
-    first = layout["holes"][0]
-    back = max(first["published_yards"], key=first["published_yards"].get)
-    require(ue.OpenGolfTerrainBuilder.set_start_view(area, position(first["tees_m"][back]), position(first["routing_m"][1])),
-            "Setting the start view")
+    if practice:
+        practice_settings(area, recipe, practice)
+    else:
+        range_settings(area, recipe, next(iter(layout["holes"][0]["tees_m"].values()))).build_default_layout()
+        course_asset(root, recipe, layout)
+    tee, aim = start_line(layout)
+    require(ue.OpenGolfTerrainBuilder.set_start_view(area, position(tee), position(aim)), "Setting the start view")
     require(library.save_loaded_asset(terrain), "Saving terrain")
-    require(library.save_loaded_asset(course), "Saving course")
     require(level.save_current_level(), "Saving map")
     site = layout_snapshot.site_folder(course_name(layout))
     changed = layout_snapshot.write_snapshot(source, site)

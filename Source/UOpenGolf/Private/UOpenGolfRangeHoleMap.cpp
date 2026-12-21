@@ -159,7 +159,7 @@ void AUOpenGolfRange::StartHoleMap(bool bReady, double WaitedS)
 {
     using namespace UOpenGolfRangeHoleMapDetail;
     const double Start = FPlatformTime::Seconds();
-    FHoleMapFrame Frame = FHoleMapFrame::FromHole(GetTeeLocation(), GetOriginalCup().Position, MapEndMargin, MapMinimumWidth, MapSideOffset);
+    FHoleMapFrame Frame = FHoleMapFrame::FromHole(GetTeeLocation(), GetTargetLineEnd(), MapEndMargin, MapMinimumWidth, MapSideOffset);
     for (const FVector& Point : CourseRouting)
     {
         const FVector2D Delta(Point - Frame.Center);
