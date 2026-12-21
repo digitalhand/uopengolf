@@ -4,7 +4,7 @@ import re
 import unittest
 
 from turf_palette import (BRIGHT_HLSL, FAMILY_COLOR_HLSL, GRASS_COLOR_HLSL, HUE_AMOUNT, HUE_CELLS_CM, HUE_HLSL, MACRO_STRENGTH,
-                          FAIRWAY_LIGHTNESS, PALETTE, ROUGH_BLADE, ROUGH_GRASS, ROUGH_STYLE, ROUGH_UNDERLAY, blade_tints,
+                          FAIRWAY_LIGHTNESS, PALETTE, ROUGH_BLADE, ROUGH_STYLE, ROUGH_UNDERLAY, blade_tints,
                           hls, linear)
 
 MAINTAINED = ('Fairway', 'FirstCut', 'Collar', 'Green', 'Tee')
@@ -144,12 +144,6 @@ class PaletteTest(unittest.TestCase):
         for family in ('Fairway', 'FirstCut'):
             self.assertGreaterEqual(MACRO_STRENGTH[family], .18, family)
         self.assertLess(MACRO_STRENGTH['Green'], MACRO_STRENGTH['Fairway'])
-
-    def test_rough_grass_is_muted_olive(self):
-        self.assertLessEqual(ROUGH_GRASS['Saturation'], 1.0)
-        hue, _, _ = hls(ROUGH_GRASS['Tint'])
-        self.assertTrue(60 <= hue <= 90, f'tint hue {hue:.0f}')
-        self.assertTrue(0 < ROUGH_GRASS['DryJitter'] <= 1)
 
     def test_linear_conversion(self):
         self.assertEqual(linear('000000'), (0.0, 0.0, 0.0))

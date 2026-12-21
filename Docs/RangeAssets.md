@@ -2,11 +2,10 @@
 
 ## Playing and performance
 
-The public range is the savanna course: cut turf on the fairway, green and the fringe around it,
-taller, varied rough that tapers at the fairway, jacaranda trees and understory, a dimpled and marked golf ball, and a red target
-flagstick on the green whose cloth flag flies in the wind. Open the project, press Play, and press
-**H** for a replay shot. The imported `.uasset` files are included; players need
-neither a network connection nor Blender to use them.
+Training plays on the [Training range](CourseDesign/training_range.md), `L_TrainingRange`: cut turf on the range and its
+putting green, a tufted rough, fan palms and desert plums, a dimpled and marked golf ball, and a red flagstick on the
+putting green whose cloth flag flies in the wind. Open the project, press Play, and press **H** for a replay shot. The
+imported `.uasset` files are included; players need neither a network connection nor Blender to use them.
 
 Use the Unreal console (**~**) during play:
 
@@ -14,14 +13,14 @@ Use the Unreal console (**~**) during play:
 | --- | --- |
 | `uopengolf.Grass3D 0` | Clears all decorative grass instances |
 | `uopengolf.Grass3D 1` | Recreates the same deterministic grass population (default) |
-| `uopengolf.WindMph 10` | Sets 10 mph wind (at 10 m) for the ball, flag, trees and tall grass; default is 0 (calm) |
+| `uopengolf.WindMph 10` | Sets 10 mph wind (at 10 m) for the ball, flag and trees; default is 0 (calm) |
 | `uopengolf.WindFromDeg 90` | Wind from the right; 0 is headwind, 180 tailwind, 270 from the left |
 | `uopengolf.WindDebug 1` | Shows the wind against the Beaufort scale and the flag's measured droop and flap rate |
 | `uopengolf.GreenStimp 8`–`15` | Green speed as a stimp reading in feet (default 10), from the next shot |
 
-The terrain area holds baked fairway, collar, fringe and rough grass. These meshes have no collision. The fairway
-texture, mowing bands and physical ground remain when grass is off. The first-cut and rough materials use a fixed
-blade offset to trim the cut edges. The grass under the trees and the jacarandas move in the wind.
+The map holds baked fairway, collar, first-cut and rough grass. These meshes have no collision. The fairway texture,
+mowing bands and physical ground remain when grass is off. The first-cut and rough materials use a fixed blade offset
+to trim the cut edges. The trees move in the wind.
 
 The flag is simulated cloth: gravity drops it, and the wind flies and flaps it (see the
 [kit README](../Plugins/OpenGolfCourse/Docs/Reference.md#flagstick)). Its pole is 213.36 cm above ground,
@@ -32,48 +31,39 @@ The pole dimensions meet the [flagstick dimensional constraints](https://www.usg
 The ball carries a dark alignment line and a blue dot; it turns as it rolls along the
 ground and re-tees with the line toward the target. It shows no spin in flight.
 
-The ground is the terrain area's generated surfaces and outer landscapes; each surface plays
-through its physical material (fairway, fringe, green, sand and rough). The flag stands on the
-green 400 yards out (`AUOpenGolfRange::HoleDistanceM`). The green has no mowing stripes; its
-mowing contrast is fixed at zero. It plays at stimp 10;
-`uopengolf.GreenStimp` changes the speed from the next shot.
+The ground is built in squares from the mapped layout; each surface plays through its physical material (fairway,
+fringe, green, sand and rough). The flag stands on the putting green beside the tee. The range itself is open: a
+training game adds a flag at its target. The green has no mowing stripes; its mowing contrast is fixed at zero. Its
+speed is **Settings › Game › Stimp**; `uopengolf.GreenStimp` changes it from the next shot.
 
 Select **RangeSettings** in the Outliner and open **Details → UOpenGolf → Wind** to edit
 **Wind Speed (mph)** and **Wind From (degrees)**. These settings save with the map and
-drive the ball, flag, trees and tall grass during Play. The speed is the 10 m reading, as in a
+drive the ball, flag and trees during Play. The speed is the 10 m reading, as in a
 weather report: the ball meets the wind at its own height, and the flag, about 2 m up, flies at
 about 72% of it. The wind display shows the authored speed. **Preview Wind in Editor** enables
 cloth and vegetation animation before Play when the viewport has Realtime enabled. Default wind is 0 mph, so a hanging
 flag at rest is expected. See [Validate wind and flag movement](#validate-wind-and-flag-movement).
 The pole mesh contains no flag faces, and the cloth material has no vertex deformation.
 
-Open `L_TrainingRange` to see the turf in the level viewport with Play stopped. It shows the
-[Training turf sample](TurfWorkflow.md#training-turf-sample--2026-11-30) (2026-11-30):
+Open `L_TrainingRange` to see the turf in the level viewport with Play stopped. It follows the
+[course turf recipe](CourseTurf.md):
 - **Palette.** Fairway passes use `#4A6330` and `#41572A`, the first cut uses `#334520`, and primary rough uses
-  `#344721`. See [the full Training palette](TurfWorkflow.md#current-turf-palette).
-- **Fairway.** 3.2 m light and dark mowing passes along the tee-to-pin line.
+  `#344721`. See [the full palette](TurfWorkflow.md#current-turf-palette).
+- **Fairway.** 3.2 m light and dark mowing passes along the target line.
 - **First cut.** A 1.5 m band of 34 mm grass beside the 15 mm fairway. Its 32–36 mm tips and rough-like color
   give the edge a visible height step. The separate fringe around the green uses 20 mm grass.
 - **Rough.** The [rough kit](TurfWorkflow.md#rough-kit--2026-11-30)'s primary rough: PGA-height tufted rough,
   66–100 mm, rising out of the first cut, with scattered tufts at its mowing height. It has no mow lines; rough
-  never does. The kit's deep rough (80–150 mm, with taller tufts) can be placed instead by setting
-  `training_turf.ROUGH = 'Deep'`, then running `--placement` and `--palette`.
+  never does.
 - **Passes.** They switch as you look from the opposite end and fade when you look across the cut or when they span
   too few pixels on screen. The tee and green have no passes, and green stripe contrast stays zero.
 - **Mowing lines.** Blades are folded where they grow outside their cut, so the lines follow the course outlines.
-- **Contact shadows.** The Training sun casts contact shadows from the grass; they draw the step at the foot of the
-  first cut and the rough.
 
-Sample controls, run with Play stopped:
-- `ApplyTrainingTurf.py --gate off|on` compares the sample with the maintained palette and blade shading.
-- `--light reference|day` sets the reference screenshot's late sun in the editor only.
-- `--grade on|off` adds or removes a matching colour grade.
-- `--contact-shadows on|off` sets the sun's contact shadows and saves the map.
-
+`ApplyTrainingTurf.py --light reference|day` sets the reference screenshots' late sun in the editor only.
 In Play, **Settings → Environment → Sunset** uses the same brighter late sun as `--light reference`.
 
 The maintained blades use upward shading normals on both faces, matching the turf's lighting direction. This reduces
-the dark blade edges that flicker as Unreal combines successive frames. The Training sample's rough blades partly
+the dark blade edges that flicker as Unreal combines successive frames. The rough's blades partly
 use their own normals and a light sheen, so blades catch the light one by one. See the
 [Sunset shimmer measurements](PhasesStatus.md#training-turf-approval-and-brighter-sunset--2026-11-30).
 The blade material shares the turf's mowing bands and palette and explicitly
@@ -88,8 +78,8 @@ folder `Range/Props`), so you can see it in the editor and move it like any othe
 2. Move and turn it with the gizmo, then press **End** to drop it onto the ground.
 3. Save the map.
 
-On the Training range it stands 3.4 m left of the target line, where `PlacePracticeProps.py` puts it and the two tee
-rocks again after a [rebuild](CourseDesign/training_range.md#rebuild-it).
+On the Training range it stands 3.4 m left of the target line, where `PlacePracticeProps.py` puts it and the two
+blue tee markers again after a [rebuild](CourseDesign/training_range.md#rebuild-it).
 
 **Stand Beside Tee** (Details → **Golf Bag**) puts it back at its default spot: 0.6 m ahead of the ball and 2.7 m right
 of the target line, outside the right tee marker, turned three-quarter to the tee camera, and resting on the ground
@@ -106,7 +96,7 @@ out.
    or search for `Wind`.
 2. Set **Wind Speed (mph)** to **10** and **Wind From (degrees)** to **90** (from the right).
    Keep **Preview Wind in Editor** enabled and turn on viewport **Realtime** with **Ctrl+R**
-   if it is off. Select `Flagstick` and press **F** to frame the flag.
+   if it is off. Select the flagstick and press **F** to frame the flag.
 3. Wait about 5–10 seconds. One flag should lift downwind and flap, without starting Play.
    Disable the preview checkbox to freeze editor animation; this does not disable wind
    during Play.
@@ -145,34 +135,32 @@ flag's measured droop (mean angle below horizontal of its middle row) and flaps 
 the band expected at that force. `UOpenGolf.Course.FlagBeaufort` checks the same bands across
 0–40 mph, and a 60 mph gale, without rendering and writes `Saved/Automation/FlagWind/sweep.csv`.
 
-| 10 m wind | Force | Land | Flag | Trees and tall grass |
+| 10 m wind | Force | Land | Flag | Trees |
 | --- | --- | --- | --- | --- |
 | 0–3 mph | 0–1 | Smoke drifts | Hangs, at least 60° down | Still; calm is exactly still |
-| 4–7 mph | 2 | Leaves rustle | Stirs and lifts, 30–75° | Leaves begin to flutter; grass begins to lean |
-| 8–12 mph | 3 | Leaves and twigs in constant motion | Extended, 35° or less | Leaves in constant flutter; grass leans and waves in gusts |
+| 4–7 mph | 2 | Leaves rustle | Stirs and lifts, 30–75° | Leaves begin to flutter |
+| 8–12 mph | 3 | Leaves and twigs in constant motion | Extended, 35° or less | Leaves in constant flutter |
 | 13–17 mph | 4 | Small branches move | Flaps along its length, 20° or less | Branches move |
 | 18–24 mph | 5 | Small trees sway | Flies out, 15° or less | Whole trees sway |
-| 25+ mph | 6+ | Large branches, then whole trees | Straight out, snapping, 12° or less | Large sway; grass near its full lean |
+| 25+ mph | 6+ | Large branches, then whole trees | Straight out, snapping, 12° or less | Large sway |
 
 The flag bands are this project's reading of the descriptions for a light golf flag; they live in
 `OpenGolfBeaufort.h`. The flap rate rises in proportion to the wind (a near-constant Strouhal
 number, as measured on flapping flags), at about 3 flaps per second at 10 mph.
 
-### Wind on trees and grass
+### Wind on trees
 
-The jacarandas and the Nature Essentials grasses move with World Position
-Offset from the course kit's `MF_VegetationWind`, driven by `MPC_Wind`. Leaves flutter, branches
-sway and the whole plant leans and sways about its base, each from its Beaufort force upward; gusts
-roll downwind at the wind's speed. Trees hold still beyond 150 m and grass where it fades out, so
-distant shadows stay cached. Cut turf (including the 50 mm rough), litter, moss, rocks and seedlings
-stay still. The Grass Medium rough keeps its wind assignment but is no longer placed on the range. To add wind to
-other vegetation, see the [kit README](../Plugins/OpenGolfCourse/Docs/Reference.md#vegetation-wind).
+Trees and shrubs move with World Position Offset from the course kit's `MF_VegetationWind`, driven by `MPC_Wind`. Leaves
+flutter, branches sway and the whole plant leans and sways about its base, each from its Beaufort force upward; gusts
+roll downwind at the wind's speed. Trees hold still beyond 150 m, so distant shadows stay cached. Cut turf and rocks
+stay still. To add wind to other vegetation, see the
+[kit reference](../Plugins/OpenGolfCourse/Docs/Reference.md#vegetation-wind).
 
 ## Sources and regeneration
 
-The flagstick, ball, turf, grass and their materials belong to the
-[OpenGolfCourse plugin](../Plugins/OpenGolfCourse/README.md), which documents the CC0
-sources, conversions, checksums, the editable Blender sources and the rebuild steps. See
+The flagstick, ball and their materials belong to the [OpenGolfCourse plugin](../Plugins/OpenGolfCourse/README.md); the
+turf, ground, trees and tee markers to the [OpenGolfSavanna plugin](../Plugins/OpenGolfSavanna/README.md). Each documents
+its sources, conversions, checksums, editable Blender sources and rebuild steps. See
 [third-party notices](../THIRD_PARTY_NOTICES.md) for asset licenses and authors.
 
 The golf bag (`/OpenGolfCourse/GolfBag`: `SM_GolfBag`, `M_GolfBag`, `MI_GolfBag_*` and the `T_GolfBag_*` detail
@@ -232,7 +220,7 @@ project scripts. `UOpenGolf.Range.Presentation` checks the imported ball's sourc
 non-colliding visuals, the course-kit flagstick, its hanging cloth flag, the wind console
 variables reaching the ball and the flag, the green-stimp console variable reaching the ball, and
 the 3D grass switch hiding and restoring the terrain's grass. `UOpenGolf.Range.EditableLayout`
-checks the saved range actors, the flag on the green and rough around the course.
+checks the saved range actors, the flag on the green and rough around the range.
 `UOpenGolf.Range.RolloutSurfaces` builds flat test ground in a transient world, independent of
 the map: the live ball must match the headless prediction on fairway, roll farther over a green
 than over the same path tagged fairway, and read lies from physical materials. `UOpenGolf.Course.FlagCloth` checks how the
@@ -263,7 +251,7 @@ The first rendered run using the project-local cache may spend several minutes
 compiling shaders.
 For terrain and vegetation shimmer, use `UOpenGolf.Visual.RangeTerrain` in Play
 and `Assets/Scripts/grass_stability.py --profile terrain`. The older RangeAssets views above
-remain useful for the ball and flag; they are not the coastal shimmer baseline.
+remain useful for the ball and flag; they are not the shimmer baseline.
 Compare equal-sized sequences at fixed cameras and AA settings, including grass on/off
 and slow camera motion. See [phase status](PhasesStatus.md)
 for later stability measurements and remaining checks.

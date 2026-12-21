@@ -26,7 +26,7 @@ enum class EOpenGolfBoundaryKind : uint8
 };
 
 /**
- * Editable outline of one Training surface. Move its points and tangents, add or delete points, or move, turn, scale,
+ * Editable outline of one of a level's surfaces. Move its points and tangents, add or delete points, or move, turn, scale,
  * duplicate or delete the whole actor: once the edit ends, the turf regenerates to match (UOpenGolfBoundaryEditorSubsystem
  * in the editor module). Rebuild Training Surfaces rebuilds everything from scratch. The actor is editor-only; the baked
  * terrain serves packaged play. It carries its kind's tag (KindTag), as the ground it makes does.
@@ -98,7 +98,7 @@ public:
 
     virtual void OnConstruction(const FTransform& Transform) override;
 
-    /** Rebuilds every Training surface from scratch, with a full grass bake, and saves the level. */
+    /** Rebuilds every surface of the level from scratch, with a full grass bake, and saves the level. */
     UFUNCTION(CallInEditor, Category="Boundary")
     void RebuildTrainingSurfaces();
 

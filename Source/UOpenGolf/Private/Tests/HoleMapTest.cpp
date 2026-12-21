@@ -11,7 +11,7 @@
 #include "FileHelpers.h"
 #include "OpenFairwayBall.h"
 #include "OpenLaunchMonitorSubsystem.h"
-#include "Tests/BundledCourse.h"
+#include "Tests/TestCourses.h"
 #include "Tests/LieSearch.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
@@ -283,8 +283,8 @@ namespace
             case 5:
             {
                 // A course round, as Courses › Play starts one but without level travel, with the ball in the rough.
-                const UGolfCourseDefinition* Course = BundledCourse::Load();
-                if (!Test.TestNotNull(TEXT("The bundled course loads"), Course))
+                const UGolfCourseDefinition* Course = TestCourses::LoadHunter();
+                if (!Test.TestNotNull(TEXT("Hunter Ranch's course loads"), Course))
                     return true;
                 if (Mode->GetBall()->IsMoving())
                     Mode->GetBall()->PlaceAt(Mode->GetBall()->GetActorLocation());
@@ -337,8 +337,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHoleMapClickTest, "UOpenGolf.Minimap.RenderedC
 
 bool FHoleMapClickTest::RunTest(const FString&)
 {
-    // Its last stage plays the bundled course's hole, which is on that course's own map.
-    if (!FEditorFileUtils::LoadMap(TestMaps::SavannaRange, false, true))
+    // Its last stage plays a round of Hunter Ranch, whose holes are on its own map.
+    if (!FEditorFileUtils::LoadMap(TestMaps::HunterRanch, false, true))
         return false;
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<RenderedPlay::FStartInWindow>());
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FClickHoleMap>(*this));

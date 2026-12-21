@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Apply cut turf to the open public range, preserving terrain and physical surfaces.
+"""The cut turf's shared course field and rough ground, for the level that is open.
 
-First export the course outlines with --export-mask, bake them with turf_mask.py into
-T_CourseSurfaceField.tga, then run this script without arguments. BuildCutTurf.py must have completed.
-The rough band is the 50 mm cut-turf rough, which meets the fairway with no first cut or edge strip; only the green has
-a fringe. To switch an already applied range from the Poly Haven tall rough, use ApplyCutTurfRough.py instead; to
-remove the first cut from a range that has one, use RemoveFirstCut.py.
+    py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCutTurf.py" --export-mask
+
+writes the open level's course outlines to course-field.json; turf_mask.py bakes them into T_CourseSurfaceField.tga.
+FixTurfTransitions.py and TrainingSplines.py import that field and build M_CutTurfRough from here.
 """
 import argparse
 import json
@@ -19,18 +18,31 @@ PROJECT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(PROJECT / 'Plugins/OpenGolfCourse/Scripts'))
 import ApplyCourseGrass as course
+import asset_naming as names
 import BuildCutTurf as turf
 import course_assets as a
 import savanna_assets as s
 import turf_field as field
 import turf_palette as palette
-import turf_shading as shading
+import turf_shading as shading  # noqa: F401  TrainingSplines.py reads it from here.
 import training_shore as shore
 
-MAP = '/Game/UOpenGolf/Maps/L_SavannaRange'
-GENERATED = '/Game/UOpenGolf/Terrain/Generated'  # With the range's other generated runs.
 FIELD_SOURCE = turf.SOURCE / 'T_CourseSurfaceField.tga'
 FIELD_SPEC = turf.SOURCE / 'course-field.json'
+
+
+def open_map():
+    """The open level's package, such as /TrainingRange/Course/L_TrainingRange."""
+    world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
+    package = world.get_path_name().split('.')[0] if world else ''
+    if not package or package.startswith('/Temp/'):
+        raise RuntimeError('Open the level to work on, or save the new one first')
+    return package
+
+
+def generated_folder(map_path):
+    """Where a level's generated turf goes: Generated beside the map (asset_naming.py)."""
+    return f"{map_path.rsplit('/', 1)[0]}/{names.GENERATED}"
 
 
 def enum_name(value):
@@ -111,53 +123,8 @@ def rough_material(source):
     return a.save(instance)
 
 
-def rough_grass():
-    """The 50 mm cut-turf rough band (DA_TurfRoughGrass), from the imported Rough tiles."""
-    return turf.vegetation('Rough',turf.family_meshes('Rough'))
-
-
-def apply(export_mask=False):
-    area = course.terrain_area(MAP)
-    definition = area.definition
-    if export_mask:
-        write_course_spec(definition)
-        return
-    if not hasattr(definition,'distance_from_surface'):
-        raise RuntimeError('Restart DebugGame with the new turf modules before applying')
-    course.backup(MAP,definition)
-    with s.course_helpers('/OpenGolfSavanna',turf.CONTENT,turf.OWNER):
-        old_rough = definition.default_surface.material
-        import_field(definition)
-        new_rough = rough_material(old_rough)
-        rough_preset = duplicate(definition.default_surface,'CutTurf/Presets','DA_TurfRough')
-        rough_preset.set_editor_property('material',new_rough)
-        a.save(rough_preset)
-        rough = rough_grass()
-        shading.configure_all(area,turf.SOURCE)
-    def finish():
-        definition.modify()
-        definition.set_editor_property('default_surface',rough_preset)
-        for actor in area.generated_actors:
-            if not actor:
-                continue
-            for component in actor.get_components_by_class(ue.StaticMeshComponent):
-                if isinstance(component,ue.InstancedStaticMeshComponent):
-                    continue
-                for slot in range(component.get_num_materials()):
-                    if component.get_material(slot)==old_rough:
-                        component.modify()
-                        component.set_material(slot,new_rough)
-        if not ue.EditorAssetLibrary.save_loaded_asset(definition) or not ue.get_editor_subsystem(ue.LevelEditorSubsystem).save_current_level():
-            raise RuntimeError('Could not save the applied turf')
-        ue.log('OPEN_GOLF_CUT_TURF_APPLIED')
-    grass = [rough.get_path_name()] + [f'/OpenGolfSavanna/CutTurf/Presets/DA_Turf{f}Grass' for f in ('Fairway','Collar')]
-    surfaces = [f'/OpenGolfSavanna/CutTurf/Presets/DA_Turf{f}' for f in ('Fairway','Collar','Green')]
-    # No boundary preset: the 50 mm rough meets the fairway directly, like a mowing line.
-    course.apply(MAP,GENERATED,grass,None,surfaces,finished=finish)
-
-
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--export-mask',action='store_true')
-    args=parser.parse_args()
-    apply(args.export_mask)
+    parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--export-mask',action='store_true',required=True)
+    parser.parse_args()
+    write_course_spec(course.terrain_area(open_map()).definition)

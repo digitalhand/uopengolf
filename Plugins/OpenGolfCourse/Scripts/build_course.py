@@ -13,7 +13,7 @@ terrain DA_<Course>_Terrain, and the ground squares under Generated/ (SM_Rough_T
 
 A layout with a "practice_range" block (practice_range.py) builds a range map instead of a course: no holes and no
 course definition. Its RangeSettings tees off at the block's tee, plays down its target line, and has its flag on the
-putting green. PlacePracticeProps.py then adds the golf bag and the rock.
+putting green. PlacePracticeProps.py then adds the golf bag and the tee markers.
 """
 import json
 import math

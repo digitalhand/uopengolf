@@ -1,20 +1,17 @@
 # SPDX-License-Identifier: MIT
-"""Apply the Training turf sample (training_turf.py) to /Game/UOpenGolf/Maps/L_SavannaRange.
+"""Apply the Training turf sample (training_turf.py) to the open level.
 
-Open the Training map with Play stopped, export the rooted meshes (the rough kit and the first cut) first:
+Open the level with Play stopped, export the rooted meshes (the rough kit and the first cut) first:
     blender --background --python Plugins/OpenGolfSavanna/Scripts/blender/ExportCutTurf.py -- --rooted
 then run, in this order (each step logs OPEN_GOLF_TRAINING_TURF_<STEP>_COMPLETE):
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --materials
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --meshes
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --placement
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --gate on
---placement places the rough named by training_turf.ROUGH (Primary or Deep, turf_roughs.py); both roughs' meshes,
-instances and presets are built either way. To switch roughs, set ROUGH, then run --placement and --palette.
+--placement places the rough named by training_turf.ROUGH (turf_roughs.py). To switch to another rough of the kit, set
+ROUGH, then run --placement and --palette.
 Calibrating tones and blade settings after editing training_turf.py or turf_roughs.py needs only:
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --palette
-The rough the owner saved on 2026-11-30 under Training names is the kit's deep rough (identical meshes). Once nothing
-refers to the Training-named copies, remove them (backed up first):
-    py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --retire-training-rough
 Contact shadows on the Training sun, so the cuts read as raised (saved with the map):
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --contact-shadows on|off
 To judge it in the reference screenshot's late light (not saved; Play keeps Settings > Environment's time of day):
@@ -46,12 +43,6 @@ training = importlib.reload(training)
 PRESETS = '/OpenGolfSavanna/CutTurf/Presets/'
 MATERIALS = '/OpenGolfSavanna/CutTurf/Materials/'
 BLADE_PARENT = MATERIALS + 'M_CutTurfBlades'
-MESHES = '/OpenGolfSavanna/CutTurf/Meshes/'
-# The rough the owner saved on 2026-11-30 under its Training names; the kit's RoughDeep and RoughDeepTuft hold identical
-# meshes (blender/test_turf_rules.py pins them).
-TRAINING_ROUGH_FOLDERS = (MESHES + 'RoughTraining', MESHES + 'RoughTuftTraining')
-TRAINING_ROUGH_ASSETS = (MATERIALS + 'MI_TurfRoughTrainingBlades', MATERIALS + 'MI_TurfRoughTuftTrainingBlades',
-                         PRESETS + 'DA_TurfRoughTrainingGrass', PRESETS + 'DA_TurfRoughTuftTrainingGrass')
 
 
 def _modules():
@@ -121,7 +112,7 @@ def _root_check(mesh):
 
 
 def meshes():
-    """Import the rooted tiles and tufts (both roughs of the kit, their tufts and the first cut) from Blender's Rooted
+    """Import the rooted tiles and tufts (the rough kit, its tufts and the first cut) from Blender's Rooted
     export with their blade instances, and check that the root UVs survived the import."""
     fix, _, s = _modules()
     source = fix.turf.SOURCE / 'Rooted'
@@ -188,9 +179,7 @@ def presets():
             elif pattern == 'TILED':
                 import turf_rules
                 tiles = []
-                for (size, depth), label in turf_rules.FOOTPRINTS[family]:
-                    if size != depth:
-                        continue
+                for (size, _), label in turf_rules.FOOTPRINTS[family]:
                     tile = ue.OpenGolfGrassTile()
                     tile.set_editor_property('size_m', size)
                     tile.set_editor_property('meshes', [s.required(
@@ -222,18 +211,19 @@ def presets():
 
 
 def placement():
-    """Place the sample's presets, with the rough training_turf.ROUGH names, on the Training terrain, bake and save the
+    """Place the sample's presets, with the rough training_turf.ROUGH names, on the open level's terrain, bake and save the
     map (ApplyCourseGrass.apply)."""
     presets()
     fix, course, _ = _modules()
-    area = course.terrain_area(fix.apply_turf.MAP)
+    map_path = fix.apply_turf.open_map()
+    area = course.terrain_area(map_path)
     boundary = area.boundary_grass_preset
     paths = [PRESETS + name for name in training.SAMPLE_PRESETS]
 
     def finished():
         _done('placement', f'rough={training.ROUGH} ' + ' '.join(training.SAMPLE_PRESETS))
 
-    course.apply(fix.apply_turf.MAP, fix.apply_turf.GENERATED, paths, boundary.get_path_name() if boundary else None,
+    course.apply(map_path, fix.apply_turf.generated_folder(map_path), paths, boundary.get_path_name() if boundary else None,
                  finished=finished, cleanup=[])
 
 
@@ -260,36 +250,6 @@ def palette():
     _done('palette', ' '.join(names))
 
 
-def retire_training_rough():
-    """Delete the Training-named copies of the deep rough once nothing outside them refers to them. They are copied to
-    Saved/TurfAssetBackups first."""
-    fix, _, _ = _modules()
-    library = ue.EditorAssetLibrary
-    paths = [path.split('.')[0] for folder in TRAINING_ROUGH_FOLDERS if library.does_directory_exist(folder)
-             for path in library.list_assets(folder, recursive=True, include_folder=False)]
-    paths += [path for path in TRAINING_ROUGH_ASSETS if library.does_asset_exist(path)]
-    if not paths:
-        _done('retire_training_rough', 'nothing to retire')
-        return
-    retired = set(paths)
-    outside = {}
-    for path in paths:
-        referencers = [str(r) for r in library.find_package_referencers_for_asset(path, False)]
-        others = sorted(r for r in referencers if r.split('.')[0] not in retired)
-        if others:
-            outside[path] = others
-    if outside:
-        raise RuntimeError(f'The Training-named rough is still referenced; place the kit rough first: {outside}')
-    folder = fix.backup(copy_assets=True, assets=paths)
-    failed = [path for path in paths if not library.delete_asset(path)]
-    for directory in TRAINING_ROUGH_FOLDERS:
-        if library.does_directory_exist(directory) and not library.list_assets(directory, recursive=True):
-            library.delete_directory(directory)
-    if failed:
-        raise RuntimeError(f'Could not delete {failed} (backup {folder})')
-    _done('retire_training_rough', f'deleted={len(paths)} backup={folder}')
-
-
 def _actors():
     return ue.get_editor_subsystem(ue.EditorActorSubsystem).get_all_level_actors()
 
@@ -298,7 +258,7 @@ def light(reference):
     """The editor's light only: the environment's current settings, not its saved starting settings."""
     environment = next((a for a in _actors() if a.get_class().get_name() == 'OpenGolfEnvironment'), None)
     if not environment:
-        raise RuntimeError('The Training map has no OpenGolfEnvironment')
+        raise RuntimeError('The open level has no OpenGolfEnvironment')
     settings = environment.get_settings()
     settings.set_editor_property('daylight', training.REFERENCE_DAYLIGHT if reference else training.DAY_DAYLIGHT)
     settings.set_editor_property('automatic_time', False)
@@ -310,7 +270,7 @@ def contact_shadows(on):
     """The Training sun's contact shadows (training_turf.CONTACT_SHADOWS), saved with the map."""
     environment = next((a for a in _actors() if a.get_class().get_name() == 'OpenGolfEnvironment'), None)
     if not environment:
-        raise RuntimeError('The Training map has no OpenGolfEnvironment')
+        raise RuntimeError('The open level has no OpenGolfEnvironment')
     sun = environment.get_editor_property('sun')
     sun.modify()
     for key, value in (training.CONTACT_SHADOWS if on else training.NO_CONTACT_SHADOWS).items():
@@ -319,7 +279,7 @@ def contact_shadows(on):
     sun.set_visibility(False)
     sun.set_visibility(True)
     if not ue.get_editor_subsystem(ue.LevelEditorSubsystem).save_current_level():
-        raise RuntimeError('Could not save the Training map')
+        raise RuntimeError('Could not save the level')
     _done('contact_shadows', f'length={sun.get_editor_property("contact_shadow_length")} '
                              f'grass={sun.get_editor_property("contact_shadow_non_casting_intensity")}')
 
@@ -360,7 +320,6 @@ if __name__ == '__main__':
     action.add_argument('--light', choices=('reference', 'day'))
     action.add_argument('--grade', choices=('on', 'off'))
     action.add_argument('--contact-shadows', choices=('on', 'off'))
-    action.add_argument('--retire-training-rough', action='store_true')
     args = parser.parse_args()
     if ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_game_world():
         raise RuntimeError('Stop Play before applying the Training turf sample')
@@ -380,7 +339,5 @@ if __name__ == '__main__':
         light(args.light == 'reference')
     elif args.contact_shadows:
         contact_shadows(args.contact_shadows == 'on')
-    elif args.retire_training_rough:
-        retire_training_rough()
     else:
         grade(args.grade == 'on')

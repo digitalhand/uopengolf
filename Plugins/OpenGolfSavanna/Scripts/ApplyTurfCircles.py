@@ -1,18 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""Feathered round turf patches on the training range: import them and make their Foliage Mode foliage types, then lay
-the fairway's seamless square tiles again, stopping BuildCutTurf.FAIRWAY_EDGE_BAND_M inside every play edge so the
-edges can be painted by hand with the patches. The rough and the fringe keep their square tiles.
+"""Feathered round turf patches that any course can be painted with: import them and make their Foliage Mode foliage
+types. The base game always cooks them (Config/DefaultGame.ini).
 
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTurfCircles.py"
 
-Open /Game/UOpenGolf/Maps/L_SavannaRange with Play stopped. First export the round clumps from Blender
-(ExportCutTurf.build_source(source, shapes=('circle',)), then ExportCutTurf.py --current), and give the fairway its
-colours with FixTurfTransitions.py.
-
-The old fairway preset is replaced in place, with no backup copy; the map and terrain backup that ApplyCourseGrass.py
-always makes is kept. The map is saved when placement finishes, and OPEN_GOLF_TURF_CIRCLES_COMPLETE confirms the end.
-If placement succeeded but the bake stopped before saving, run it again with --finish: it bakes and saves the grass
-already placed, without placing it again.
+First export the round clumps from Blender (ExportCutTurf.build_source(source, shapes=('circle',)), then
+ExportCutTurf.py --current). No map is needed, and none is changed.
 
 The foliage types are /OpenGolfSavanna/CutTurf/FoliageTypes/<Family>/FT_Turf<Family>_Circle<NN>cm_<01-04>; see
 Docs/TurfWorkflow.md for painting with them.
@@ -28,13 +21,9 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(PROJECT / 'Plugins/OpenGolfCourse/Scripts'))
-import ApplyCourseGrass as course
-import ApplyCutTurf as apply_turf
 import BuildCutTurf as turf
 import savanna_assets as s
 import turf_foliage as foliage
-
-FAIRWAY_GRASS = '/OpenGolfSavanna/CutTurf/Presets/DA_TurfFairwayGrass'
 
 
 def circle_entries(manifest):
@@ -74,46 +63,24 @@ def foliage_type(spec):
     return turf.a.save(asset)
 
 
-def installed_presets(area):
-    current = [preset.get_path_name().split('.')[0] for preset in area.course_grass_presets if preset]
-    if FAIRWAY_GRASS not in current:
-        raise RuntimeError(f'Expected {FAIRWAY_GRASS} among the course grass presets; found {current}')
-    return current
-
-
-def apply(finish=False, then=None):
-    """then, if given, runs after the map is saved and the completion is logged (an offscreen run quits there)."""
-    global course, apply_turf, turf, foliage
-    course = importlib.reload(course)
+def apply():
+    global turf, foliage
     foliage = importlib.reload(foliage)
     turf = importlib.reload(turf)
-    apply_turf = importlib.reload(apply_turf)
-    area = course.terrain_area(apply_turf.MAP)
-    presets = installed_presets(area)
-    if not finish:
-        manifest = json.loads((turf.SOURCE / 'export.json').read_text())
-        entries = circle_entries(manifest)
-        instances = {family: s.required(f'{turf.shading.MATERIALS}MI_Turf{family}Blades')
-                     for family in {entry['family'] for entry in entries}}
-        previous = turf.a.SOURCE
-        try:
-            with s.course_helpers('/OpenGolfSavanna', turf.CONTENT, turf.OWNER):
-                turf.a.SOURCE = turf.SOURCE
-                turf.import_meshes(entries, instances)
-                for spec in foliage.foliage_types():
-                    foliage_type(spec)
-                turf.vegetation('Fairway', turf.family_meshes('Fairway'))
-        finally:
-            turf.a.SOURCE = previous
-
-    def finished():
-        ue.log(f'OPEN_GOLF_TURF_CIRCLES_COMPLETE foliage_types={len(foliage.foliage_types())} '
-               f'fairway_edge_band_m={turf.FAIRWAY_EDGE_BAND_M} presets={presets}')
-        if then:
-            then()
-
-    course.apply(apply_turf.MAP, apply_turf.GENERATED, presets, None, finished=finished, rebuild=not finish)
+    entries = circle_entries(json.loads((turf.SOURCE / 'export.json').read_text()))
+    instances = {family: s.required(f'{turf.shading.MATERIALS}MI_Turf{family}Blades')
+                 for family in {entry['family'] for entry in entries}}
+    previous = turf.a.SOURCE
+    try:
+        with s.course_helpers('/OpenGolfSavanna', turf.CONTENT, turf.OWNER):
+            turf.a.SOURCE = turf.SOURCE
+            turf.import_meshes(entries, instances)
+            for spec in foliage.foliage_types():
+                foliage_type(spec)
+    finally:
+        turf.a.SOURCE = previous
+    ue.log(f'OPEN_GOLF_TURF_CIRCLES_COMPLETE foliage_types={len(foliage.foliage_types())}')
 
 
 if __name__ == '__main__':
-    apply(finish='--finish' in sys.argv)
+    apply()

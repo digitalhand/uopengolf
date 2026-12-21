@@ -138,12 +138,16 @@ class RpmPackageTests(unittest.TestCase):
         self.assertIn("Missing packaged file", errors.getvalue())
 
 
+# The start of a little-endian x86-64 ELF header, all build_package reads of the binary.
+ELF_X86_64 = b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00"
+
+
 class RpmToolTests(unittest.TestCase):
     def test_missing_build_tool(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source"
             (source / "UOpenGolf/Binaries/Linux").mkdir(parents=True)
-            (source / "UOpenGolf/Binaries/Linux/UOpenGolf").write_bytes(Path("/bin/true").read_bytes())
+            (source / "UOpenGolf/Binaries/Linux/UOpenGolf").write_bytes(ELF_X86_64)
             (source / "UOpenGolf/Content/Paks").mkdir(parents=True)
             (source / "Engine").mkdir()
             (source / "NOTICES.txt").write_text("notices")

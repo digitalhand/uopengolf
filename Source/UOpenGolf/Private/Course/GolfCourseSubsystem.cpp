@@ -6,10 +6,12 @@
 #include "OpenGolfSettings.h"
 #include "Interfaces/IPluginManager.h"
 #include "Algo/Sort.h"
+#include "AssetRegistry/AssetData.h"
 #include "Engine/AssetManager.h"
 #include "Engine/Texture2D.h"
 #include "Engine/StreamableManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Subsystems/SubsystemCollection.h"
 
 void UGolfCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -22,12 +24,7 @@ void UGolfCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
         HandleLoaded();
         return;
     }
-    const FPrimaryAssetTypeInfo CourseInfo(UGolfCourseDefinition::AssetType, UGolfCourseDefinition::StaticClass(), false, false);
-    for (const auto& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
-    {
-        if (Plugin->GetDescriptor().Category == TEXT("Golf courses"))
-            Manager->ScanPathsForPrimaryAssets(UGolfCourseDefinition::AssetType, {Plugin->GetMountedAssetPath()}, &CourseInfo);
-    }
+    ScanCoursePlugins(*Manager);
     TSet<FSoftObjectPath> PreviewPaths;
     if (Downloads)
         for (const auto& Pair : Downloads->Local())
@@ -51,6 +48,14 @@ void UGolfCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
         FStreamableDelegate::CreateUObject(this, &ThisClass::HandleLoaded));
     bStartupRequestsIssued = true;
     HandleLoaded();
+}
+
+void UGolfCourseSubsystem::ScanCoursePlugins(UAssetManager& Manager)
+{
+    const FPrimaryAssetTypeInfo CourseInfo(UGolfCourseDefinition::AssetType, UGolfCourseDefinition::StaticClass(), false, false);
+    for (const auto& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
+        if (Plugin->GetDescriptor().Category == TEXT("Golf courses"))
+            Manager.ScanPathsForPrimaryAssets(UGolfCourseDefinition::AssetType, {Plugin->GetMountedAssetPath()}, &CourseInfo);
 }
 
 void UGolfCourseSubsystem::Deinitialize()

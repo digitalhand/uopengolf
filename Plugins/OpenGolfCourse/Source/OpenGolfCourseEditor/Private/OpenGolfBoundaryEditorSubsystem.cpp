@@ -92,7 +92,7 @@ void UOpenGolfBoundaryEditorSubsystem::RegenerationStarted(const FString& What)
 {
     bRunning = true;
     RunStarted = FPlatformTime::Seconds();
-    Notify(FText::Format(LOCTEXT("Regenerating", "Regenerating Training turf: {0}"), FText::FromString(What)), SNotificationItem::CS_Pending, false);
+    Notify(FText::Format(LOCTEXT("Regenerating", "Regenerating the turf: {0}"), FText::FromString(What)), SNotificationItem::CS_Pending, false);
 }
 
 void UOpenGolfBoundaryEditorSubsystem::RegenerationFinished(bool bSucceeded, const FString& Message, const FString& BuiltFingerprint, bool bUnsaved)
@@ -109,7 +109,7 @@ void UOpenGolfBoundaryEditorSubsystem::RegenerationFinished(bool bSucceeded, con
     {
         FailedFingerprint = AOpenGolfSurfaceBoundary::StateFingerprint(OpenGolfBoundaryEditorDetail::EditorWorld());
         UE_LOG(LogTemp, Error, TEXT("OPEN_GOLF_BOUNDARY_REGENERATION_FAILED %s"), *Message);
-        Notify(FText::Format(LOCTEXT("Failed", "Training turf not regenerated: {0}"), FText::FromString(Message)), SNotificationItem::CS_Fail, true);
+        Notify(FText::Format(LOCTEXT("Failed", "Turf not regenerated: {0}"), FText::FromString(Message)), SNotificationItem::CS_Fail, true);
     }
     // Edits made while it ran are picked up now; the state check keeps this from running again for nothing.
     bPending = true;
@@ -269,12 +269,12 @@ bool UOpenGolfBoundaryEditorSubsystem::Tick(float DeltaSeconds)
             return true;
         if (!bExplicit && !GetDefault<UOpenGolfBoundarySettings>()->bAutoRegenerate)
         {
-            UE_LOG(LogTemp, Warning, TEXT("Training turf is out of date (%s); automatic regeneration is off, so select Rebuild Training Surfaces."), *Why);
+            UE_LOG(LogTemp, Warning, TEXT("The turf is out of date (%s); automatic regeneration is off, so select Rebuild Training Surfaces."), *Why);
             return true;
         }
         if (!bExplicit && AOpenGolfSurfaceBoundary::StateFingerprint(World) == FailedFingerprint)
             return true;
-        UE_LOG(LogTemp, Display, TEXT("Training turf regenerates: %s."), *Why);
+        UE_LOG(LogTemp, Display, TEXT("The turf regenerates: %s."), *Why);
     }
     Run(World, bFull);
     return true;

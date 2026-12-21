@@ -1,5 +1,48 @@
 # Phase status
 
+## Project cleanup: Savanna Range removed · 2026-12-21
+
+The owner asked for unused assets, tests and outdated documentation to be cleaned up, and approved deleting the old Savanna
+Range now that [Training](CourseDesign/training_range.md) is Club Campestre's real practice range.
+
+### What changed
+
+- **Map.** `L_SavannaRange`, `DA_SavannaRange` and the content only they used are deleted, with old generated terrain
+  runs and turf, grass and tree kits that no map placed: 490 assets. The game bundles no course; Hunter Ranch and Club
+  Campestre San José come as course packs. The repository's current LFS files went from 3.07 GB to 2.57 GB; the history
+  keeps the old ones.
+- **Course packs.** `[CourseDownloads] CompatibilityVersion` went from 2 to 3, because packs cooked earlier may refer to
+  shared assets that are gone. Both course packs must be published again for the next release.
+- **Tests.** The tests that loaded the Savanna map now play Hunter Ranch: `Range.HolePlay`, `Course.LiePenalty`,
+  `Minimap.RenderedClick`, `Course.Catalog`, `Visual.CourseBrowser`, and `Range.WaterHazard` and `Visual.WaterPond` on its
+  lake. Tests that need a one-hole course on the Training map build it in memory (`TestCourses.h`).
+- **Code and scripts.** `uopengolf.CreateCourseAssets`, unused module dependencies and the scripts that only built or
+  repaired the Savanna map are deleted. The turf boundary tool stays and works on any open map
+  ([Turf boundaries](TurfBoundaries.md)).
+- **Physics pins.** `GameplayPins` records the [4 ft fringe](#fringe-plays-at-a-fixed-4-ft--2026-12-16) of 2026-12-16:
+  `bump_and_run` totals 57.39 yd (58.60 before) and `putt_fringe` 2.40 yd (2.96 before). No other pin moved, and the
+  physics did not change in this cleanup.
+- **Screenshots.** The README and the Linux store listing show Campestre's hole 17 and a target game on Training.
+- **Docs.** The Hunter Ranch QGIS and Blender chapters became one archived
+  [manual workflow](CourseDesign/manual_qgis_blender_workflow.md). The other guides describe the two courses, the four
+  standard tee sets and the current turf.
+
+### Verified (Windows 11, UE 5.9)
+
+- The editor builds with `-DisableAdaptiveUnity` and with `ue.ps1 Build`.
+- `Test`, headless: 215 of 216 passed, counting `Physics.GameplayPins` from a run after its two rows were re-recorded.
+  `Profile.Avatars` reads empty textures under NullRHI and passes with rendering.
+- Rendered: every `Visual` test, `GreenGrid.Play`, `Minimap.Readback` and `Minimap.RenderedClick` ran, and all but one of
+  the 25 passed. `Visual.RangeHudControls` still finds the wind control over **Place Ball** at the largest HUD size, as it
+  does on `main`.
+- All 785 Python tests ran without a failure (21 skipped), and `check_content_names.py` reports 0 problems.
+- The Training, Hunter Ranch and Campestre maps load without a missing asset.
+- `ue.ps1 Package` passed its start check on Training (1.7 GB with DLSS); the cook log names no missing content.
+
+### Not yet run
+
+- Linux, the course pack cooks and a pack installed on the new compatibility version.
+
 ## Fringe plays at a fixed 4 ft · 2026-12-16
 
 The owner asked what speed the green's collar plays at. The collar is `ESurface::Fringe`, and its rolling friction
@@ -36,7 +79,7 @@ height, so the owner chose a fixed 4.0 ft that does not follow the fairway setti
 
 ### Not yet run
 
-- `GameplayPins` must be re-recorded for its two fringe rows, `bump_and_run` (58.60 yd total before) and
+- (Done 2026-12-21.) `GameplayPins` must be re-recorded for its two fringe rows, `bump_and_run` (58.60 yd total before) and
   `putt_fringe` (2.96 yd before). Both should come out shorter, and no other row may change.
 - The editor build and the `UOpenGolf.Physics` tests, because the owner's editor was open. A Live Coding patch would
   not rebuild the catalog, which is a function-local static built once, so the editor must be restarted.
@@ -310,7 +353,7 @@ Windows packs together. See [Course packs](Releases.md#course-packs).
 
 ## Hunter Ranch turf: ground look and hole 1 blade preview · 2026-12-01
 
-This continues the [Hunter Ranch turf design](CourseDesign/hunter_ranch_turf.md#as-built--2026-12-01). The owner
+This continues the [Hunter Ranch turf design](CourseDesign/course_turf_hunter_ranch.md#as-built--2026-12-01). The owner
 asked to see the look before tests and docs. Later the same day they asked for the docs alone, so the new code has
 no tests yet.
 
@@ -457,7 +500,7 @@ running).
 
 ## Hunter Ranch turf: measurements, decisions, first code · 2026-12-01
 
-This continues the [Hunter Ranch turf design](CourseDesign/hunter_ranch_turf.md). No Hunter Ranch content changed.
+This continues the [Hunter Ranch turf design](CourseDesign/course_turf_hunter_ranch.md). No Hunter Ranch content changed.
 
 **Owner decisions:**
 - 2 m fringe rings around every green;
@@ -525,7 +568,7 @@ The estimated increase is about 8,400 rough tiles and 20,000 first-cut tiles, al
 
 **Recipe.** [Course turf](CourseTurf.md) records the Training look for any course: target images, a look table
 checked against the code by `test_course_turf_doc.py`, the edge rule, the steps for each course, calibration,
-validation and a glossary. [Hunter Ranch turf](CourseDesign/hunter_ranch_turf.md) is the design for the first
+validation and a glossary. [Hunter Ranch turf](CourseDesign/course_turf_hunter_ranch.md) is the design for the first
 downloadable course; no Hunter Ranch content changed.
 
 ## Video review fixes · 2026-12-01
@@ -1148,7 +1191,7 @@ All runs: Linux, UE 5.8.4 Development editor, one headless editor at a time.
 - **DebugGame binaries.** They are not rebuilt; the owner's DebugGame editor needs a rebuild to load the new C++.
 - **Not checked:** a Hunter Ranch course pack cook (`package_course.py`), Windows, and shimmer and frame time after the change.
 - **Risks** of the rename (LFS growth, a stale DebugGame editor, the course pack and base game needing to ship
-  together, paths outside the repository) are in [Content naming](ContentNaming.md#risks-after-the-2026-11-25-rename).
+  together, paths outside the repository) were listed in [Content naming](ContentNaming.md) at the time.
   Tree collider risks, and how to give a new tree its colliders by hand, are in
   [Course vegetation](CourseDesign/course_vegetation.md#3c-add-colliders-to-another-species-by-hand-in-the-editor).
 - **Follow-up fix.** `ApplyVegetationWind.py` failed on any course-plugin tree in the wind list (the Hunter Ranch
@@ -1821,8 +1864,8 @@ and Windows are pending.
 Brown zig-zag steps along the back of the green's fringe came from a stale savanna rough mask. It was baked before the
 par-4 hole and left desert under the rough beside the back of the green and the greenside bunker. `RefreshRoughMask.py`
 re-baked it from the current outlines in the owner's DebugGame editor (Linux, UE 5.8.4, Vulkan SM6, one editor), and
-`BuildParFourHole.py` now re-bakes it too. Details are in
-[Turf workflow](TurfWorkflow.md#rough-mask-follows-the-par-four-hole--2026-11-23).
+`BuildParFourHole.py` now re-bakes it too. The details were in
+the turf workflow guide, whose Savanna sections were removed with the map.
 
 Editor viewport captures show the steps gone. In a slow pan at the back of the green, lower-40% pixels whose second
 difference exceeds 16/255 fell from 35.5% to 25.9%. The stationary comparison is inconclusive: editor captures are not a
@@ -1832,8 +1875,8 @@ script tests pass.
 ## Fringe only around the green · 2026-11-23
 
 The fairway's first-cut band was removed. The fairway now meets the 50 mm rough at its mowing line, and only the green
-keeps a fringe, coloured like the old first cut. Details and placement counts are in
-[Turf workflow](TurfWorkflow.md#fringe-only-around-the-green--2026-11-23). Terrain, physics and outlines are unchanged.
+keeps a fringe, coloured like the old first cut. The details were in
+the turf workflow guide, whose Savanna sections were removed with the map. Terrain, physics and outlines are unchanged.
 
 Rendered run: Linux, UE 5.8.4 DebugGame editor (the owner's, in Play), Vulkan SM6, one editor,
 `UOpenGolf.Visual.CoastalTerrain` passed, 1792 × 1087 (`Saved/Automation/CoastalReview/NoFirstCut-20261123-215012`).

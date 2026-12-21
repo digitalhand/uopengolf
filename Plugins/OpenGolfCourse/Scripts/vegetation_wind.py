@@ -117,7 +117,7 @@ class WindResponse:
     size_cm: float = 0.0
 
 
-# Grass Medium rough (about 36 cm). Light, flexible blades lie over in strong wind and follow nearly every
+# Light tall grass (about 36 cm). Its flexible blades lie over in strong wind and follow nearly every
 # gust; crops and grasses wave near 1-2 Hz with heavy aerodynamic damping (Py et al. 2006).
 TALL_GRASS = WindResponse(
     "TallGrass",
@@ -126,7 +126,7 @@ TALL_GRASS = WindResponse(
     leaves=Leaves(flutter_cm=0.6, half_mps=5.0, hz=3.0),
     bend_exponent=1.5, leaf_exponent=2.0, vertex_gusts=True)
 
-# Nature Essentials tufts under the trees (about 70 cm). Seed heads make them heavier and slower.
+# Seeded tufts under trees (about 70 cm). Seed heads make them heavier and slower.
 UNDERSTORY_GRASS = WindResponse(
     "UnderstoryGrass",
     bend=Layer(max_deg=55.0, half_mps=10.0, natural_hz=1.0, damping=0.25),
@@ -134,8 +134,7 @@ UNDERSTORY_GRASS = WindResponse(
     leaves=Leaves(flutter_cm=0.5, half_mps=5.0, hz=2.0),
     bend_exponent=1.5, leaf_exponent=2.0, vertex_gusts=True)
 
-# Broadleaf trees such as the jacaranda, described at 9 m: the range places its 19.6 m jacaranda mesh at
-# about 0.46 scale (savanna_layout). Trees sway at 0.2-0.6 Hz, with damping from 0.05 bare to 0.1-0.3 in
+# Broadleaf trees, described at 9 m: about Hunter Ranch's island tree at scale 1. Trees sway at 0.2-0.6 Hz, with damping from 0.05 bare to 0.1-0.3 in
 # leaf (Moore and Maguire 2004, Trees 18). Leaves rustle at force 2, small branches move at 4 and large
 # ones at 6, and whole trees move at 7.
 BROADLEAF_TREE = WindResponse(

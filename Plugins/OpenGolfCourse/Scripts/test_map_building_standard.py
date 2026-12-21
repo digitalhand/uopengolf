@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Docs/CourseDesign/map_building_standard.md must match the code it names, and its Training rows must match Training.
+"""Docs/CourseDesign/map_building_standard.md must match the code it names, and its Model hole rows must match savanna_hole.py.
 
 The modules are read as source, not imported, so build_course.py (which needs Unreal) can be checked too.
 """
@@ -12,9 +12,9 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[2]
 DOC = PROJECT / "Docs/CourseDesign/map_building_standard.md"
 SOURCES = {"course_layout": HERE / "course_layout.py", "build_course": HERE / "build_course.py"}
-TRAINING = PROJECT / "Plugins/OpenGolfSavanna/Scripts/savanna_hole.py"
-# The standard's constant and the Training hole's constant it copies.
-TRAINING_PAIRS = {"FAIRWAY_FRINGE_GAP_M": "FAIRWAY_GAP_M", "FRINGE_CLEARANCE_M": "MIN_BUNKER_CLEARANCE_M"}
+MODEL_HOLE = PROJECT / "Plugins/OpenGolfSavanna/Scripts/savanna_hole.py"
+# The standard's constant and the model hole's constant it copies.
+MODEL_PAIRS = {"FAIRWAY_FRINGE_GAP_M": "FAIRWAY_GAP_M", "FRINGE_CLEARANCE_M": "MIN_BUNKER_CLEARANCE_M"}
 CODE = re.compile(r"^(?P<module>\w+)\.(?P<name>\w+)(?:\['(?P<key>\w+)'\])?$")
 
 
@@ -56,13 +56,13 @@ class MapBuildingStandardTest(unittest.TestCase):
         for rule, code, value in self.rows:
             self.assertEqual(resolve(code), float(value), msg=rule)
 
-    def test_training_rows_match_the_training_hole(self):
-        training = constants(TRAINING)
-        marked = {CODE.match(code)["name"] for rule, code, _ in self.rows if "(Training)" in rule}
-        self.assertEqual(marked, set(TRAINING_PAIRS))
+    def test_model_hole_rows_match_the_model_hole(self):
+        model = constants(MODEL_HOLE)
+        marked = {CODE.match(code)["name"] for rule, code, _ in self.rows if "(Model hole)" in rule}
+        self.assertEqual(marked, set(MODEL_PAIRS))
         layout = constants(SOURCES["course_layout"])
-        for standard, hole in TRAINING_PAIRS.items():
-            self.assertEqual(layout[standard], training[hole], msg=standard)
+        for standard, hole in MODEL_PAIRS.items():
+            self.assertEqual(layout[standard], model[hole], msg=standard)
 
     def test_the_draw_order_is_the_layout_order(self):
         order = constants(SOURCES["course_layout"])["DRAW_ORDER"]

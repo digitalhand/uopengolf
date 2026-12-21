@@ -5,7 +5,7 @@
 #include "Tests/RenderedPlay.h"
 #include "Training/DistanceLadder.h"
 #include "Training/DistancePractice.h"
-#include "Tests/BundledCourse.h"
+#include "Tests/TestCourses.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Editor.h"
 #include "FileHelpers.h"
@@ -518,7 +518,7 @@ private:
             return Wait(1.0);
         case 15:
             Test->TestEqual(TEXT("Course shows the ball distance"), FlagDistanceLabel(), GolfSettings::RoundDistance(Mode->GetDistanceToCupM()));
-            Test->TestTrue(TEXT("Course HUD names the course"), ShowsText(Window.ToSharedRef(), TEXT("Savanna Range")));
+            Test->TestTrue(TEXT("Course HUD names the course"), ShowsText(Window.ToSharedRef(), TestCourses::RangeHole()->DisplayName.ToString()));
             Test->TestTrue(TEXT("Course header shows the hole"), ShowsText(Window.ToSharedRef(), TEXT("Hole 1")));
             Test->TestTrue(TEXT("Course header shows par and length on their own line"), ShowsText(Window.ToSharedRef(), TEXT("Par 4  ·  400 yd")));
             {
@@ -650,10 +650,10 @@ private:
 
     UWorld* PlayWorld() const { return GEditor->PlayWorld; }
 
-    /** The bundled course as one hole of this map, from its tee to the cup on its green: a course plays its own map's holes. */
+    /** The test hole as one hole of this map, from its tee to the cup on its green: a course plays its own map's holes. */
     const UGolfCourseDefinition* CourseHere() const
     {
-        auto* Course = DuplicateObject(BundledCourse::Load(), GetTransientPackage());
+        auto* Course = DuplicateObject(TestCourses::RangeHole(), GetTransientPackage());
         FGolfCourseHole& Hole = Course->Layout.AddDefaulted_GetRef();
         Hole.Par = Course->Par;
         Hole.CupCm = Mode->GetRange()->GetCupLocation();

@@ -104,18 +104,18 @@ namespace TrainingRangeMapTestDetail
         {
             Test.TestEqual(TEXT("One golf bag, shown in Training"),
                 Count<ATrainingGolfBag>(*World, [](const ATrainingGolfBag& Bag) { return !Bag.IsHidden(); }), 1);
-            TArray<FString> Near, Others;
+            int32 Left = 0, Right = 0;
             for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
             {
                 const UStaticMesh* Mesh = It->GetStaticMeshComponent()->GetStaticMesh();
-                const FString Path = Mesh ? Mesh->GetPathName() : FString();
-                if (!Path.Contains(TEXT("/NatureEssentials/")) && !Path.Contains(TEXT("/Trees/")))
+                if (!Mesh || Mesh->GetFName() != TEXT("SM_TeeMarker"))
                     continue;
                 const FVector Offset = It->GetActorLocation() - Tee;
-                (Path.Contains(TEXT("RockLight_A")) && Offset.Size2D() < 300 && FMath::Abs(Offset.Z) < 30 ? Near : Others).Add(It->GetActorLabel());
+                Test.TestTrue(TEXT("A tee marker stands on the ground by the tee"), Offset.Size2D() < 300 && FMath::Abs(Offset.Z) < 30);
+                ++(Offset.Y < 0 ? Left : Right);
             }
-            Test.TestEqual(TEXT("The tee box rocks stand beside the tee"), Near.Num(), 2);
-            Test.TestEqual(FString::Printf(TEXT("No other rock or tree (%s)"), *FString::Join(Others, TEXT(", "))), Others.Num(), 0);
+            Test.TestEqual(TEXT("One tee marker left of the tee"), Left, 1);
+            Test.TestEqual(TEXT("One tee marker right of the tee"), Right, 1);
             Test.TestEqual(TEXT("The sea is there"), Count<AOpenGolfOcean>(*World, [](const AOpenGolfOcean& Sea) { return Sea.HasShore(); }), 1);
             int32 Far = 0, Blades = 0;
             for (const AActor* Actor : Range->Terrain->GeneratedActors)

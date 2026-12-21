@@ -22,5 +22,5 @@ and the holes beside it as scenery. The base game cooks it; it is not a course a
   base game never needs that download.
 
 The ocean, its waves and its shore foam are drawn by Unreal Engine's Water plugin. The map uses the project's own
-surface materials, ball, cup, flag and golf bag, which keep the project's licence, and the shared materials and the
-tee box rock of the base game's `OpenGolfSavanna` plugin (see its `NOTICE.md`).
+surface materials, ball, cup, flag and golf bag, which keep the project's licence, and the shared materials,
+trees and tee markers of the base game's `OpenGolfSavanna` plugin (see its `NOTICE.md`).

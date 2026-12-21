@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: MIT
 """Fetch pinned ambientCG (CC0) surface maps. Only the Unreal-required images are extracted.
 
-    python3 Plugins/OpenGolfSavanna/Scripts/FetchAmbientCG.py Grass008 Ground093C Ground079L Rock029 [--archive ZIP]
+    python3 Plugins/OpenGolfSavanna/Scripts/FetchAmbientCG.py Ground079L Rock029 [--archive ZIP]
 
 Each archive must match its reviewed SHA-256. Its colour, DirectX normal and roughness maps go to
-Saved/AssetImport/<asset>, where BuildSurfaceTextures.py and BuildSavannaGround.py import them. Most assets are
-the 2K JPG archive; RESOLUTIONS names the larger ones. If the download host refuses the script, download
+Saved/AssetImport/<asset>, where BuildSavannaGround.py imports them. Most assets are the 2K JPG archive; RESOLUTIONS names the larger ones. If the download host refuses the script, download
 <asset>_<resolution>-JPG.zip from https://ambientcg.com/view?id=<asset> in a browser and pass it with --archive
 (one asset at a time).
 """
@@ -20,8 +19,6 @@ from zipfile import BadZipFile, ZipFile
 ROLES = ('Color', 'NormalDX', 'Roughness')
 # asset -> SHA-256 of its reviewed JPG archive, at the asset's resolution.
 ASSETS = {
-    'Grass008': 'e83f37c63c1f5e3e4ee7d66cdb6b32277108c94e19cab7754595c5c60ed750e7',  # fairway and green turf
-    'Ground093C': '7f0223582641a1407ff6050029ed46ad3c4e66f21a15ffb51880d092617f9ecf',  # bunker sand
     'Ground079L': '94d7aa2b2a3fa23e4a6212c0e4050ec62fd4fb23e3fe1c598bdae9b6de06a935',  # Club Campestre's desert ground
     'Rock029': '88ae30780d19bda3577503df76fda3e2e1c01076f1e76a1d76d6dcd630d48fe2',  # desert rock layer
 }

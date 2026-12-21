@@ -76,7 +76,7 @@ ball's reference height and roughness. `GetMotion()` reports the flag's averaged
 while it simulates. It samples every cloth substep, so the flap rate does not depend on the frame
 rate; droop reads 0 when a gale flaps the fly end above the hoist.
 
-The public range exposes wind on **RangeSettings → Details → UOpenGolf → Wind**. Set
+A map's range controller exposes wind on **RangeSettings → Details → UOpenGolf → Wind**. Set
 **Wind Speed (mph)** to 10 and **Wind From (degrees)** to 90. With **Preview Wind in Editor**
 and viewport Realtime enabled, the flag should extend downwind and flap after 5–10 seconds
 before Play. The wind settings save with the map and also drive the ball during Play.
@@ -269,8 +269,9 @@ Python. `Scripts/hole_layout.py` has the geometry for that:
 Terrain regions must nest or stay apart: the builder refuses crossing edges (check with
 `outline_smoothing.crossing_outlines`). `Scripts/course_hole.py` then applies the layout in the editor:
 `lay_out(definition, apply_layout, templates)` writes outlines and mounds back (a new region copies a template
-region's surface), and `place_flag(range, area, pin)` stands the flagstick at the pin on the ground. The savanna
-course's par 4 (`Plugins/OpenGolfSavanna/Scripts/savanna_hole.py`) is the worked example.
+region's surface), and `place_flag(range, area, pin)` stands the flagstick at the pin on the ground.
+`Plugins/OpenGolfSavanna/Scripts/savanna_hole.py` lays out a whole par 4 this way: the model hole of the
+[map building standard](../../../Docs/CourseDesign/map_building_standard.md).
 
 ## Performance
 
@@ -587,25 +588,24 @@ their sources in `vegetation_wind.py`, and the tests hold them to the Beaufort l
 Deflections grow with the plant's size: a taller mesh or a larger instance moves farther in
 proportion, so it leans the same angle. Lean angles (`max_deg`) are size-free. Centimetres describe
 a plant of the profile's `size_cm`, or of the mesh's own height when that is 0. `BroadleafTree`
-describes a 9 m tree: the range places its 19.6 m jacaranda mesh at 0.30–0.62 scale.
+describes a 9 m tree, about the height of Hunter Ranch's island tree at scale 1.
 
 | Profile | Bend: max, U½, natural frequency, damping | Limbs | Leaves |
 | --- | --- | --- | --- |
-| `BroadleafTree` (a 9 m jacaranda) | 150 cm at the top, 25 m/s, 0.35 Hz, 0.15 | 40 cm, 12 m/s, 1.2 Hz, 0.15 | 0.8 cm flutter at 2.5 Hz, 3 cm stream, 4 m/s |
-| `TallGrass` (Grass Medium) | 60° lean, 7 m/s, 1.5 Hz, 0.25 | none | 0.6 cm at 3 Hz |
-| `UnderstoryGrass` (Nature Essentials) | 55° lean, 10 m/s, 1.0 Hz, 0.25 | none | 0.5 cm at 2 Hz |
+| `BroadleafTree` (a 9 m tree) | 150 cm at the top, 25 m/s, 0.35 Hz, 0.15 | 40 cm, 12 m/s, 1.2 Hz, 0.15 | 0.8 cm flutter at 2.5 Hz, 3 cm stream, 4 m/s |
+| `TallGrass` (light grass, about 36 cm) | 60° lean, 7 m/s, 1.5 Hz, 0.25 | none | 0.6 cm at 3 Hz |
+| `UnderstoryGrass` (seeded tufts, about 70 cm) | 55° lean, 10 m/s, 1.0 Hz, 0.25 | none | 0.5 cm at 2 Hz |
 
-Resulting mean lean, with the gust range in brackets (the jacaranda at 9 m):
+Resulting mean lean, with the gust range in brackets (the tree at 9 m):
 
-| 10 m wind | Jacaranda crown top | Tall grass | Understory grass |
+| 10 m wind | Broadleaf crown top | Tall grass | Understory grass |
 | --- | --- | --- | --- |
 | 10 mph | 4 cm (2–9) | 14° (7–25) | 8° (3–17) |
 | 20 mph | 17 cm (8–30) | 32° (20–45) | 21° (11–32) |
 | 30 mph | 32 cm (20–47) | 42° (30–51) | 32° (21–41) |
 
 The material's `MaxWorldPositionOffsetDisplacement` is sized for winds up to 45 mph and for its
-largest placed instance: about 236 cm for the jacaranda (scale 0.62), 50 cm for Grass Medium (scale 1.3)
-and 100 cm for the understory grass (scale 1.5).
+largest placed instance. No current map places the two grass profiles; cut turf stays still.
 
 To give vegetation wind:
 
@@ -624,5 +624,5 @@ To give vegetation wind:
 5. Run the shimmer checks in [Course turf](../../../Docs/CourseTurf.md#validate), at 0 mph (unchanged from before)
    and in wind.
 
-The savanna kit keeps its list in `vegetation_wind_assignments.py` and applies it with
+The OpenGolfSavanna plugin keeps its list in `vegetation_wind_assignments.py` and applies it with
 `ApplyVegetationWind.py`.

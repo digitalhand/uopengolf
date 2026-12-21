@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-// Playing the hole in the saved map: the mode switch, strokes, placing the ball, and the cup capturing a putt.
+// Playing Hunter Ranch's first hole: the mode switch, strokes, placing the ball, and the cup capturing a putt.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Course/RoundConditions.h"
 #include "TestMaps.h"
 #include "Editor.h"
 #include "Tests/PermissionTestAccess.h"
-#include "Tests/BundledCourse.h"
+#include "Tests/TestCourses.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
 #include "Hole/OpenGolfCupComponent.h"
@@ -51,7 +51,7 @@ public:
         AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
         if (!Mode || !Ball || !Controller || !Mode->GetRange() || !Mode->GetRange()->Terrain)
             return false;
-        const FVector Cup = Mode->GetCupLocation();
+        FVector Cup = Mode->GetCupLocation();
         // A spot on the green Distance cm short of the cup along the target line, Offset cm to the side.
         auto GreenSpot = [&](double DistanceCm, double OffsetCm)
         {
@@ -75,9 +75,9 @@ public:
             Test->TestEqual(TEXT("Play starts on the range"), Mode->GetPlayMode(), EOpenGolfPlayMode::Range);
             Test->TestTrue(TEXT("The ball can drop into the flag's cup"), Ball->GetCupLocations().Num() == 1 && Ball->GetCupLocations()[0].Equals(Cup, 0.1));
             {
-                // A round of the bundled course, as Courses › Play starts one, but without level travel.
-                const UGolfCourseDefinition* Course = BundledCourse::Load();
-                if (!Test->TestNotNull(TEXT("The bundled course loads"), Course))
+                // A round of Hunter Ranch, as Courses › Play starts one, but without level travel.
+                const UGolfCourseDefinition* Course = TestCourses::LoadHunter();
+                if (!Test->TestNotNull(TEXT("Hunter Ranch's course loads"), Course))
                     return true;
                 // The round's wind is rolled; this one is fixed, so the shots below play as they always have.
                 OpenGolfPlay::FOpenGolfRoundSetup Round = RoundConditions::Defaults(*Course, GolfSettings::Get());
@@ -97,6 +97,8 @@ public:
                 Test->TestEqual(TEXT("The round's wind direction"), Mode->GetRange()->WindFromDeg, 90.0f);
             }
             Mode->SetPlayMode(EOpenGolfPlayMode::Range);
+            // Starting the hole moved the flag from where the map opens with it.
+            Cup = Mode->GetCupLocation();
             Test->TestFalse(TEXT("No ball on the cup"), Mode->PlaceBallAt(Cup + FVector(3, 0, 0)));
             // A firm putt straight over the cup lips out over its far side, slower.
             Test->TestTrue(TEXT("The ball is placed on the green"), Mode->PlaceBallAt(GreenSpot(100, 0)));
@@ -221,9 +223,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHolePlayTest, "UOpenGolf.Range.HolePlay",
 
 bool FHolePlayTest::RunTest(const FString& Parameters)
 {
-    if (!FEditorFileUtils::LoadMap(TestMaps::SavannaRange, false, true))
+    if (!FEditorFileUtils::LoadMap(TestMaps::HunterRanch, false, true))
     {
-        AddError(TEXT("Could not load the range map."));
+        AddError(TEXT("Could not load Hunter Ranch's map."));
         return false;
     }
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));

@@ -62,11 +62,6 @@ public:
             return false;
         if (!Camera)
         {
-            if (FParse::Param(FCommandLine::Get(), TEXT("RangeLegacyMowing")))
-                for (TActorIterator<AUOpenGolfRange> It(World); It; ++It)
-                    if (It->TurfMowing)
-                        World->GetParameterCollectionInstance(It->TurfMowing)->SetVectorParameterValue(
-                            TEXT("MowingDirection"), FLinearColor(0, 0, 0, 0));
             if (auto* Environment = AOpenGolfEnvironment::Find(World))
             {
                 auto Settings = Environment->GetSettings();

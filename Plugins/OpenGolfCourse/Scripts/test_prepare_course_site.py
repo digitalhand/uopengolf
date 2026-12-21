@@ -85,8 +85,9 @@ class AerialTests(unittest.TestCase):
         self.assertEqual(georeference["bounds_m"], [999.5, 1999.5, 3400.5, 4400.5])
 
     def test_the_recipe_record_resolves_corrections_next_to_the_recipe(self):
-        record = recipe_record(Path("/data/sites/Course.json"), {"corrections": "Course/corrections.json"})
-        self.assertEqual(record["corrections"], "/data/sites/Course/corrections.json")
+        sites = Path("/data/sites").resolve()
+        record = recipe_record(sites / "Course.json", {"corrections": "Course/corrections.json"})
+        self.assertEqual(Path(record["corrections"]), sites / "Course/corrections.json")
 
 
 @unittest.skipUnless(gdal, "GDAL Python bindings are not installed")

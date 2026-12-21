@@ -103,15 +103,16 @@ Draw each shape as an area (keyboard `3`), click around its edge, and finish on 
 | Shape | iD preset | Tags it sets |
 | --- | --- | --- |
 | Green | Putting Green | `golf=green` (add `landuse=grass` if iD doesn't) |
-| Bunker | Sand Trap | `golf=bunker` + `surface=sand` (the game reads `golf=bunker`) |
-| Tee box | Tee Box | `golf=tee`, plus `tee=<colour>` when you know the set |
+| Bunker | Sand Trap | `golf=bunker` + `surface=sand`, plus `bunker_type=fairway_bunker` or `greenside_bunker` (the game reads `golf=bunker`) |
+| Tee box | Tee Box | `golf=tee`, plus `tee=<colour>` |
 | Fairway | Fairway | `golf=fairway` |
 | Rough | Rough | `golf=rough` |
 | Lake fix | (drag the existing lake's points) | keep `golf=water_hazard` + `natural=water` |
 
-- **Tee boxes:** draw each separate box (each mown pad) as its own area. Add `tee=<colour>` when you can tell which
-  set plays from it (`tee=red`; `tee=gold;blue` for a box two sets share). A tagged box holds its sets even off the
-  line of play; an untagged box gets the set whose yardage it fits.
+- **Tee boxes:** draw each separate box (each mown pad) as its own area. Tag it with the game's tee colours, back to
+  front: `tee=black`, `tee=blue`, `tee=white`, `tee=red`, or `tee=blue;white` for a box two sets share. Use these
+  colours even where the club's card has other names. A tagged box holds its sets even off the line of play; an
+  untagged box gets the set whose yardage it fits.
 - **Rough (every hole):** draw one area round each hole's grass, along the line where the grass meets the native
   ground. The game makes it the hole's grass, with bare native ground right outside it and a crisp edge between them.
   A hole without one keeps the automatic 12 m band of rough, which fades out and looks soft; the review flags it. Take
@@ -119,6 +120,7 @@ Draw each shape as an area (keyboard `3`), click around its edge, and finish on 
   rough at the bunker or draw it across it: a bunker within 3 m of the rough's edge gets grass up to the sand on the
   hole's side and native ground right behind it. Grass you draw behind a bunker is kept when it is at least 0.5 m wide.
 - **Rough or grass inside a bunker:** leave it out. The game builds anything inside a bunker as sand.
+- **A fairway of several rings** (a multipolygon) keeps its tags on the relation, never on the outer way.
 - **Bunkers:** one area per bunker. A bunker with lobes is one area; two bunkers separated by grass are two.
 - **Don't draw** hole lines (`golf=hole`). The game uses its own lines of play.
 

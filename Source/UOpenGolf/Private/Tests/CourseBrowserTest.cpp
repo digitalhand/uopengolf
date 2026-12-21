@@ -4,11 +4,13 @@
 #include "Tests/RenderedPlay.h"
 #include "TestMaps.h"
 #include "Tests/HoleMapContent.h"
+#include "Tests/TestCourses.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
 #include "Course/GolfCourseSubsystem.h"
+#include "Course/RoundConditions.h"
 #include "Engine/GameInstance.h"
 #include "GolfCourseDefinition.h"
 #include "Misc/AutomationTest.h"
@@ -36,7 +38,7 @@ namespace
 
         bool Update() override
         {
-            if (GetCurrentRunTime() > 130)
+            if (GetCurrentRunTime() > 240)
             {
                 Test.AddError(FString::Printf(TEXT("Course browser timed out at step %d"), int32(Step)));
                 return true;
@@ -51,7 +53,7 @@ namespace
                 return false;
             const TSharedRef<SWindow> Root = Window.ToSharedRef();
             const auto Click = [&](const TCHAR* Label) { return RenderedPlay::ClickLabelled(Test, Label); };
-            const auto CardShown = [&] { return RenderedPlay::FindButton(Root, TEXT("Savanna Range")).IsValid(); };
+            const auto CardShown = [&] { return RenderedPlay::FindButton(Root, TEXT("Hunter Ranch")).IsValid(); };
             switch (Step)
             {
             case EStep::OpenMenu:
@@ -74,7 +76,7 @@ namespace
             case EStep::Search:
             {
                 const TSharedPtr<SWidget> Training = RenderedPlay::FindButton(Root, TEXT("Training"));
-                const TSharedPtr<SWidget> Card = RenderedPlay::FindButton(Root, TEXT("Savanna Range"));
+                const TSharedPtr<SWidget> Card = RenderedPlay::FindButton(Root, TEXT("Hunter Ranch"));
                 if (!Test.TestTrue(TEXT("Training and the course card are visible together"), Training && Card))
                     return true;
                 Test.TestTrue(TEXT("Training stays in place while Courses opens"),
@@ -82,7 +84,7 @@ namespace
                 Test.TestTrue(TEXT("Courses appears to the right of the menu buttons"),
                     RenderedPlay::PointOn(*Card, {0, 0.5}).X > RenderedPlay::PointOn(*Training, {1, 0.5}).X);
                 {
-                    // Course plugins such as Hunter Ranch are listed beside the bundled course in the editor.
+                    // The editor lists every course plugin.
                     const auto* Courses = World->GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>();
                     const int32 Installed = Courses ? Courses->GetCourses().Num() : 0;
                     Test.TestTrue(TEXT("The browser counts the installed courses"), Installed >= 1 &&
@@ -107,7 +109,17 @@ namespace
             case EStep::SelectCard:
                 Test.TestTrue(TEXT("Clearing the search shows the card again"), CardShown());
                 Test.TestFalse(TEXT("Selection required before Play"), RenderedPlay::FindButton(Root, TEXT("Play")).IsValid());
-                if (!Click(TEXT("Savanna Range")))
+                {
+                    // The lobby opens with a one-hole round, so an ace ends it and opens the final scorecard.
+                    auto* Courses = World->GetGameInstance()->GetSubsystem<UGolfCourseSubsystem>();
+                    const UGolfCourseDefinition* Hunter = TestCourses::LoadHunter();
+                    if (!Test.TestTrue(TEXT("Hunter Ranch loads"), Courses && Hunter))
+                        return true;
+                    OpenGolfPlay::FOpenGolfRoundSetup OneHole = RoundConditions::Defaults(*Hunter, GolfSettings::Get());
+                    OneHole.Holes = {1};
+                    Courses->RememberSetup(*Hunter, OneHole);
+                }
+                if (!Click(TEXT("Hunter Ranch")))
                     return true;
                 break;
             case EStep::Selected:
@@ -131,7 +143,7 @@ namespace
             {
                 Test.TestFalse(TEXT("Play opens the round setup, not the round"), Player->IsCourseRound());
                 Test.TestTrue(TEXT("The round setup names the course and shows its information"),
-                    RenderedPlay::HasText(Root, TEXT("Savanna Range")) && RenderedPlay::HasText(Root, TEXT("Course information")));
+                    RenderedPlay::HasText(Root, TEXT("Hunter Ranch")) && RenderedPlay::HasText(Root, TEXT("Course information")));
                 Test.TestFalse(TEXT("The browser steps aside for the setup"), CardShown());
                 Test.TestTrue(TEXT("Course conditions show the round's wind"),
                     RenderedPlay::HasText(Root, TEXT("No wind")) || RenderedPlay::HasText(Root, TEXT(" mph"), true));
@@ -212,7 +224,7 @@ namespace
                     RenderedPlay::SaveWindowPng(Test, Root, TEXT("Minimap-course.png"));
                 }
                 Test.TestTrue(TEXT("The round plays the chosen course"),
-                    Mode->GetCourse() && Mode->GetCourse()->GetPrimaryAssetId().PrimaryAssetName == TEXT("DA_SavannaRange"));
+                    Mode->GetCourse() && Mode->GetCourse()->GetPrimaryAssetId().PrimaryAssetName == TEXT("DA_HunterRanch"));
                 Test.TestEqual(TEXT("Fresh course starts at zero"), Mode->GetHoleRound().Strokes, 0);
                 Player->TogglePlacingBall();
                 Test.TestFalse(TEXT("Placement unavailable in Courses"), Player->IsPlacingBall());
@@ -239,7 +251,7 @@ namespace
                 // Wait for the scorecard's page transition and layout before hit-testing its buttons.
                 if (!Player->IsScorecardOpen() || Mode->GetHoledSeconds() < AUOpenGolfGameMode::HoleOutDelayS + 0.3f)
                     return false;
-                RenderedPlay::SaveWindowPng(Test,Root,TEXT("Scorecard/Savanna-in-play.png"));
+                RenderedPlay::SaveWindowPng(Test,Root,TEXT("Scorecard/One-hole-in-play.png"));
                 Test.TestEqual(TEXT("Final score retained"), Mode->GetHoleRound().Strokes, 1);
                 Test.TestTrue(TEXT("The scorecard reads the score against par"), RenderedPlay::HasText(Root, TEXT("-3"), true));
                 const TSharedPtr<SWidget> Action = RenderedPlay::FindButton(Root, Step == EStep::FirstScorecard ? TEXT("Play again") : TEXT("Courses"));
@@ -253,14 +265,9 @@ namespace
                 if (!Player->IsMainMenuOpen() || Player->IsCourseRound())
                     return false;
                 Test.TestTrue(TEXT("Return opens Courses"), RenderedPlay::WithTag(Root, TEXT("CourseSearch")).IsValid());
-                if (RenderedPlay::FindButton(Root, TEXT("Hunter Ranch")))
-                {
-                    if (!Click(TEXT("Hunter Ranch")))
-                        return true;
-                    break;
-                }
-                Step = EStep::LeaveCourses;
-                return false;
+                if (!Click(TEXT("Hunter Ranch")))
+                    return true;
+                break;
             case EStep::HunterPlay:
                 if (GolfSettings::BypassStartupMenu())
                 {

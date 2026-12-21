@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""The rough kit (2026-11-30): two reusable roughs for any course, a PGA-height primary rough and a deep rough.
+"""The rough kit (2026-11-30): roughs for any course. Every course is built with its PGA-height primary rough.
 
-Pure Python, so it can be tested without Unreal. Both roughs are tufted blades with each blade's root stored in its
-mesh, so the blade material mows a blade by where it grows (the static mowing fold), and both have scattered tufts
-that draw out to 150 m. Their meshes come from blender/turf_rules.py ROUGHS and ROUGH_TUFTS, exported with
+Pure Python, so it can be tested without Unreal. A rough is tufted blades with each blade's root stored in its
+mesh, so the blade material mows a blade by where it grows (the static mowing fold), and scattered tufts that draw
+out to 150 m. Their meshes come from blender/turf_rules.py ROUGHS and ROUGH_TUFTS, exported with
 ExportCutTurf.py --rooted into /OpenGolfSavanna/CutTurf/Meshes/<family>.
 
 - Primary: PGA Tour primary rough, blades 66-100 mm (2.6-3.9 in, median about 82 mm) with tufts at mowing height.
-- Deep: the Training sample's rough the owner saved on 2026-11-30, blades 82-150 mm (3.2-5.9 in) with 11-22 cm tufts.
 
 Rough is never mown in lines (MOW_LINES). Mow lines on rough are unusual and unrealistic, on any course; only the
 fairway is mown in passes.
@@ -37,17 +36,16 @@ class Rough:
     # Uniform placement scale of the tufts.
     tuft_scale: tuple[float, float]
     # Multiplies the shared rough tone (training_turf.GREEN['Rough']) while this rough is placed, so each rough can
-    # render at the same lightness. The deep rough is the calibrated reference.
+    # render at the same lightness.
     lightness: float = 1.0
 
 
 ROUGHS = {
     'Primary': Rough('RoughPrimary', 'RoughPrimaryTuft', (66, 100), (74, 103), (1.0, 1.1), lightness=.93),
-    'Deep': Rough('RoughDeep', 'RoughDeepTuft', (80, 150), (117, 215), (1.1, 1.45)),
 }
 FAMILIES = tuple(family for rough in ROUGHS.values() for family in (rough.blade, rough.tuft))
 
-# Blade look shared by both roughs. Defaults on M_CutTurfBlades reproduce the maintained blades: BladeNormalUp 1,
+# Blade look every rough shares. Defaults on M_CutTurfBlades reproduce the maintained blades: BladeNormalUp 1,
 # Specular .08, Roughness .94, no hue variation, no dry blades, zone 0, no mowing fold. Rough blades partly keep their
 # own normals and have a sheen, so they catch the light one by one; the self-shade lightens towards the root instead of
 # a near-black thatch.

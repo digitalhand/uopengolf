@@ -14,9 +14,8 @@ established, and they hold for the whole course.
 | --- | --- | --- | --- | --- |
 | Yards | 6,966 | 6,090 | 5,416 | 4,720 |
 
-The card's Gold set (6,552 yd) was left out on 2026-12-18, under the standard four tee sets in the
-[map building standard](map_building_standard.md). Its 13 generated tee pads stay on the ground until the next
-re-prepare and rebuild.
+The card also has a Gold set, which the game leaves out ([map building standard](map_building_standard.md), rule 11). Its 13
+generated tee pads stay on the ground until the course is next prepared and rebuilt.
 
 ## Holes
 
@@ -29,14 +28,14 @@ re-prepare and rebuild.
   [map building standard](map_building_standard.md); the tee pads are made at the tees.
 - **Mapped by hand.** Holes 1–3 are mapped in iD and kept as local edits, not uploaded:
   `Assets/Data/CourseDesign/CampestreSanJose/mapping/edits/hole_01.osc` to `hole_03.osc`, applied by the recipe's
-  `osm_edits` to the 2026-12-03 extract. Each has its green, bunkers, fairway and tee boxes tagged by colour; holes 2
+  `osm_edits` to the 2026-12-03 extract. Each has its green, bunkers, fairway and tee boxes tagged by colour and kind; holes 2
   and 3 have their rough outline. The mapping checklist and the iD helper layer are beside them
   ([Map holes in iD](course_designer.md#map-holes-in-id-as-local-edits)). A rough outline is part of every hole's
   edits from now on. **Hole 1 still lacks one:** its one `golf=rough` is the grass island inside its big greenside
   bunker, which builds as sand, so the hole keeps the soft automatic band. The review flags it, with holes 4–18.
 - **Practice range.** The range beside hole 1 is mapped in `mapping/edits/range.osc` (2026-12-16): its tee, the rough
   round it, three bunkers and a putting green; its fairway was already in OpenStreetMap. It has the course's turf and 3D
-  grass, but no flag, golf bag or tee rocks: those belong to the [Training range](training_range.md), which is built from the
+  grass, but no flag, golf bag or tee markers: those belong to the [Training range](training_range.md), which is built from the
   same file. The recipe's `practice_ground` block levels the putting green to 1.75 % and the tee to 1 %, from 11.7 % and
   2.5 % in the survey. No hole takes the range's tee or green, or lays its grass by the range's rough.
 - **Estimated surfaces.** Hole 5's fairway is mapped, but tagged `golf=tee` (way 1057791189, 15,000 m²), so it builds
@@ -49,8 +48,8 @@ re-prepare and rebuild.
   holes have the 31 mapped ones.
 - **Out of bounds.** The build places the club's property line (`OutOfBounds_Property`). Lines per hole are drawn by
   the author in the editor and kept by `SaveCourseCorrections.py`.
-- **Review notes left** (`review_course_layout.py`): back tees on a slope on holes 6 (Black, Gold), 7 (Gold, Blue) and
-  18 (Black) with no level ground within 25 m, and cups on a 2.7 % and 3.7 % grade on holes 9 and 10.
+- **Review notes left** (`review_course_layout.py`): tees on a slope on holes 6 (Black), 7 (Blue) and 18 (Black) with no
+  level ground within 25 m, and cups on a 2.7 % and 3.7 % grade on holes 9 and 10.
 
 ## Ground and elevation
 
@@ -102,12 +101,11 @@ finished shape.
 
 Fairway, tee, fringe, green and bunker use the Hunter Ranch course turf pipeline and
 existing surface behavior. Outside the maintained surfaces the ground is dry native
-ground with rough ball physics. It uses Training's rough underlay
+ground with rough ball physics. It uses the course's rough underlay
 (`T_CampestreSanJose_RoughMask`): solid rough ground within 12 m of play, fading to
 desert by 16 m. That band is where the rough blades grow, so the blades no longer
 stand on bare sand around the tees and fairway. The mask is 2048 × 2048 over the
-course, 1.1 m a texel (2026-12-15). At Training's 1024 × 512 a texel was 2.2 × 4.7 m,
-wider than the 4 m fade, and the band's edge stepped at every texel.
+course, 1.1 m a texel (2026-12-15); a coarser mask made the band's edge step at every texel.
 
 A hole with mapped rough (`golf=rough`, holes 2 and 3 from 2026-12-14) has its grass where the map puts it, in place
 of the band ([Course Designer](course_designer.md)):
@@ -123,12 +121,12 @@ of the band ([Course Designer](course_designer.md)):
   left a 25 cm rim of grass behind it; the next kept the desert 0.5 m off the sand, and the native ground between
   grew rough blades. The desert now holds the sand, its edge in the seam between sand and rough, and the strip of
   native ground beyond the rough narrows into the seam past the bunker's ends;
-- tees outside the rough, such as hole 2's Black and Gold, are grass islands in the desert.
+- tees outside the rough, such as hole 2's Black, are grass islands in the desert.
 
 Both presets play as rough. Five small rough patches already in OpenStreetMap, by the tees of holes 11 and 12, are
 built the same way.
 
-The desert beyond is ambientCG's Ground079L, a pale sandy gravel, in place of Training's red sand (2026-12-14).
+The desert beyond is ambientCG's Ground079L, a pale sandy gravel, in place of the default red sand (2026-12-14).
 The recipe's `"turf": {"native_sand": "Ground079L"}` picks it, so every full build keeps it. It is in its own
 colour at 4K and tiles every 3 m; the far backdrop uses the same ground
 ([Savanna reference](../../Plugins/OpenGolfSavanna/Docs/Reference.md#desert-ground)). To change the sand in
@@ -230,7 +228,7 @@ and the land horizon west of the green into `Saved/Automation/CampestreReview`.
 ## Rebuilding
 
 On Windows the site tools run in the uv environment `Saved/Python/CourseGis` (GDAL, NumPy, Pillow, shapely; see
-[Course designer](course_designer.md#what-you-need)). Call it `<gis>`: `Saved/Python/CourseGis/Scripts/python.exe`.
+[Course Designer](course_designer.md#what-you-need)). Call it `<gis>`: `Saved/Python/CourseGis/Scripts/python.exe`.
 
 1. Prepare the site: `<gis> Plugins/OpenGolfCourse/Scripts/prepare_course_site.py Assets/Data/CourseDesign/CampestreSanJose.json Saved/CourseDesign/CampestreSanJose`.
    It downloads and caches the elevation tiles and the map extract in that folder, outside Git, then applies the

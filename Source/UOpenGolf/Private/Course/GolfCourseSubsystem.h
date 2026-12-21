@@ -5,6 +5,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "GolfCourseSubsystem.generated.h"
 
+class UAssetManager;
 class UGolfCourseDefinition;
 class UTexture2D;
 struct FStreamableHandle;
@@ -44,6 +45,9 @@ public:
 
     /** The URL options that start a round of Course. */
     static FString TravelOptions(const UGolfCourseDefinition& Course);
+
+    /** Registers the courses of the enabled course plugins (category "Golf courses"), which only the editor has. */
+    static void ScanCoursePlugins(UAssetManager& Manager);
 
     /** Registers a downloaded course and retains its menu preview. */
     void AddCourse(UGolfCourseDefinition& Course);

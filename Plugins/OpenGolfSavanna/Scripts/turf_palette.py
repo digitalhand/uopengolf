@@ -61,13 +61,6 @@ BRIGHT_CELL_CM = 65
 ROUGH_BLADE = {'Thatch': '1F2609', 'Tip': '5A6630', 'BaseEnd': .45, 'TipStart': .6, 'TipAmount': .5}
 # Families drawn in the rough's style: its tones, blade gradient and baked dark gaps, each at its own blade height.
 ROUGH_STYLE = ('Rough', 'Fairway')
-# Tall rough (MI_GrassMedium01, Poly Haven Grass Medium). No longer placed on the range (2026-11-20); kept for the
-# savanna generator and as a rollback. Its pale blades read near white under the range's
-# sun, so they are darkened; the earlier saturation boost (1.6) and pure-green tint read as a dark,
-# blue-free green. An olive tint and a little dryness give the samples' rough; more dryness reads as dead grass. Hex values are sRGB.
-GRASS_CELLS_CM = (300, 900)
-ROUGH_GRASS = {'Brightness': .7, 'Saturation': 1.0, 'Tint': 'B2CB90', 'DryNearPlay': .1, 'DryJitter': .35}
-
 # Fine patch weights dominate; the broad field stays subtle.
 HUE_HLSL = 'return 0.2*A+0.4*B+0.4*Cn;'
 BRIGHT_HLSL = 'return 0.2*Macro+0.8*D;'

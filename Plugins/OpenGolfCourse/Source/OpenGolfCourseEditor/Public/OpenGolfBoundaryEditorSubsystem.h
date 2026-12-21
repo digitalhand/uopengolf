@@ -35,7 +35,7 @@ public:
 };
 
 /**
- * Keeps Training's turf in step with its spline boundaries (AOpenGolfSurfaceBoundary) and the lake beds its water bodies
+ * Keeps the open level's turf in step with its spline boundaries (AOpenGolfSurfaceBoundary) and the lake beds its water bodies
  * (AOpenGolfWaterBody) carve into the ground. Every finished edit (a moved,
  * turned or scaled boundary, a changed point, tangent or setting, a duplicate, paste or delete, an undo or redo, and
  * opening the map) asks for a check. Once no edit or transaction is under way, Play has stopped and the delay has

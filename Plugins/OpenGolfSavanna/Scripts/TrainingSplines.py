@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""Training's spline boundaries. Edit them in the level and the turf follows (Docs/TurfBoundaries.md).
+"""A level's spline boundaries. Edit them in the open level and the turf follows (Docs/TurfBoundaries.md).
 
-Boundary actors (AOpenGolfSurfaceBoundary, Outliner folder Terrain/Boundaries) draw Training's surfaces: any number of
+Boundary actors (AOpenGolfSurfaceBoundary, Outliner folder Terrain/Boundaries) draw the level's surfaces: any number of
 fairways, greens, fairway bunkers, greenside bunkers and tee boxes, and the collars and first cuts. Move their points
 and tangents, add or delete points, move, turn, scale, grow, shrink, duplicate or delete them. A regeneration:
 
@@ -26,6 +26,10 @@ Modes:
                                          saved as it goes, so a map closed unsaved is regenerated on opening.
     py ".../TrainingSplines.py" --saved  After the map is saved: removes generated ground and grass folders nothing uses.
     py ".../TrainingSplines.py" --seed   Adds the drawn boundaries the map lacks, from the terrain regions and level tee.
+
+All of them work on the level that is open, and write its ground and grass to Generated/TrainingSplines beside the map.
+No shipped map has boundaries: courses are built from map data (build_course.py). The turf field, its materials and the
+blade presets are the shared ones in /OpenGolfSavanna/CutTurf, so one level at a time can draw from them.
 """
 from pathlib import Path
 import json
@@ -63,11 +67,15 @@ KIND_REGIONS = {'fairway': 'Fairway', 'teebox': 'Fairway', 'green': 'Green', 'co
 PRESETS = '/OpenGolfSavanna/CutTurf/Presets/'
 MATERIALS = '/OpenGolfSavanna/CutTurf/Materials/'
 FIRST_CUT_SURFACE = PRESETS + 'DA_TurfFirstCut'
-GENERATED = turf.GENERATED + '/TrainingSplines'
 WORLD = ue.SplineCoordinateSpace.WORLD
 # ConvertSplineToPolyLine's tolerance is a squared distance in centimetres: 0.04 keeps every point within 2 mm.
 SAMPLE_TOLERANCE_CM2 = 0.04
 PENDING_GRASS_TAG = 'OpenGolf.Terrain.PendingCourseGrass'
+
+
+def generated():
+    """The open level's folder for generated ground and grass."""
+    return turf.generated_folder(turf.open_map()) + '/TrainingSplines'
 
 
 def check_turf_assets():
@@ -172,7 +180,7 @@ def grouped():
         actors.sort(key=lambda a: str(a.get_actor_label()))
     missing = [LABELS.get(name, name) for name in REQUIRED if not found[name]]
     if missing:
-        raise ValueError(f'Training needs at least one {", ".join(missing)} boundary; duplicate one, undo the delete, '
+        raise ValueError(f'The level needs at least one {", ".join(missing)} boundary; duplicate one, undo the delete, '
                          'or run TrainingSplines.py --seed')
     return found
 
@@ -347,7 +355,7 @@ def build(area, previous=None):
     # The ground moved under the old and the new water, whether or not any boundary did: its grass is placed again.
     if beds_changed and result.get('changed') is not None:
         result['changed'] = list(result['changed']) + beds_before + bed_boxes(definition)
-    if ue.OpenGolfTerrainBuilder.build_boundary_surfaces(area, GENERATED) is None:
+    if ue.OpenGolfTerrainBuilder.build_boundary_surfaces(area, generated()) is None:
         definition.set_editor_property('regions', original[0])
         definition.set_editor_property('boundary_faces', original[1])
         raise ValueError('Training boundary ground failed; nothing changed. See the Output Log.')
@@ -369,9 +377,9 @@ def build(area, previous=None):
 def save_surfaces(area):
     """The turf field, rough mask and water's bare shore from the new regions and beds, and the terrain definition,
     saved."""
-    import BuildSavannaRange as savanna
+    import BuildSavannaGround as ground
     definition = area.definition
-    savanna.refresh_rough_mask(definition)
+    ground.refresh_course_mask(definition)
     with turf.s.course_helpers('/OpenGolfSavanna', turf.turf.CONTENT, turf.turf.OWNER):
         turf.import_field(definition)
         turf.shading.configure_field_all(area, turf.turf.SOURCE)
@@ -379,7 +387,7 @@ def save_surfaces(area):
         if shore:
             ue.log(f'Training shore baked over {shore[2]:.1f} x {shore[3]:.1f} m')
     if not ue.EditorAssetLibrary.save_loaded_asset(definition):
-        raise RuntimeError('Could not save Training terrain')
+        raise RuntimeError('Could not save the terrain definition')
 
 
 def stamp(area, state):
@@ -388,7 +396,7 @@ def stamp(area, state):
     area.stamp_boundary_state(state)
     try:
         if not ue.EditorAssetLibrary.save_loaded_asset(area.definition):
-            raise RuntimeError('Could not save Training terrain')
+            raise RuntimeError('Could not save the terrain definition')
     except Exception:
         area.stamp_boundary_state('')
         raise
@@ -445,13 +453,13 @@ def rebuild_grass(area, state, automatic, begun, surfaces_saved=False):
 
     # cleanup=[]: earlier builds stay on disk, so the backup the full rebuild makes can still be restored; the map save
     # removes the ones nothing uses (--saved).
-    turf.course.apply(turf.MAP, GENERATED, grass, boundary.get_path_name() if boundary else None, finished=finished,
+    turf.course.apply(turf.open_map(), generated(), grass, boundary.get_path_name() if boundary else None, finished=finished,
                       cleanup=[], before_save=before_save, backup_map=not automatic, save_level=not automatic,
                       failed=lambda error: report(False, error))
 
 
 def regenerate(automatic):
-    """Rebuilds Training's turf from its boundaries; automatic patches the grass where it can and leaves the map
+    """Rebuilds the open level's turf from its boundaries; automatic patches the grass where it can and leaves the map
     unsaved. Reports to the editor subsystem when it runs one."""
     runner = subsystem()
     if runner and runner.is_regenerating():
@@ -461,7 +469,7 @@ def regenerate(automatic):
     try:
         if runner:
             runner.regeneration_started('patching the edited squares' if automatic else 'full rebuild')
-        area = turf.course.terrain_area(turf.MAP)
+        area = turf.course.terrain_area(turf.open_map())
         check_turf_assets()
         if not automatic:
             ue.EditorLoadingAndSavingUtils.fully_load_assets([editor_world()])
@@ -502,15 +510,14 @@ def regenerate(automatic):
 def after_save():
     """Removes generated ground and grass folders the saved map no longer uses."""
     import generated_folders
-    generated_folders.remove_unreferenced(ue.EditorAssetLibrary, [GENERATED], log=ue.log)
+    generated_folders.remove_unreferenced(ue.EditorAssetLibrary, [generated()], log=ue.log)
 
 
 if __name__ == '__main__':
     if '--seed' in sys.argv:
-        ue.get_editor_subsystem(ue.LevelEditorSubsystem).load_level(turf.MAP)
-        seed(turf.course.terrain_area(turf.MAP))
+        seed(turf.course.terrain_area(turf.open_map()))
         if not ue.get_editor_subsystem(ue.LevelEditorSubsystem).save_current_level():
-            raise RuntimeError('Could not save the Training boundary actors')
+            raise RuntimeError('Could not save the boundary actors')
     elif '--saved' in sys.argv:
         after_save()
     else:

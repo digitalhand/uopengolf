@@ -40,7 +40,7 @@ class UTargetRings : public UObject
 {
     GENERATED_BODY()
 public:
-    /** Cut-turf blades stand up to 55 mm (the rough); the rings sit above them, or the grass covers them. */
+    /** Clears the fairway's and green's blades, which would cover the rings; primary rough tips (66-100 mm) can stand through. */
     static constexpr float TurfClearanceCm = 6.f;
     static constexpr float MinEdgeWidthCm = 5.f;
     /** Wider lines further from the tee; M_TargetRingLine keeps them at least two pixels wide on screen. */

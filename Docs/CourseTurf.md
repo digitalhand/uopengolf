@@ -1,6 +1,6 @@
 # Course turf recipe
 
-This is how to build the Training turf on any course: a fairway mown in passes, a raised first cut, a tufted
+This is how to build the project's turf on any course: a fairway mown in passes, a raised first cut, a tufted
 primary rough, and a green collar. Each cut has a crisp edge.
 
 [Turf workflow](TurfWorkflow.md) is the dated log of how this look was reached, with captures and rollbacks. This page
@@ -8,22 +8,16 @@ is the recipe. Read it first when you put turf on a new course or fix a turf edg
 the turf (fringe rings, the fairway's gap before them, bunker clearances) follows the
 [map building standard](CourseDesign/map_building_standard.md).
 
-## Edit the Savanna Range with splines
+## Two ways to draw a course
 
-The Savanna Range's fairways, greens, bunkers, tee boxes, collars and first cuts are spline boundaries in
-`L_SavannaRange`
-(Outliner folder `Terrain/Boundaries`). When you move, reshape, resize, rotate, grow, duplicate or delete a boundary,
-the turf regenerates within a few seconds. Undo and redo regenerate it too. Save the map to keep the change.
-
-The collar (2 m) and first cut (1.5 m) follow the map building standard until you draw them by hand. The first cut
-plays as rough. Bunker hollows and lips are separate terrain mounds.
-
-[Turf boundaries](TurfBoundaries.md) explains how to create, resize, stretch, duplicate and regenerate boundaries. It
-also covers the first-time setup and the error messages.
+- **From map data.** Every shipped course, and the Training range, is built in ground squares from its mapped outlines
+  ([A course built in squares](#a-course-built-in-squares)).
+- **From splines.** A level can draw its surfaces with spline boundaries instead: the turf follows each edit within a
+  few seconds. No shipped map does today. See [Turf boundaries](TurfBoundaries.md).
 
 ## Target look
 
-The owner's Training screenshots of 2026-12-01 show the target. The jagged lines visible in them were fixed the same
+The owner's screenshots of 2026-12-01, from the hand-designed range that was Training then, show the target. The jagged lines visible in them were fixed the same
 day (see [Edges](#edges)).
 
 ![Fairway mown in passes, the raised first cut, then the primary rough](Images/Turf/TrainingFairwayFirstCutRough.jpg)
@@ -37,8 +31,8 @@ day (see [Edges](#edges)).
 keeps visible blades well into the distance.*
 
 What makes the look:
-- **One hue.** Every cut shares one hue and differs only in lightness. Tee, green, fairway passes, fringe, first cut
-  and rough run from lightest to darkest.
+- **One hue.** Every cut shares one hue and differs only in lightness. Green and tee are the lightest,
+  then the fairway passes and fringe, then the rough and first cut.
 - **Height steps.** Fairway 15 mm, first cut 34 mm, rough 66–100 mm. Contact shadows at the foot of each taller cut
   make the steps read.
 - **Tufted rough.** About half the blades grow in tufts. The blades stand upright and bend near the tip. Scattered
@@ -60,8 +54,7 @@ What makes the look:
 | First cut width | 1.5 m from the fairway | `training_turf.FIRST_CUT_WIDTH_M` | `1.5` |
 | Primary rough blade tips | 66–100 mm | `turf_roughs.ROUGHS['Primary'].blade_mm` | `(66, 100)` |
 | Primary rough tufts | 74–103 mm, placed at ×1.0–1.1 | `turf_roughs.ROUGHS['Primary'].tuft_mm` | `(74, 103)` |
-| Deep rough blade tips | 80–150 mm | `turf_roughs.ROUGHS['Deep'].blade_mm` | `(80, 150)` |
-| Rough blade clumps | 40–72 blades every 12 cm | `turf_rules.ROUGH_PRIMARY.clump_blades` | `(40, 72)` |
+| Rough blade clumps | 40–72 blades every 12 cm | `turf_rules.ROUGHS['RoughPrimary'].clump_blades` | `(40, 72)` |
 | Rough rise | from 35% to full height over 0.9 m | `training_turf.GATE_ON` | `(1.0, 1.5, .9, .35)` |
 | Rough band | 12 m from play | `training_turf.ROUGH_BAND_M` | `12.0` |
 | Rough blade draw distance | 60 m | `turf_roughs.BLADE_CULL_M` | `60` |
@@ -70,7 +63,7 @@ What makes the look:
 | Tufts start | 0.6 m past the first cut | `turf_roughs.TUFT_START_M` | `.6` |
 | Hue, linear R/G | 0.55 | `training_turf.HUE['RG']` | `.55` |
 | Hue, linear B/G | 0.24 | `training_turf.HUE['BG']` | `.24` |
-| Linear green per cut | fairway passes .124 / .096, first cut .060, rough .068, collar .100, green .124, tee .140 | `training_turf.GREEN` | `{'FairwayLight': .124, 'FairwayDark': .096, 'FirstCut': .060, 'Rough': .068, 'Collar': .100, 'Green': .124, 'Tee': .140}` |
+| Linear green per cut | fairway passes .124 / .096, first cut .060, rough .068, collar .100, green .141, tee .140 | `training_turf.GREEN` | `{'FairwayLight': .124, 'FairwayDark': .096, 'FirstCut': .060, 'Rough': .068, 'Collar': .100, 'Green': .14126329114027164, 'Tee': .140}` |
 | Primary rough lightness | ×0.93 on the rough tone | `turf_roughs.ROUGHS['Primary'].lightness` | `.93` |
 | Rough blade normal | 72% straight up, the rest the blade's own | `turf_roughs.LOOK['BladeNormalUp']` | `.72` |
 | Rough blade sheen | specular 0.12 | `turf_roughs.LOOK['Specular']` | `.12` |
@@ -113,53 +106,39 @@ line.**
   inside their outline, on ground of the same colour.
 - **Ground.** The ground draws every edge per pixel from the same field, so it needs no placement fix.
 
-## Apply the look to a course
+## The shared turf
 
-The scripts are under `Plugins/OpenGolfSavanna/Scripts/`. Run the `py` commands in the editor's Output Log Cmd box,
-with the course map open and Play stopped. Each step logs a completion marker; confirm it in `LogPython`.
+Every course's turf comes from the shared assets in `/OpenGolfSavanna/CutTurf`. Rebuild them only to change a blade
+mesh, a tone or a blade setting. The scripts are under `Plugins/OpenGolfSavanna/Scripts/`; run the `py` commands in the
+editor's Output Log Cmd box with Play stopped, and confirm each step's completion marker in `LogPython`.
 
-1. **Meshes.** `blender --background --python blender/ExportCutTurf.py -- --rooted` exports every rooted family: both
-   roughs, their tufts and the first cut. It backs up `CutTurf.blend` first. Then run
+1. **Meshes.** `blender --background --python blender/ExportCutTurf.py -- --rooted` exports every rooted family: the
+   primary rough, its tufts and the first cut. It backs up `CutTurf.blend` first. Then run
    `py ".../ApplyTrainingTurf.py" --meshes`, which checks each blade root after import.
-2. **Course field.** Export the course outlines with `ApplyCutTurf.py --export-mask`, then bake them in a shell:
-   `python3 turf_mask.py <course-field.json> <T_CourseSurfaceField.tga>`. Run `FixTurfTransitions.py`, which imports
-   the field and binds every instance to it. Re-bake after any outline or tee change. The default size is Training's
-   4096 × 1024. A full course takes `--size 4096 4096`, about 27 cm texels on Hunter Ranch; see
-   [Hunter Ranch turf, measurements](CourseDesign/hunter_ranch_turf.md#measurements--2026-12-01). The bake takes
-   seconds.
-3. **Materials.** `ApplyTrainingTurf.py --materials` builds the blade fold, per-blade normals and the one-hue tones.
-4. **Placement.** `ApplyTrainingTurf.py --placement` writes the presets (`training_turf.PRESETS`) and places the
-   fairway, collar, first cut and the rough that `training_turf.ROUGH` names. Check that each preset stays under
-   100,000 tiles.
-5. **Switch and tones.** Run `ApplyTrainingTurf.py --gate on`, then `--palette` after any change to a tone or blade
-   setting.
-6. **Contact shadows.** `ApplyTrainingTurf.py --contact-shadows on` saves them on the map's sun.
-7. **Mowing direction.** The fairway passes follow `MPC_TurfMowing.MowingDirection`. The range writes it from tee to
-   flag (`AUOpenGolfRange::ApplyTurfMowing`). `FixTurfTransitions.py --mowing on` assigns the collection.
-
-The steps above are fixed to the Training map. A course built in ground squares follows the next section instead.
+2. **Materials.** `ApplyTrainingTurf.py --materials` builds the blade fold, per-blade normals and the one-hue tones.
+3. **Tones.** `ApplyTrainingTurf.py --palette` re-applies them after any change to a tone or blade setting.
+4. **Shore.** `ApplyTrainingShore.py` builds the natural bank's soil and the pond water that courses' lakes use.
 
 ### A course built in squares
 
-Hunter Ranch was the first, on 2026-12-01. Each course is listed in `course_turf.COURSES` (map and source folder).
-The shared `/OpenGolfSavanna/CutTurf` instances stay bound to Training's field: the course gets child instances of
-its own.
+Hunter Ranch was the first, on 2026-12-01; Club Campestre San José and the Training range followed. Each course is
+listed in `course_turf.COURSES` (map and source folder). The course gets child instances of the shared
+`/OpenGolfSavanna/CutTurf` instances, bound to its own field.
 
 1. **Field.** Bake it in a shell:
-   `python3 Plugins/OpenGolfSavanna/Scripts/course_turf.py bake <Course>`.
+   `python Plugins/OpenGolfSavanna/Scripts/course_turf.py bake <Course>`.
    - It reads the layout as `build_course.py` builds it, with the author's corrections.
    - It writes a 4096² field and its outlines to `Saved/CourseDesign/<Course>/Turf/`.
    - Fairway, fringe, green and bunker take their channels. Tees take none.
 2. **Assets.** In the editor, run `py ".../ApplyCourseTurf.py" --course <Course>`.
    - It first checks that the built terrain's outlines match the baked field.
    - It imports the field as `/<Course>/Turf/Textures/T_<Course>_CourseSurfaceField`.
-   - It makes the ground instances `MI_<Course>_Turf<Rough|Fairway|Tee|Fringe|Green>`, as children of the Training
+   - It makes the ground instances `MI_<Course>_Turf<Rough|Fairway|Tee|Fringe|Green>`, as children of the shared
      instances and bound to the course field.
    - It makes the blade instances `MI_<Course>_Turf<Family>Blades`.
    - It makes a surface preset for each ground instance, `DA_<Course>_Turf<Surface>`.
-   - The rough instance swaps the savanna desert mask for `T_WhiteMask`.
    - The tee instance's tee box covers the whole pad, so the ground draws the Tee cut. The tee preset plays as fairway
-     and sets `bKeepVegetationOff`, so every blade keeps off tee pads, as off Training's tee box.
+     and sets `bKeepVegetationOff`, so every blade keeps off tee pads.
 3. **Recipe.** List the presets and `MPC_TurfMowing` in the site recipe's `turf` block
    (`course_turf.recipe_turf(<Course>)` gives it):
 
@@ -173,13 +152,13 @@ its own.
    sand. The base game always cooks the kit, so a course pack can use it. Any preset from elsewhere must also be in the
    base game or in the course plugin (see [Course packs](Releases.md#course-packs)).
 4. **Mowing.** The range writes each hole's tee-to-cup direction when the hole starts (`SetCourseHole`).
-5. **Blades.** Bake them into the map, as Training's are (decided 2026-12-03):
+5. **Blades.** Bake them into the map (decided 2026-12-03):
    `py ".../ApplyCourseTurf.py" --course <Course> --blades`.
    - **Presets.** It places `course_turf.BLADE_PRESETS` over the whole course with the course's blade materials
-     (`course_turf.blade_remap`). These are Training's presets as judged on Hunter Ranch on 2026-12-01.
-     - Training's tee box preset is left out, because tee pads keep every blade off.
-     - Training's edge-folded collar is replaced by the shared unbound collar, because the course has no spline
-       boundaries to fold along.
+     (`course_turf.blade_remap`). These are the shared presets as judged on Hunter Ranch on 2026-12-01.
+     - The tee box preset is left out, because tee pads keep every blade off.
+     - The edge-folded collar is replaced by the unbound collar, because the course has no spline boundaries to fold
+       along.
    - **Actors.** Each 64 m square with blades becomes one actor, `CourseTurf_Tile_<x>_<y>`, in the Outliner folder
      `Terrain/CourseTurf`. The range's 3D grass switch hides them. The run saves the map.
    - **Ground.** Blades are grounded by traces, which answer only once the map has ticked after opening.
@@ -194,33 +173,32 @@ its own.
    - **Preview.** `--preview-hole N` places the same blades within 70 m of hole N's line only. It grows the map by
      about 100 MB, so take it out with `--remove-preview`.
 
-Still shared with Training:
+Shared by every course:
 - the `TrainingTurf` gate, which is one global collection value;
 - `ROUGH_BAND_M` and the first cut width.
 
 Contact shadows on the course's sun are not set.
 
-[Hunter Ranch turf](CourseDesign/hunter_ranch_turf.md) records the design, the measurements and what was built.
+[Hunter Ranch turf](CourseDesign/course_turf_hunter_ranch.md) records the design, the measurements and what was built.
 
 ## Calibrate
 
 Judge the look on editor captures at fixed views, in the judging light (`ApplyTrainingTurf.py --light reference`),
 and in the day light (`--light day`).
-- **Views.** The Training captures in `Saved/Automation/TrainingTurf` use `Across`, `EdgeClose`, `FairwayEdge`,
-  `GreenApproach`, `LowRough`, `RoughEye` and `Tee`. Take a course's views at the same heights and distances.
+- **Views.** Keep the same heights and distances from course to course: across a fairway, close on an edge, along the
+  fairway's edge, the green's approach, low in the rough, the rough at eye height, and the tee.
 - **Measure.** Take sRGB means of fixed boxes on each cut.
 - **Targets:**
   - hue about 83°;
   - linear R/G about 0.55;
   - fairway ÷ rough lightness 1.2–1.3;
   - the first cut between the fairway and the rough, nearer the rough.
-- **Tune.** Change a rough's `lightness` first; the primary rough's 0.93 took three passes (Turf workflow, "Rough
-  kit"). Change `training_turf.GREEN` only to move a whole cut. Re-apply with `--palette`; it needs no rebuild.
+- **Tune.** Change a rough's `lightness` first; the primary rough's 0.93 took three passes ([Rough kit](TurfWorkflow.md#rough-kit--2026-11-30)). Change `training_turf.GREEN` only to move a whole cut. Re-apply with `--palette`; it needs no rebuild.
 
 ## Validate
 
 Follow [Rendered and hardware checks](Testing.md#rendered-and-hardware-checks) and [Evidence](Testing.md#evidence). For turf:
-- **Script tests:** `python3 -m unittest discover -s Plugins/OpenGolfSavanna/Scripts -p "test_*.py"`, plus the
+- **Script tests:** `python -m unittest discover -s Plugins/OpenGolfSavanna/Scripts -p "test_*.py"`, plus the
   `blender` folder.
 - **Unreal tests:** `UOpenGolf.Course.Terrain.TiledGrass` and `TiledGrassEdgeOverlap`, then the range terrain tests.
   Run them in one editor only.
@@ -248,6 +226,6 @@ straight-up-normal rule (2026-11-30). They count as unvalidated until their Play
 | First cut | The 1.5 m band of 34 mm grass beside the fairway (`FirstCutTraining`). It plays as rough. The owner and Phase status also call it the **collar**. |
 | Collar (in code) | The green fringe: `Collar` blades, `training_turf.GREEN['Collar']`, physics `Fringe`. |
 | Fold | The blade material's fixed vertex offset that lays a blade flat when its root is outside its cut. |
-| Field | `T_CourseSurfaceField`: signed distances to fairway, green, fringe and sand, baked from the outlines. |
+| Field | `T_<Course>_CourseSurfaceField`: signed distances to fairway, green, fringe and sand, baked from the outlines. |
 | Rooted family | A blade family whose meshes store blade roots, so it can use the fold. |
 | Gate | `MPC_TurfMowing.TrainingTurf`: on, first-cut width, rough rise, rise start. |

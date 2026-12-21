@@ -14,6 +14,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "OpenGolfTerrain.h"
+#include "Tests/TestCourses.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
 #include "UOpenGolfRange.h"
@@ -102,7 +103,7 @@ namespace
 
     private:
         FString Id = TEXT("HunterRanch");
-        FString Definition = TEXT("/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch");
+        FString Definition = TestCourses::HunterPath;
         int32 ExpectedHoles = 0;
 
         bool Check(UWorld& W, UCourseDownloads& Library, UGolfCourseSubsystem& Courses)

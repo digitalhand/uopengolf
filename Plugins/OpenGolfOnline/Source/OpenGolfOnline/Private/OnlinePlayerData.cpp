@@ -146,7 +146,7 @@ void UOpenGolfOnlineSubsystem::UploadBatch(int32 Count)
         else if (Reply.Status == 400 || Reply.Status == 409 || Reply.Status == 413 || Reply.Status == 422)
         {
             if (Count > 1) UploadLimit = FMath::Max(1,Count/2);
-            else { Outbox.RemoveAt(0); ++RejectedCount; SaveLocal(); Status = TEXT("The server rejected a shot. It was removed from the upload queue."); }
+            else { Outbox.RemoveAt(0); SaveLocal(); Status = TEXT("The server rejected a shot. It was removed from the upload queue."); }
             UploadAt = FPlatformTime::Seconds() + 0.1;
         }
         else

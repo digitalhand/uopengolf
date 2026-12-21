@@ -34,8 +34,6 @@ public class UOpenGolf : ModuleRules
             PrivateDependencyModuleNames.Add("OpenGolfLinuxDLSS");
         }
 
-        RuntimeDependencies.Add("$(ProjectDir)/Content/UI/Clubs/*.png", StagedFileType.NonUFS);
-
         if (Target.bBuildEditor)
         {
             PrivateDependencyModuleNames.AddRange(new[] { "DesktopPlatform", "PythonScriptPlugin", "ToolMenus", "OpenGolfCourseEditor", "UnrealEd", "UMGEditor", "AssetRegistry", "AssetTools" });

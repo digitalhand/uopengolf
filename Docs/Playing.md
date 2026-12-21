@@ -1,6 +1,6 @@
 # Playing UOpenGolf
 
-Choose **Training** to practise from the tee or a selected lie. For a scored round, open **Courses**, select **Savanna Range** to view its scorecard, then choose **Play**. Click the viewport once to focus the gameplay keys.
+Choose **Training** to practise from the tee or a selected lie. For a scored round, open **Courses**, [download a course](#downloaded-courses-and-18-hole-rounds) if you have none, select it, then choose **Play**. Click the viewport once to focus the gameplay keys.
 
 ### The Training range
 
@@ -125,8 +125,8 @@ checked.
   while you place a ball and on a practice hole (a placed ball).
 - **Top right.** The cog opens Settings directly. The heading reads **Training**,
   or **Training · Ball Placement** while placing or playing a placed ball. In Courses it
-  shows **Savanna Range**, and the tile grows to twice its height for two large lines below it:
-  the hole (**Hole 1**), then its par and length (**Par 4 · 400 yd**). The shot tiles below
+  shows the course's name, such as **Hunter Ranch**, and the tile grows to twice its height for two large lines below it:
+  the hole (**Hole 1**), then its par and length (**Par 4 · 405 yd**). The shot tiles below
   show game results, club data, and raw launch-monitor values. `…` means a value is pending,
   `—` means it is missing, `*` means it is derived, and `L`/`R` indicate direction.
 - **Top left.** The club button shows the selected club's short label beside its icon, at the size of the
@@ -203,10 +203,8 @@ the tee. The tiles keep the last shot until the next one.
 
 ### Playing the hole
 
-Open **Courses**, select **Savanna Range**, and choose **Play**, then **Start round** in the [Club House](#club-house). Its wind
-starts at 3 mph from right to left. The pin is 400 yards
-out on a gently contoured green, with a fairway bunker on the left of the landing area and a
-bunker right of the green.
+Open **Courses**, select a course, and choose **Play**, then **Start round** in the [Club House](#club-house). Each round
+gets its own wind.
 
 - The ball is played as it lies. Each shot that stops is a stroke; a shot hit from the green
   is also a putt. Two seconds after it stops, the ball turns to the cup and the camera moves
@@ -306,11 +304,18 @@ not listed and the setting says so:
 
 **Reset All** in Settings also returns the library to the standard folder.
 
-Hunter Ranch (Paso Robles, California) is the first downloadable course: 18 holes, par 72, from the club's published
-scorecard. Its tees and cups are placed from map data (see [Course Designer](CourseDesign/course_designer.md#limits)).
+Two courses are built as downloads. Which ones **Courses** offers depends on what is published for your version.
 
-- Select the card and choose **Play**. In the [Club House](#club-house), pick the tees (Blue, White, Combo, Silver or
-  Red), the green speed, the Gimmie and the holes, then **Start round**.
+| Course | Where | Card |
+| --- | --- | --- |
+| Hunter Ranch | Paso Robles, California | 18 holes, par 72, 6,751 yd from the Black tees |
+| Club Campestre San Jose | San José del Cabo, Mexico | 18 holes, par 71, 6,966 yd from the Black tees |
+
+Pars and yardages come from each club's published scorecard. Tees and cups are placed from map data (see
+[Course Designer](CourseDesign/course_designer.md#limits)).
+
+- Select the card and choose **Play**. In the [Club House](#club-house), pick the tees (Black, Blue, White or
+  Red, longest first), the green speed, the Gimmie and the holes, then **Start round**.
 - Each hole opens along its line of play, so the first aim follows a dogleg. After everyone holes out the score is kept
   and the next picked hole starts; after the last one the scorecard shows each nine played and the total.
 - A ball that comes to rest in a lake or out of bounds costs one penalty stroke and is replayed from where it was

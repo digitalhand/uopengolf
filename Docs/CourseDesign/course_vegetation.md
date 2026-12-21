@@ -2,8 +2,8 @@
 
 This guide adds trees, undergrowth and rough grass to a course built with the [Course Designer](course_designer.md),
 and reshapes its fairway, bunker and green edges. Hunter Ranch is the worked example. Everything here is done in the
-Unreal editor by the course author; the scripted vegetation tools used on the savanna range do not run on a course
-built in ground squares yet (see [Limits](#limits)).
+Unreal editor by the course author; the scripted vegetation builder does not run on a course built in ground squares yet
+(see [Limits](#limits)).
 
 ## Table of contents
 
@@ -22,36 +22,35 @@ built in ground squares yet (see [Limits](#limits)).
 
 ## How a tree plays
 
-The visible tree has no ball collision. `SM_IslandTree02` (Hunter Ranch) and `SM_Jacaranda` (the savanna range) have
-no simple collision shapes, so a ball passes straight through them. Dropping one into a map gives scenery only. A tree
+The visible tree has no ball collision. `SM_IslandTree02` has no simple collision shapes, so a ball passes straight
+through it. Dropping one into a map gives scenery only. A tree
 that plays needs two hidden helpers at exactly the same transform:
 
-| Part | Mesh (Hunter Ranch; savanna) | Collision | Tag | What the ball does |
+| Part | Mesh (Hunter Ranch) | Collision | Tag | What the ball does |
 | --- | --- | --- | --- | --- |
-| Visible tree | `SM_IslandTree02`; `SM_Jacaranda` (Nanite) | `NoCollision` | none | nothing |
-| Wood | `SM_IslandTree02_Collision`; `SM_Jacaranda_Collision` (trunk and main limbs; collides on its triangles) | `BlockAll` | `OpenFairway.Obstacle` | bounces off, keeping 30 % of its speed; it never settles on a limb |
-| Crown | `SM_IslandTree02_Canopy`; `SM_Jacaranda_Canopy` (one convex hull) | `OverlapAll` | `OpenFairway.Canopy` | flies through, losing about 63 % of its speed and spin over 4 m of leaves, and turns slightly |
+| Visible tree | `SM_IslandTree02` (Nanite) | `NoCollision` | none | nothing |
+| Wood | `SM_IslandTree02_Collision` (trunk and main limbs; collides on its triangles) | `BlockAll` | `OpenFairway.Obstacle` | bounces off, keeping 30 % of its speed; it never settles on a limb |
+| Crown | `SM_IslandTree02_Canopy` (one convex hull) | `OverlapAll` | `OpenFairway.Canopy` | flies through, losing about 63 % of its speed and spin over 4 m of leaves, and turns slightly |
 
 The ball's contact channel, `GolfBall`, is blocked by `BlockAll`, overlapped by `OverlapAll` and ignored by
 `NoCollision` (`Config/DefaultEngine.ini`). Ground checks ignore anything tagged `OpenFairway.Obstacle`, so a ball
 under a tree lies on the ground beneath it. The rules are in
 `Plugins/OpenFairwayPhysics/Source/OpenFairwayPhysics/Public/OpenFairway/Obstacles.h`.
 
-On the savanna range the vegetation builder adds both helpers for every tree. A tree placed by hand needs them in one
-actor; Hunter Ranch's is ready (step 3).
+The vegetation builder adds both helpers for every tree it places. A tree placed by hand needs them in one actor; Hunter
+Ranch's is ready (step 3).
 
 ## Where things live
 
 | Place | Holds | Ships in |
 | --- | --- | --- |
 | `Plugins/OpenGolfCourse` | The shared course kit: surface presets, vegetation presets and builder, flag, wind | Base game |
-| `Plugins/OpenGolfSavanna` | Shared open-licence art: jacaranda, Nature Essentials grass and undergrowth, cut turf | Base game |
+| `Plugins/OpenGolfSavanna` | Shared open-licence art: cut turf, sands, tee markers, two trees and a desert shrub | Base game |
 | `Plugins/HunterRanch` | The course: map, ground squares, its own vegetation under `Content/Vegetation/` and the tree's exporter in `Scripts/` | The course pack |
 
 A course pack contains only its own plugin (and engine content). It can use shared art only if the base game already
-has it: the startup map uses the three jacaranda meshes and all 18 Nature Essentials meshes, so those are safe.
-Other shared assets are safe only if a base map uses them, or if the base game always cooks them. Anything else goes
-in the course plugin:
+has it: if the Training range uses it, or if the base game always cooks it (`Config/DefaultGame.ini`). Anything else goes in
+the course plugin:
 - tree actors and course-only foliage types
 - any species no base map uses, such as Hunter Ranch's Island Tree 02
 
@@ -86,8 +85,12 @@ re-adding.
 
 ## 2. Shape the surfaces
 
-Rough is not drawn: it is whatever ground no fairway, tee, green or bunker covers. To shape the rough, shape the edges
-of the surfaces around it. Water and the course boundary come from the map data and cannot be corrected yet.
+**Map the rough.** Draw each hole's rough outline (`golf=rough`) in iD, with its green, bunkers and tee boxes, and keep the
+edits beside the course ([Map holes in iD](course_designer.md#map-holes-in-id-as-local-edits)). The recipe's `osm_edits`
+applies them. A hole without one, such as all of Hunter Ranch's, gets rough wherever no fairway, tee, green or bunker
+lies.
+
+Lakes can be corrected under `corrections.json` `water`. The course boundary comes from the map data.
 
 **Small moves: the Course Designer.** Open **Tools → Golf → Course Designer**, enter
 `/HunterRanch/Course/DA_HunterRanch` and choose **Open course**. Then:
@@ -108,7 +111,7 @@ Each region is keyed by its map feature ID. The outlines below are shortened; a 
 ```
 
 - A known ID replaces that outline, `null` removes the feature, and a new ID (such as `author/...`) adds one.
-  Surfaces are `fairway`, `tee`, `green` and `bunker`.
+  Surfaces are `fairway`, `tee`, `fringe`, `green` and `bunker`.
 - Coordinates are local metres east and north of the course origin. The terrain area sits at the world origin, so for
   an Unreal location in centimetres, east = X / 100 and north = −Y / 100.
 - After **Save corrections**, the file holds the full outline of every region you moved. Copy one as a starting point.
@@ -167,7 +170,7 @@ On all three components:
   all of its components, so the crown would become an obstacle.
 
 The tree's materials sway in the wind. Beyond the 150 m disable distance, trees stay still and keep their shadows
-cached, as on the savanna. The colliders never move.
+cached. The colliders never move.
 
 How the ball uses the two helpers (`Plugins/OpenFairwayPhysics/Source/OpenFairwayPhysics/Private/OpenFairwayBallMotion.cpp`):
 - **Wood.** The ball's sweep hits the wood mesh's triangles. Because the hit component carries
@@ -209,7 +212,7 @@ Blender (3d).
    - It made the actor from the table above.
    - It refuses a wood mesh without triangle collision and a canopy mesh without a convex hull.
 5. **Placement.**
-   - The tree was dragged in at the old jacaranda's position and yaw, dropped to the ground and sunk 10 cm.
+   - The tree was dragged in, dropped to the ground and sunk 10 cm.
    - For the 2026-11-25 course rebuild, `Plugins/OpenGolfCourse/Scripts/course_actors.py --record` saved it and
      `--restore` put it back.
 
@@ -258,10 +261,10 @@ Most scanned trees do. Check under the mesh's **LOD 0 → Sections** in the Stat
       | Component Tags (add one element) | **Tags** |
       | Can Ever Affect Navigation | **Navigation** |
    4. Compile and save.
-5. **Wind.** A tree sways only if its material instances are children of the savanna parents, which carry the wind
+5. **Wind.** A tree sways only if its material instances are children of the shared parents, which carry the wind
    function: `/OpenGolfSavanna/Shared/Materials/M_SavannaCard` for leaves and twigs, `M_SavannaSolid` for bark.
    - A tree whose materials came with its download uses other parents and stands still. It still plays, but looks
-     stiff next to the island trees. Use 3d to get the savanna parents.
+     stiff next to the island trees. Use 3d to get the shared parents.
    - Once the instances use those parents, register them:
      1. In `Plugins/OpenGolfSavanna/Scripts/vegetation_wind_assignments.py`, add each instance to `MATERIALS`:
         profile `BroadleafTree`, the visible mesh as its size mesh, `flutter=False` for bark and twigs.
@@ -298,7 +301,7 @@ actor by hand.
    ```
 
    It applies the table above and refuses to change a Blueprint it did not make.
-6. **Wind.** The importer builds the instances on the savanna card and solid parents. If they are listed in
+6. **Wind.** The importer builds the instances on the shared card and solid parents. If they are listed in
    `vegetation_wind_assignments.py` (as in 3c step 5), it also applies their wind. Add them before importing, or run
    `ApplyVegetationWind.py --materials-only` afterwards. The test `test_vegetation_wind_assignments.py` checks that
    every listed asset exists.
@@ -337,10 +340,9 @@ repository.
    float.
 2. **Size from the aerial.** At scale 1 the island tree is about 9 m tall with a crown about 11 m across, so set
    the scale to roughly crown width (m) ÷ 11. Keep it within 0.8–1.3 (about 7–12 m tall, mature blue-oak size):
-   its wind motion is sized for that range. Use a uniform scale, so the wood and crown stay matched. (The
-   jacaranda is 19.6 m tall with a 22 m crown at scale 1; the savanna uses 0.30–0.62.)
-3. **Fill groups.** Alt-drag to copy, then vary the scale and yaw. The savanna's spacing is a good starting point
-   (island tree scale = height ÷ 9):
+   its wind motion is sized for that range. Use a uniform scale, so the wood and crown stay matched.
+3. **Fill groups.** Alt-drag to copy, then vary the scale and yaw. This spacing is a good starting point (island tree
+   scale = height ÷ 9):
 
    | Group | Distance from play | Spacing | Height |
    | --- | --- | --- | --- |
@@ -354,28 +356,30 @@ repository.
 
 ## 5. Add undergrowth beneath the trees
 
-The savanna places Nature Essentials pieces in rings under each crown. Its layout is in
-`Plugins/OpenGolfSavanna/Scripts/understory_layout.py`. Rings are shares of the crown radius. The counts are for a
-5.8 m crown radius, close to the island tree's at scale 1 (about 5.5 m):
+The project has no undergrowth meshes any more: the Nature Essentials set was deleted on 2026-12-21, with the only map
+that used it. Bring your own pieces into the course plugin, record their licence, and paint them with Foliage Mode, as in
+step 6, using one foliage type per category. This layout worked well under a crown of 5.8 m radius, close to the island
+tree's at scale 1 (about 5.5 m). Rings are shares of the crown radius:
 
-| Category | Meshes (`/OpenGolfSavanna/NatureEssentials/Meshes/`) | Where | Pieces under a 5.8 m crown | Cull |
-| --- | --- | --- | --- | --- |
-| Litter | `SM_NE_Litter_A`–`D` | centre to 0.85, packed inward | 32 | 45 m |
-| Moss | `SM_NE_MossDead_A`–`D` | 0.04–0.35, packed inward | 6 | 40 m |
-| Seedlings | `SM_NE_Seedling_A`–`C` | 0.3–1.0 | 2 | 30 m |
-| Rocks | `SM_NE_RockDark_A`/`B`, `SM_NE_RockLight_A`/`B` (scale 0.1–0.25) | 0.15–1.1 | 1.2 | 250 m |
-| Shade grass | `SM_NE_GrassSmall`, `SM_NE_GrassClump` in tufts of 2 | 0.35–0.85 | 8 | 120 m |
-| Drip-line grass | `SM_NE_GrassClump`, `SM_NE_GrassSeedy` in tufts of 3 | 0.8–1.35 | 36 | 120 m |
+| Category | Where | Pieces per crown | Cull |
+| --- | --- | --- | --- |
+| Leaf litter | centre to 0.85, packed inward | 32 | 45 m |
+| Dead moss | 0.04–0.35, packed inward | 6 | 40 m |
+| Seedlings | 0.3–1.0 | 2 | 30 m |
+| Small rocks | 0.15–1.1 | 1 or 2 | 250 m |
+| Shade grass, in tufts of 2 | 0.35–0.85 | 8 | 120 m |
+| Drip-line grass, in tufts of 3 | 0.8–1.35 | 36 | 120 m |
 
-Counts grow with crown area: a crown 0.7 times as wide gets about half as many. Paint them with Foliage Mode, as in step 6, using one
-foliage type per category. Keep them at least 2 m from play edges.
+Counts grow with crown area: a crown 0.7 times as wide gets about half as many. Keep them at least 2 m from play edges.
 
 ## 6. Add grass and ground cover to the rough
 
 Use Foliage Mode with foliage types saved in the course plugin.
 
-1. Make the vegetation level current. Open **Foliage Mode** and drag `SM_NE_GrassClump`, `SM_NE_GrassSeedy` and
-   `SM_NE_GrassSmall` into the palette.
+For mown fairway or rough turf, use the shared round clumps, which are ready to paint; see
+[Paint round turf clumps](../TurfWorkflow.md#paint-round-turf-clumps). For wild grass, use your own meshes:
+
+1. Make the vegetation level current. Open **Foliage Mode** and drag your grass meshes into the palette.
 2. Save each new foliage type as `/HunterRanch/Vegetation/Foliage/FT_<name>`, for example `FT_RoughGrassClump`.
 3. Set each foliage type:
    - **Instance settings:** Collision preset `NoCollision`, Cast Shadow off, Cull Distance 9000–12000.
@@ -384,7 +388,7 @@ Use Foliage Mode with foliage types saved in the course plugin.
    - **Painting:** start at a low density (about 10 per 1000 × 1000 unit square, which is 100 m²) and raise it
      only after looking from the tee.
 4. In the brush options, paint on **Static Meshes** only. Paint in the rough. Shift-paint erases anything that lands
-   on a fairway, tee, green or bunker; keep about 2 m clear of their edges, as the savanna does.
+   on a fairway, tee, green or bunker; keep about 2 m clear of their edges.
 5. Keep putting surfaces completely clear, so the ball stays visible.
 6. After painting, check in the Outliner that the `InstancedFoliageActor` holding the grass belongs to the
    vegetation level.
@@ -395,18 +399,16 @@ and [Rendered and hardware checks](../Testing.md#rendered-and-hardware-checks)):
 - a palette close to the turf below
 - wind motion only from the materials that already have it
 
-For mown fairway and rough turf, paint the shared round clumps instead; see
-[Paint round turf clumps](../TurfWorkflow.md#paint-round-turf-clumps). The design for giving Hunter Ranch the Training
-turf is in [Hunter Ranch turf](hunter_ranch_turf.md). Their blades take the training range's turf
-field colour. Hunter Ranch has its own field, `T_HunterRanch_CourseSurfaceField`, made by
-[Course turf](../CourseTurf.md#a-course-built-in-squares); a course that uses only the kit surfaces has none, so there
-compare blades with the ground under them before painting large areas.
+The painted clumps take their colour from a turf field. Each course has its own, such as
+`T_HunterRanch_CourseSurfaceField`, made by [Course turf](../CourseTurf.md#a-course-built-in-squares), while the shared
+clumps read the shared field. So compare painted blades with the ground under them before painting large areas.
 
 ## 7. Change the surface look
 
 Each surface's preset sets its material and the physical material that decides how the ball bounces and rolls.
 - **A course with its own turf**, such as Hunter Ranch, uses the presets its site recipe's `turf` block names
-  (`/HunterRanch/Turf/Presets/DA_HunterRanch_Turf*`); `build_course.py` takes them from the block.
+  (`/HunterRanch/Turf/Presets/DA_HunterRanch_Turf*`); `build_course.py` takes them from the block. With
+  `bake_from_layout`, as on Campestre, the build makes them itself.
 - **Any other course** uses the course kit's presets (`/OpenGolfCourse/Terrain/Presets/DA_TerrainSurface_*`), and a
   surface the recipe leaves out, such as Hunter Ranch's bunkers, keeps the kit's.
 
@@ -458,47 +460,48 @@ None of these shows in a screenshot. Check every new species in Play (step 8).
 | Canopy set to `BlockAll` | The ball bounces off the crown's outline as if it were a wall | `OverlapAll` only |
 | Canopy with no simple collision | Nothing slows the ball in the leaves, and nothing warns you. The ball's overlap query ignores triangle collision | One convex hull (`UCX_`) or a box. `BuildTreeBlueprint.py` refuses a canopy without a hull |
 | Nanite left on a helper | The wood collides on the coarse Nanite fallback mesh | Turn Nanite off on both helpers. `ImportSavannaAssets.py` does this |
-| A heavy wood mesh | More collision memory and cooking time for every species | Trunk and main limbs only: about 50k triangles or fewer. The island tree's is 27k, the jacaranda's 29k |
+| A heavy wood mesh | More collision memory and cooking time for every species | Trunk and main limbs only: about 50k triangles or fewer. The island tree's is 27k |
 | Tags on the actor | The ball reads a tag from a component or its actor (`OpenFairwayBallSurface.cpp`), so every part counts as tagged. With the canopy tag on the actor, the ball is slowed as if by leaves while it bounces off the wood | Tags on the `Wood` and `Canopy` components only |
 | Moving, scaling or deleting a helper on a placed copy | The colliders no longer match what the player sees | Edit the Blueprint, never a placed copy, and use a uniform actor scale |
 | A tree in the persistent level | A full course rebuild removes it | Keep trees in `/<Course>/Vegetation/Vegetation`, or record and restore them with `course_actors.py` ([Course Designer](course_designer.md#4-build-the-course-map)) |
 | Shared art in a course pack | A tree that only the course uses shows up missing in the downloaded pack | Keep the tree, its helpers and its Blueprint in the course plugin ([Where things live](#where-things-live)) |
-| Renaming a tree mesh | On the savanna range, generated canopy actors keep a tag with the old mesh path, so a rebuild leaves a duplicate. The `OpenGolf.WoodProxy` metadata on the tree also goes stale | Rename with `Assets/Scripts/rename_content.py`, which remaps the metadata, and rebuild that tree's canopy ([Content naming](../ContentNaming.md#names-that-code-depends-on)) |
-| Wind | A tree whose materials do not use the savanna parents stands still | 3c step 5 |
+| Renaming a tree mesh | The `OpenGolf.WoodProxy` metadata on the tree still names the old collision mesh | Rename in the editor, then import the tree again so the metadata is written afresh ([Content naming](../ContentNaming.md#names-that-code-depends-on)) |
+| Wind | A tree whose materials do not use the shared parents stands still | 3c step 5 |
 | No automated test covers hand-built trees | A broken collider ships unnoticed | Step 8 by hand; record the result in [Phase status](../PhasesStatus.md) |
 
 ## Limits
 
-Recorded 2026-11-24.
+Recorded 2026-11-24, checked 2026-12-21.
 
 - **Scripted vegetation does not run on a course built in ground squares.** The vegetation builder
   (`StartVegetation`, `RebuildVegetation`, `ApplyCourseGrass.py --grass-preset`) refuses Hunter Ranch for two reasons:
-  - its terrain area has no generation ID, which only the savanna's single-area build sets
+  - its terrain area has no generation ID, which only a single-area terrain build sets
   - the full terrain check counts a 2,000,000-sample Landscape budget that Hunter Ranch's bounds exceed
     (1,575 × 1,386 m at 1 m, 2,182,950 samples), although this course has no Landscape
 
   Each preset or area is also capped at 100,000 instances. Hunter Ranch's fairways cover about 14 ha, so a course-wide
   1 m turf layer would exceed it.
 
-  The Training turf blades take another path. `ApplyCourseTurf.py --blades` bakes them over the whole course, scattered
+  The turf blades take another path. `ApplyCourseTurf.py --blades` bakes them over the whole course, scattered
   per 64 m square, one actor per square (2026-12-03). See
   [Course turf, A course built in squares](../CourseTurf.md#a-course-built-in-squares).
   - A Course Designer edit rebuilds a square's ground but not its blades: run `--blades` again afterwards.
   - A full rebuild makes a new map without them.
 - The Course Designer moves existing vertices only. Adding or removing vertices or features goes through
   `corrections.json` and a full rebuild.
-- Author outlines are not smoothed or cleaned. Water, rough and the course boundary cannot be corrected.
+- Author outlines under `regions` are not smoothed or cleaned. Rough outlines and the course boundary cannot be corrected
+  in `corrections.json`; change them in the map data or its local edits.
 - The in-game 3D grass switch (`uopengolf.Grass3D`) hides only builder-placed ground cover, which includes the baked
   course turf. Grass painted by hand stays visible.
 - No automated test covers hand-built tree actors yet. The hole 1 tree's ball contact has not been tried in Play,
-  and its wind motion has not been compared with the savanna's baked trees.
+  and its wind motion has not been checked.
 - The hole 1 sample tree sits in `L_HunterRanch`, not the vegetation level. Once that level exists, select the tree,
   right-click the level in **Window → Levels** and choose **Move Selected Actors to Level**, or a full rebuild
   removes it.
 - Loading the separate vegetation level from a downloaded course pack has not been checked yet; the pack check in
   step 8 covers it.
-- `Assets/Scripts/grass_stability.py` reads the range and savanna capture names (`*-View<N>-Frame<NN>.png`), not the
-  Hunter Ranch names, and the Hunter Ranch capture has no grass-off views. Shimmer on this course is judged by eye.
+- `Assets/Scripts/grass_stability.py` reads captures named `*-View<N>-Frame<NN>.png`, not the Hunter Ranch names, and
+  the Hunter Ranch capture has no grass-off views. Shimmer on this course is judged by eye.
 - Hunter Ranch's tree is a stand-in. Island Tree 02 is a scanned coastal tree with elliptic leaves and a leaning,
   twin trunk. No open-licence blue oak model was found on Poly Haven or Sketchfab (checked 2026-11-24). Its crown
   colour was measured in an editor capture against the reference photo: hue close, slightly warmer under the

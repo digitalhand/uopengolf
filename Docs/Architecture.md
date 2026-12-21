@@ -14,8 +14,8 @@ actions and one mapping context built in code (no input assets); a HUD panel tha
 focus hands its keys to the controller (`ForwardUIKey`), so they act as they would from the viewport. There is no player pawn. A course round plays par 3, 4 and 5 holes, each with its own par, and supports gimmies;
 Training places practice lies. `L_TrainingRange`
 (`Plugins/TrainingRange`) is the Training map, used for editor and game startup; see
-[Training range](CourseDesign/training_range.md). The bundled Savanna Range course plays on `L_SavannaRange`, and each
-downloadable course has its own map in its content plugin (see [Downloadable courses](#downloadable-courses)). On the
+[Training range](CourseDesign/training_range.md). The base game bundles no course: Hunter Ranch and Club Campestre
+San José each have their own map in a content plugin (see [Downloadable courses](#downloadable-courses)). On the
 Training range the range controller's flag stands on the putting green, and its target line (`TargetLineM`) takes the
 place of the tee-to-pin line; a training game adds a flag of its own to the range and takes it away when it ends. A world
 without a range controller gets one with daylight and a flag; the ground always comes from a
@@ -49,7 +49,8 @@ before the shot (`BeforeShot`).
 
 The target games derive from `UTargetDrill`. It moves the active cup through `PlaceOnSurface`,
 supplies that same cup to the ball, and draws `UTargetRings`: one white ring at the chosen radius (3, 6 or
-10 ft) with a flat text label, 6 cm above the ground so the tallest cut-turf blades (55 mm rough) cannot cover them.
+10 ft) with a flat text label, 6 cm above the ground, clear of the fairway's and green's blades. In primary rough the tallest tips
+(66–100 mm) can stand through them.
 Each ball is scored where it stops with the pure rules in `Training/TrainingScoring.h`, which Distance
 Practice (an open-ended hit tally at a yardage the player can change between shots) and Distance Ladder
 (15 to 150 yd, with tries per target) apply. A pin move or a
@@ -71,13 +72,14 @@ the material `Time` node, so it runs fast during a skip.
 
 ### Courses and rounds
 
-Each installed course is a `UGolfCourseDefinition` data asset (primary asset type `GolfCourse`) in
-`/Game/UOpenGolf/Courses`: its display name, a soft reference to its map, a menu preview texture (asset bundle
+Each installed course is a `UGolfCourseDefinition` data asset (primary asset type `GolfCourse`) in its course
+plugin, such as `/HunterRanch/Course/DA_HunterRanch`: its display name, a soft reference to its map, a menu preview texture (asset bundle
 `Menu`), holes, par, length, the round's fixed wind and its lie rules. `Config/DefaultGame.ini` registers the type with the Asset
 Manager and always cooks it. `UGolfCourseSubsystem` (a game-instance subsystem, so it survives level travel) loads every
 definition with its preview when the game starts; the main menu's Courses browser (`SCourseBrowser`) lists them.
-The editor command `uopengolf.CreateCourseAssets` creates the bundled Savanna Range definition and imports its preview
-from `Assets/Images/Courses` only if they are missing.
+In the editor, `UGolfCourseSubsystem::ScanCoursePlugins` finds the definitions in every enabled plugin of category
+**Golf courses**. A packaged game has none of its own and adds each course as its pack mounts (`AddCourse`). The Course
+Designer's build writes the definition and its preview (see [Adding a course](Development.md#adding-a-course)).
 
 **Play** opens the course's **Club House** (`SRoundSetup`, filling the menu while the browser keeps its selection), and **Start round** travels to the
 course's map with `?Course=<definition name>` and the setup's options.
@@ -257,7 +259,7 @@ water starts; the water itself fills the ground below its level, so nothing abou
 
 ### Downloadable courses
 
-A course pack is a content-only plugin (for example `Plugins/HunterRanch`, category **Golf courses**) cooked separately
+A course pack is a content-only plugin (`Plugins/HunterRanch`, `Plugins/CampestreSanJose`; category **Golf courses**) cooked separately
 from the base game into `Course.pak`/`.utoc`/`.ucas` by `Assets/Scripts/package_course.py`, which also writes a static
 `catalog.json` (course revision, game version, course compatibility, files, sizes and SHA-256) and publishes the course's derived layout data beside
 each pack. `UCourseDownloads` reads the catalog from `[CourseDownloads] BaseUrl`, stages each file under
@@ -569,7 +571,8 @@ The `OpenFairwayPhysics` runtime plugin is the physics core and its Unreal wrapp
 Chaos only answers contact queries; the ball never simulates as a Chaos rigid body, so
 OpenFairway owns the motion. See the [plugin README](../Plugins/OpenFairwayPhysics/README.md).
 The launch-monitor and physics plugins do not depend on each other; the game module converts
-shots to launches. The `OpenGolfCourse` plugin (course kit) depends only on the physics plugin.
+shots to launches. Of the project's plugins, `OpenGolfCourse` (the course kit)
+depends only on the physics plugin; it also enables the engine's Water, Niagara, PCG and Procedural Mesh Component plugins.
 The ball actor retains a 120 Hz fixed step and a twelve-step frame cap. Long stalls
 discard excess catch-up time, so sustained frame rates below about 10 FPS slow
 simulation relative to wall time. The game tests cover frame-rate/hitch equivalence;
@@ -614,8 +617,8 @@ Gameplay remains native C++. Python is used only by developer utilities.
 These are architectural responsibilities, not frozen APIs. The launch-monitor
 adapter, OpenFairway core and Unreal physics wrapper now exist as the two plugins
 above; the game/session layer is the range mode in `UOpenGolf`. The course/surface
-layer is the OpenGolfCourse plugin (surface materials, flagstick, ball, turf) and the
-saved savanna range.
+layer is the OpenGolfCourse plugin (surface materials, flagstick, ball, turf), the shared art
+in OpenGolfSavanna, and the saved Training and course maps.
 
 ```mermaid
 flowchart LR

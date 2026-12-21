@@ -130,9 +130,11 @@ class ProblemTests(unittest.TestCase):
         for name in ("T_Avatar_Eagle", "T_SavannaRange_Preview", "T_WhiteMask", "T_CourseSurfaceField"):
             self.assertEqual(n.problems(name), [], name)
 
-    def test_coordinates_only_follow_tile(self):
+    def test_coordinates_only_follow_a_tile_or_a_backdrop_ring(self):
         self.assertTrue(n.problems("SM_Rough_-1"))
         self.assertEqual(n.problems("SM_Rough_Tile_-1_-1"), [])
+        self.assertEqual(n.problems("SM_Backdrop_Skirt_-2_1"), [])
+        self.assertTrue(n.problems("SM_Backdrop_-2_1"))
 
     def test_generated_guid_segments_are_allowed(self):
         self.assertEqual(n.problems("SM_Rough_Tile_1_1_01A20F3A24AE785298BF8625BD59E809"), [])

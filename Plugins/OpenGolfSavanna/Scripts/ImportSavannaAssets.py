@@ -3,16 +3,16 @@
 
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ImportSavannaAssets.py" <export.json> [--materials-only | --textures-only] [--meshes=A,B]
 
-The manifest comes from a Blender export script (for example blender/ExportJacaranda.py). It names
-a content folder, the FBX meshes and, per material, its kind (card, solid or grass), texture layers and
+The manifest comes from a Blender export script (for example ExportIslandTree.py in the HunterRanch plugin). It names
+a content folder, the FBX meshes and, per material, its kind (card or solid, or textures for maps another material samples), texture layers and
 an optional vertex-colour blend. Content goes in one folder per feature (Docs/ContentNaming.md): a material with a
-`category` (for example Grass/Medium) uses <category>/Meshes, <category>/Materials and <category>/Textures, and other
+`category` (for example Ground/LeafyGrass) uses <category>/Meshes, <category>/Materials and <category>/Textures, and other
 manifests name one `folder` holding the same three. Asset names follow asset_naming.py: textures
 T_<Asset>_<Part>_<Suffix>, instances MI_<Asset>_<Part>, and mesh parts SM_<Asset>_Canopy and SM_<Asset>_Collision,
 whatever the manifest calls them. --materials-only keeps the
 imported textures and meshes and rebuilds only the materials. --textures-only re-imports only the
 textures in place, keeping tuned material instances and meshes. --meshes=A,B imports only those meshes and
-reuses the existing material instances, for example the jacaranda's collision helpers without the tree.
+reuses the existing material instances, for example a tree's collision helpers without the tree.
 
 A `tree` mesh gets Nanite shape preservation "Preserve Area", so its leaves keep their coverage in the
 distance instead of thinning to shimmering specks. A card material with `alpha_coverage` (its clip value) gets an
@@ -40,7 +40,6 @@ sys.path.insert(0, str(HERE))
 import import_destination as destination
 import savanna_assets as s
 import asset_naming as names  # On the path once savanna_assets is imported.
-import turf_palette as palette
 
 s, destination = [importlib.reload(m) for m in (s, destination)]
 a = s.a
@@ -48,8 +47,6 @@ a = s.a
 CARD_SETTINGS = {"NormalStrength": 1.0, "NormalFadeStartCm": 3000.0, "NormalFadeEndCm": 8000.0, "AOStrength": 0.0,
                  "RoughnessMin": 0.6}
 SOLID_SETTINGS = {"RoughnessMin": 0.5, "AOStrength": 0.0}
-# The rough's look is calibrated with the turf palette against the owner's samples.
-GRASS_SETTINGS = {"grass_medium_01": palette.ROUGH_GRASS}
 
 
 def folders(entry, folder):
@@ -68,8 +65,6 @@ def layer_textures(layer, folder, suffix, reuse, coverage=None):
     textures = {}
     normal = s.import_texture(layer["normal"], folder, "normal", reuse=reuse) if "normal" in layer else None
     textures["Albedo" + suffix] = s.import_texture(layer["albedo"], folder, "albedo", reuse=reuse)
-    if "albedo_dry" in layer:
-        textures["AlbedoDry"] = s.import_texture(layer["albedo_dry"], folder, "albedo_dry", reuse=reuse)
     if normal:
         textures["Normal" + suffix] = normal
     if "roughness" in layer:
@@ -96,13 +91,10 @@ def build_materials(manifest, folder, reuse, reuse_parents=False):
     else:
         s.white_mask(s.PROJECT / "Saved/AssetImport/OpenGolfSavanna/defaults")
         parents = {"card": s.card_material(), "solid": s.solid_material()}
-    if "grass" in kinds:
-        import savanna_grass
-        parents["grass"] = importlib.reload(savanna_grass).grass_material()
     result = {}
     for name, entry in manifest["materials"].items():
         layers = entry["layers"]
-        if entry["kind"] in ("card", "grass") and len(layers) != 1:
+        if entry["kind"] == "card" and len(layers) != 1:
             raise RuntimeError(f"{name}: {entry['kind']} materials take one texture layer")
         textures = {}
         target = folders(entry, folder)
@@ -110,13 +102,7 @@ def build_materials(manifest, folder, reuse, reuse_parents=False):
             textures.update(layer_textures(layer, target["Textures"], "" if index == 0 else "B", reuse,
                                            entry.get("alpha_coverage")))
         if entry["kind"] == "textures":
-            continue  # textures for another material, such as the ground under the grass tiles
-        if entry["kind"] == "grass":
-            textures.setdefault("AlbedoDry", textures["Albedo"])
-            settings = {key: a.linear_color(value) if isinstance(value, str) else value
-                        for key, value in GRASS_SETTINGS.get(name, {}).items()}
-            result[name] = s.instance(target["Materials"], instance_name(name), parents["grass"], textures, settings)
-            continue
+            continue  # textures for another material, such as the ground under the rough's blades
         settings = dict(CARD_SETTINGS if entry["kind"] == "card" else SOLID_SETTINGS)
         if entry.get("blend") == "vertex_red":
             settings["VertexBlend"] = 1.0

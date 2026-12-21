@@ -28,14 +28,7 @@ CONTENT = PROJECT / 'Plugins/OpenGolfSavanna/Content'
 
 
 # Cull distances (CULL_DISTANCE_M) are shared with the painted clumps in turf_foliage.py.
-# The fairway's first cut (DA_TurfFirstCutGrass) is no longer placed (2026-11-23); its preset stays as a rollback.
-SURFACE = {'Fairway': 'FAIRWAY', 'Collar': 'FRINGE', 'Rough': 'ROUGH'}
-# The rough band replaces the Poly Haven tall rough (DA_TurfTallRough) out to the savanna rough's 12 m
-# (savanna_layout.ROUGH_SOLID_M). It meets the fairway directly, with no first cut or edge strip, and comes as close
-# to the fairway, fringe, sand and tee outlines as mown rough. Large tiles stay flat on the ground and still and keep
-# the band well under the placement budget.
-ROUGH_BAND = {'boundary_clearance_m': .08, 'fairway_clearance_m': 0, 'tile_sink_m': .003, 'maximum_tile_tilt_deg': 2,
-              'maximum_distance_from_play_m': 12.0, 'wind_motion': False}
+SURFACE = {'Fairway': 'FAIRWAY', 'Collar': 'FRINGE'}
 # The fairway's seamless square tiles stop this far inside every play edge (2026-11-26). The band is finished by hand
 # in Foliage Mode with the feathered patches (turf_foliage.py), which follow a curved edge where squares step. A round
 # carpet over the whole fairway was tried first: at the 100,000-point placement cap it left gaps whose flat ground
@@ -48,16 +41,21 @@ def blade_material():
 
 
 def set_cull_distances():
-    for family, distance in CULL_DISTANCE_M.items():
+    for family in SURFACE:
         preset = ue.load_asset(f'/OpenGolfSavanna/CutTurf/Presets/DA_Turf{family}Grass')
         if preset:
-            preset.set_editor_property('cull_distance_m', distance)
+            preset.set_editor_property('cull_distance_m', CULL_DISTANCE_M[family])
             a.save(preset)
+
+
+def map_roles(family):
+    """The baked maps a family uses. The rough only lends the turf field its colour; its ground is MI_TurfRough."""
+    return ('Color',) if family == 'Rough' else ('Color', 'NormalDX', 'Roughness')
 
 
 def import_maps(family):
     textures = {}
-    for role in ('Color', 'NormalDX', 'Roughness'):
+    for role in map_roles(family):
         # The bake names its files after the role (T_TurfFairway_NormalDX.png); the asset takes the suffix (T_TurfFairway_N).
         name = f'T_Turf{family}_{role}'
         texture = a.import_asset(name+'.png', f'CutTurf/Textures/{family}', names.texture(f'Turf{family}', role))
@@ -111,8 +109,6 @@ def vegetation(family, meshes):
                 'boundary_clearance_m':0, 'tile_sink_m':.0005, 'cull_distance_m':CULL_DISTANCE_M[family],
                 'maximum_slope_deg':35, 'maximum_tile_tilt_deg':3, 'scale_range':ue.Vector2D(1,1), 'seed':1731,
                 'use_distance_surface':False, 'maximum_distance_from_play_m':0}
-    if family == 'Rough':
-        settings.update(ROUGH_BAND)
     if family == 'Fairway':
         settings['boundary_clearance_m'] = FAIRWAY_EDGE_BAND_M
     if family == 'Collar':
@@ -121,10 +117,7 @@ def vegetation(family, meshes):
     for key, value in settings.items():
         preset.set_editor_property(key, value)
     tiles = []
-    # Edge strips are not tiles: the quadtree halves only the squares.
-    for (size, depth), label in FOOTPRINTS[family]:
-        if size != depth:
-            continue
+    for (size, _), label in FOOTPRINTS[family]:
         tile = ue.OpenGolfGrassTile()
         tile.set_editor_property('size_m', size)
         tile.set_editor_property('meshes', [meshes[f'SM_Turf{family}_{label}_{v}'] for v in 'ABCD'])
@@ -165,13 +158,13 @@ def build(textures_only=False, refresh=False, families=None):
     unknown = [f for f in families if f not in manifest['colors']]
     if unknown or (families != list(manifest['colors']) and not textures_only):
         raise RuntimeError(f'--family needs --textures-only and families from {list(manifest["colors"])}; got {families}')
-    required = [SOURCE/f'T_Turf{f}_{r}.png' for f in families for r in ('Color','NormalDX','Roughness')]
+    required = [SOURCE/f'T_Turf{f}_{r}.png' for f in families for r in map_roles(f)]
     missing = [str(p) for p in required if not p.exists()]
     if missing:
         raise RuntimeError('BakeCutTurf.py must finish first: '+', '.join(missing))
     if not textures_only and not hasattr(ue.OpenGolfTerrainDefinition, 'distance_from_surface'):
         raise RuntimeError('Restart the editor with the built native turf controls before importing')
-    previous_source, previous_parent, previous_folder = a.SOURCE, surfaces.PARENT, terrain.FOLDER
+    previous_source, previous_folder = a.SOURCE, terrain.FOLDER
     try:
         with s.course_helpers('/OpenGolfSavanna', CONTENT, OWNER):
             a.SOURCE = SOURCE
@@ -180,9 +173,7 @@ def build(textures_only=False, refresh=False, families=None):
                 ue.log('OPEN_GOLF_CUT_TURF_TEXTURES_COMPLETE')
                 return
             if not refresh:
-                surfaces.PARENT = 'M_CutTurfSurface'
-                parent = surfaces.build_parent(textures['Fairway'], 'CutTurf/Materials')
-                # Rough has maps for the turf field but no surface preset: its ground is MI_TurfRough.
+                parent = surfaces.build_parent(textures['Fairway'])
                 for family in shading.GROUND_FAMILIES:
                     surface_preset(family, parent, textures[family], manifest['colors'][family])
             parent = ue.load_asset('/OpenGolfSavanna/CutTurf/Materials/M_CutTurfSurface')
@@ -192,18 +183,18 @@ def build(textures_only=False, refresh=False, families=None):
             a.finish_material(parent)
             meshes = import_meshes(manifest['meshes'])
             if not refresh:
-                for family in shading.BLADE_FAMILIES:
+                for family in SURFACE:
                     vegetation(family,meshes)
             set_cull_distances()
-            world=ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
-            if world and world.get_path_name().split('.')[0]=='/Game/UOpenGolf/Maps/L_SavannaRange':
-                areas=[actor for actor in ue.get_editor_subsystem(ue.EditorActorSubsystem).get_all_level_actors() if isinstance(actor,ue.OpenGolfTerrainArea)]
-                # Until FixTurfTransitions.py bakes the course field, the instances keep their previous settings.
-                if len(areas)==1 and (SOURCE/'T_CourseSurfaceField.json').exists() and ue.load_asset(shading.field.FIELD_PATH):
-                    shading.configure_all(areas[0], SOURCE)
+            areas=[actor for actor in ue.get_editor_subsystem(ue.EditorActorSubsystem).get_all_level_actors() if isinstance(actor,ue.OpenGolfTerrainArea)]
+            # Only a level drawn from spline boundaries uses the shared field (TrainingSplines.py); a course has its own.
+            # Until FixTurfTransitions.py bakes the field, the instances keep their previous settings.
+            if (len(areas)==1 and areas[0].definition.boundary_faces and (SOURCE/'T_CourseSurfaceField.json').exists()
+                    and ue.load_asset(shading.field.FIELD_PATH)):
+                shading.configure_all(areas[0], SOURCE)
             ue.log('OPEN_GOLF_CUT_TURF_REFRESH_COMPLETE' if refresh else 'OPEN_GOLF_CUT_TURF_BUILD_COMPLETE')
     finally:
-        a.SOURCE, surfaces.PARENT, terrain.FOLDER = previous_source, previous_parent, previous_folder
+        a.SOURCE, terrain.FOLDER = previous_source, previous_folder
 
 
 def _families(argv):

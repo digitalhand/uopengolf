@@ -23,8 +23,8 @@ def shortest_mm(family, scale=1.0):
 
 
 class RoughKitTest(unittest.TestCase):
-    def test_kit_has_a_primary_and_a_deep_rough_with_generic_names(self):
-        self.assertEqual(set(roughs.ROUGHS), {'Primary', 'Deep'})
+    def test_kit_has_a_primary_rough_with_generic_names(self):
+        self.assertEqual(set(roughs.ROUGHS), {'Primary'})
         for key, rough in roughs.ROUGHS.items():
             with self.subTest(rough=key):
                 self.assertEqual(rough.blade, f'Rough{key}')
@@ -34,7 +34,7 @@ class RoughKitTest(unittest.TestCase):
                     self.assertEqual(asset_naming.problems(name), [], name)
                     self.assertNotIn('Training', name)
         self.assertEqual(roughs.preset_names('Primary'), ('DA_TurfRoughPrimaryGrass', 'DA_TurfRoughPrimaryTuftGrass'))
-        self.assertEqual(roughs.INSTANCES['RoughDeep'], 'MI_TurfRoughDeepBlades')
+        self.assertEqual(roughs.INSTANCES['RoughPrimary'], 'MI_TurfRoughPrimaryBlades')
 
     def test_every_kit_family_has_rooted_meshes(self):
         for family in roughs.FAMILIES:
@@ -61,16 +61,6 @@ class RoughKitTest(unittest.TestCase):
                 self.assertLessEqual(abs(max(tips) - rough.blade_mm[1]), 2)
                 self.assertLessEqual(abs(min(tufts) - rough.tuft_mm[0]), 2)
                 self.assertLessEqual(abs(max(tufts) - rough.tuft_mm[1]), 2)
-
-    def test_deep_rough_is_the_saved_2026_11_30_rough(self):
-        deep = roughs.ROUGHS['Deep']
-        spec, tuft = ROOTED_SURFACES[deep.blade], ROOTED_SURFACES[deep.tuft]
-        self.assertEqual((spec.height, spec.width, spec.clump_spacing, spec.clump_blades, spec.filler_fraction,
-                          spec.droop, spec.height_range, spec.lean_range, spec.width_range, spec.clump_radius),
-                         (.115, .0052, .12, (40, 72), .8, .35, (.71, 1.30), (.08, .25), (.67, 1.44), .05))
-        self.assertEqual((tuft.height, tuft.width, tuft.height_range), (.165, .0055, (.7, 1.3)))
-        self.assertEqual(deep.tuft_scale, (1.1, 1.45))
-        self.assertEqual(deep.lightness, 1.0)
 
     def test_presets_are_rooted_and_keep_the_draw_distances(self):
         for key, rough in roughs.ROUGHS.items():

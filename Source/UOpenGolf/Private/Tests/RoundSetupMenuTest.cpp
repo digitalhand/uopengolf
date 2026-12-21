@@ -14,6 +14,7 @@
 #include "OpenGolfSettings.h"
 #include "Play/OpenGolfWindSetting.h"
 #include "Tests/RenderedPlay.h"
+#include "Tests/TestCourses.h"
 #include "UI/Common/ChoiceChips.h"
 #include "UI/Common/MenuStyle.h"
 #include "UI/Common/PageHeader.h"
@@ -28,8 +29,6 @@
 namespace RoundSetupMenuTestDetail
 {
     using namespace OpenGolfPlay;
-    const TCHAR* const HunterPath = TEXT("/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch");
-    const TCHAR* const SavannaPath = TEXT("/Game/UOpenGolf/Courses/DA_SavannaRange.DA_SavannaRange");
 
     // The test drives an unmounted page, so Slate has no window tick to refresh its bound attributes.
     void Refresh(const TSharedRef<SWidget>& Widget)
@@ -95,9 +94,9 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
 {
     using namespace RoundSetupMenuTestDetail;
     using ETab = SRoundSetup::ETab;
-    const auto* Hunter = LoadObject<UGolfCourseDefinition>(nullptr, HunterPath);
-    const auto* Savanna = LoadObject<UGolfCourseDefinition>(nullptr, SavannaPath);
-    if (!TestNotNull(TEXT("Hunter Ranch loads"), Hunter) || !TestNotNull(TEXT("Savanna Range loads"), Savanna))
+    const auto* Hunter = TestCourses::LoadHunter();
+    const UGolfCourseDefinition* OneHole = TestCourses::RangeHole();
+    if (!TestNotNull(TEXT("Hunter Ranch loads"), Hunter))
         return false;
     TestEqual(TEXT("Hunter Ranch is named plainly"), Hunter->DisplayName.ToString(), FString(TEXT("Hunter Ranch")));
     TestTrue(TEXT("Hunter Ranch names its location, designer and elevation"),
@@ -361,7 +360,7 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
         TestEqual(TEXT("The card shows the saved name"), Field()->GetText().ToString(), FString(TEXT("Updated name")));
         TestTrue(TEXT("A saved name lets the round start"), Signed->CanStart());
 
-        const auto Next = SNew(SRoundSetup).Style(&Style).Course(Savanna).Setup(RoundConditions::Defaults(*Savanna, Preferences)).Online(Session);
+        const auto Next = SNew(SRoundSetup).Style(&Style).Course(OneHole).Setup(RoundConditions::Defaults(*OneHole, Preferences)).Online(Session);
         TestEqual(TEXT("Both golfers return on a different course"), Next->GetSetup().PlayerNames(),
             TArray<FString>({TEXT("Pat Putter"), TEXT("Updated name")}));
         Session->RemoveSeatPlayer(TEXT("visitor"));
@@ -369,7 +368,7 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
         TestEqual(TEXT("A removed guest stays out"), Reopened->GetSetup().PlayerNames(), TArray<FString>({TEXT("Pat Putter")}));
     }
 
-    // Course information from the definition: a course with every field, and the bundled range without them.
+    // Course information from the definition: a course with every field, and the one-hole course without them.
     {
         UGolfCourseDefinition* Described = DuplicateObject(Hunter, GetTransientPackage());
         Described->Location = FText::FromString(TEXT("Somewhere, Someplace"));
@@ -381,8 +380,8 @@ bool FRoundSetupMenuTest::RunTest(const FString&)
         TestEqual(TEXT("Elevation in the short units"), TextOf(Info, SCourseInformation::ValueTag(SCourseInformation::EField::Elevation)),
             GolfSettings::RoundDistance(263.0f, true));
     }
-    FOpenGolfRoundSetup Still = RoundConditions::Defaults(*Savanna, Preferences);
-    const TSharedRef<SRoundSetup> Single = SNew(SRoundSetup).Style(&Style).Course(Savanna).Setup(Still).Defaults(Still);
+    FOpenGolfRoundSetup Still = RoundConditions::Defaults(*OneHole, Preferences);
+    const TSharedRef<SRoundSetup> Single = SNew(SRoundSetup).Style(&Style).Course(OneHole).Setup(Still).Defaults(Still);
     TestFalse(TEXT("A course without tee sets omits the field"), RenderedPlay::HasText(Single, TEXT("Tees")));
     OpenTab(*this, Single, ETab::Course);
     TestFalse(TEXT("No hole picker on a single hole"), RenderedPlay::WithTag(Single, SChoiceChips::ChipName(SRoundSetup::HoleSetTag, 0)).IsValid());
@@ -399,7 +398,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoundSetupRememberedGimmieTest, "UOpenGolf.Men
 bool FRoundSetupRememberedGimmieTest::RunTest(const FString&)
 {
     using namespace RoundSetupMenuTestDetail;
-    const auto* Hunter = LoadObject<UGolfCourseDefinition>(nullptr, HunterPath);
+    const auto* Hunter = TestCourses::LoadHunter();
     if (!TestNotNull(TEXT("Hunter Ranch loads"), Hunter))
         return false;
     const GolfSettings::FPreferences Original = GolfSettings::Get();

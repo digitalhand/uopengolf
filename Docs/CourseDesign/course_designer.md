@@ -1,8 +1,8 @@
 # Course Designer: build a real course in Unreal
 
-This is the current way to recreate a real course. It replaces the manual QGIS and Blender
-[series](hunter_ranch_workflow.md) for new courses; that series stays as background and as an
-alternative for hand-shaped terrain. Hunter Ranch (Paso Robles, California) is the first course built this way.
+This is the way to recreate a real course. Hunter Ranch (Paso Robles, California) was the first course built this way,
+and [Club Campestre San José](campestre_san_jose.md) and the [Training range](training_range.md) followed. The archived
+[manual workflow](manual_qgis_blender_workflow.md) covers finding source data and scorecards.
 
 ## Table of contents
 
@@ -26,7 +26,7 @@ alternative for hand-shaped terrain. Hunter Ranch (Paso Robles, California) is t
 ## What you need
 
 - Unreal Editor for this project (one editor at a time).
-- Python 3 outside Unreal with the GDAL bindings (`osgeo`), NumPy and Pillow. The Course Designer runs the
+- Python 3 outside Unreal with the GDAL bindings (`osgeo`), NumPy, Pillow and shapely. The Course Designer runs the
   preparation with `python3`, or with the interpreter named by `OPENGOLF_GIS_PYTHON`. On Windows, a uv environment
   with Christoph Gohlke's GDAL wheel (github.com/cgohlke/geospatial-wheels) works; point `OPENGOLF_GIS_PYTHON` at its
   `python.exe`:
@@ -78,11 +78,17 @@ editing it by hand works too. Prepare the site again after a hand edit.
 
 Copy `Assets/Data/CourseDesign/HunterRanch.json` and change:
 
+- `name`: the course's short name.
 - `crs`, `origin_m` and `sample_bounds_m`: a projected coordinate system in metres, the course origin (east, north,
-  height) and the square to sample. Keep the square within 4,000 × 4,000 samples.
-- `elevation_url`: a bare-earth elevation tile that covers the whole square. Check its actual footprint.
+  height) and the rectangle to sample. `spacing_m` is the distance between samples: 1 m for Hunter Ranch, 1.5 m for
+  Campestre's survey. The rectangle holds at most 16 million samples, and all its ground must lie from 256 m below the
+  origin's height to 255.99 m above it.
+- `elevation_url`: a bare-earth elevation tile that covers the whole rectangle, as a GeoTIFF or a zip holding one. Check
+  its actual footprint. `elevation_urls` lists several tiles, which are joined first. `elevation_metadata` is a link kept
+  for reference.
 - `osm_url` and `boundary_way`: an OpenStreetMap extract and the ID of the course's `leisure=golf_course` way.
 - `aerial`: an image service for review (optional).
+- `scorecard`: a link to the club's card, kept for reference.
 - `hole_count`, `par` and `tee_yards`: from the club's scorecard. `tee_yards` always names the four standard sets,
   Black (the tips), Blue, White and Red, longest first. Fill them from the card by rank, whatever the club calls
   them: the longest card set is Black, the next is Blue, and so on. Leave out extra card sets such as Combo or Gold.
@@ -100,6 +106,16 @@ Copy `Assets/Data/CourseDesign/HunterRanch.json` and change:
   the committed layout beside the recipe.
 - `location` and `designer`: where the course is and who designed it, for the round setup's Course information.
 - `display_name`: the course's name on its card in **Courses** and in the round setup.
+- `publish_definition`: the course definition's full object path. It registers the course for
+  [publishing](#7-package-and-publish).
+- `turf` (optional): the course's turf.
+  - `surface_presets` names a preset for each surface. A surface without one takes the course kit's.
+  - `bake_from_layout`, when `true`, makes the turf from the prepared layout as part of the build, as Campestre and the
+    Training range do. Otherwise make it with `ApplyCourseTurf.py` and list its presets, as Hunter Ranch does.
+  - `mowing_collection` is the parameter collection that takes the mowing direction.
+  - `native_sand` names the desert's sand.
+- `backdrop` and `ocean` (optional): the land to the horizon and the sea. An ocean needs a backdrop. See
+  [Campestre's surroundings](campestre_san_jose.md#surroundings-land-to-the-horizon-and-the-sea).
 - `osm_edits` (optional): a folder of iD edits saved as osmChange files, relative to the recipe, such as
   `"<Course>/mapping/edits"` ([Map holes in iD](#map-holes-in-id-as-local-edits)). A list of folders applies them in
   order.
@@ -131,12 +147,15 @@ outline").
    It writes `helpers.geojson` and `mapping_checklist.md`, with an iD link per hole, and the `edits` folder. Run it
    again without `--checklist` to refresh only the helper layer, so your notes in the checklist stay.
 2. Open a hole's link. Load `helpers.geojson` in iD's **Map Data** panel under **Custom Map Data**.
-3. Trace over **Esri World Imagery** or **Bing** only. Never trace from Google Maps or screenshots: their licence
+3. Tag as the checklist says. Bunkers carry `golf=bunker`, `surface=sand` and `bunker_type=fairway_bunker` or
+   `greenside_bunker`. Tee boxes carry the game's colours back to front, `tee=black`, `blue`, `white`, `red`, whatever the
+   club calls its tees. A fairway that is a multipolygon keeps its tags on the relation, never on the outer way.
+4. Trace over **Esri World Imagery** or **Bing** only. Never trace from Google Maps or screenshots: their licence
    does not allow it.
-4. Click **Save**, then **Download osmChange file** at the bottom of the upload panel. Save it as
+5. Click **Save**, then **Download osmChange file** at the bottom of the upload panel. Save it as
    `Assets/Data/CourseDesign/<Course>/mapping/edits/hole_NN.osc` (`hole_01.osc`, `hole_02.osc`). Before the next hole,
    undo that hole's edits (or reload iD and decline to restore them), so each file holds one hole.
-5. Set the recipe's `"osm_edits": "<Course>/mapping/edits"` once, and prepare the site again.
+6. Set the recipe's `"osm_edits": "<Course>/mapping/edits"` once, and prepare the site again.
 
 Preparing applies every `.osc` file in the folder in name order (`apply_osm_changes.py`) to the cached map extract,
 writes `Saved/CourseDesign/<Course>/source-edited.osm` and lays out from it; its summary lists the files applied. iD
@@ -205,7 +224,7 @@ course against these estimates, so your corrections stay in `corrections.json` a
 
 For an older prepared site, run **Prepare site data…** once before rebuilding. The map builder
 requires the east/south elevation grid. Source outlines and saved corrections use east/north.
-See [Course import coordinates](README.md#course-import-coordinates) for the tee-view landmark check.
+See [Coordinates](README.md#coordinates) for the tee-view landmark check.
 
 ## 3. Review the layout on the aerial
 
@@ -215,7 +234,8 @@ A recipe without an `aerial` block is drawn over shaded relief of its survey ins
 python3 Plugins/OpenGolfCourse/Scripts/review_course_layout.py Saved/CourseDesign/HunterRanch
 ```
 
-This writes one image per hole to `review/` and the problems it finds to `review/checks.json`:
+This writes one image per hole to `review/` and the problems it finds to `review/checks.json`. `--holes 2 10` redraws only
+those holes. It finds:
 
 - tees off a tee pad, out of bounds, in water or on slopes of 5 % or more
 - tee pads within 1 m of a lake
@@ -256,9 +276,11 @@ It creates, named by [Content naming](../ContentNaming.md):
   line of play (`UOpenGolfTerrainBuilder::SetStartView`). It also replaces your own last view of the map, which the
   editor otherwise prefers;
 - the course definition `DA_<Course>` with every hole, tee set, cup and the boundary. Its name is the course's ID
-  in menus, saved setups and downloads, so keep it once the course is published. The definition also gets the round setup's Course information: the site recipe's `location` and `designer`,
-and the elevation, which preparing the site measures as the median ground height inside the course boundary. Move an
-existing build out of the way first; the builder refuses a folder that already has assets. Record hand-placed actors
+  in menus, saved setups and downloads, so keep it once the course is published. The definition also gets the round setup's Course information:
+  the recipe's `location` and `designer`, and the elevation, which preparing the site measures as the median ground height
+  inside the course boundary.
+
+Move an existing build out of the way first; the builder refuses a folder that already has assets. Record hand-placed actors
 before you do, with `course_actors.py --record <file> --map <map>`, and put them back after the build with
 `course_actors.py --restore <file>`.
 
@@ -282,7 +304,8 @@ bash Assets/Scripts/ue.sh test --engine-root <engine> --filter UOpenGolf.Course.
 ```
 
 `HunterRanch.Round` checks every hole and plays a scored round from 1 to 18. `HunterRanch.Water` chips a ball into
-the lake, checks that it goes into the water, and checks the penalty stroke and the replay.
+the lake, checks that it goes into the water, and checks the penalty stroke and the replay. Campestre has
+`CampestreSanJose.Round`, `.PracticeRange` and `.Surroundings`. See [Tests and validation](../Testing.md).
 
 A course built before water bodies drew each lake as a mesh. Convert it in the map, keeping your edits, with
 `MigrateCourseWater.py --map <map>`, then run it again with `--saved` to delete the unused folders. It reads the lakes
@@ -433,18 +456,19 @@ before moving on.
 
 ## Hunter Ranch as built
 
-Recorded 2026-11-24 from `Saved/CourseDesign/HunterRanch` and `/HunterRanch/Course`.
+Recorded 2026-12-21 from the committed layout, `Assets/Data/CourseDesign/HunterRanch/source_layout.json`, and
+`/HunterRanch/Course`.
 
 | Item | Value |
 | --- | --- |
 | Holes, tee sets | 18; Black, Blue, White, Red (card Blue, White, Silver, Red; card Combo left out, 2026-12-18) |
 | Tee-set totals (yards) | 6,751 / 6,292 / 5,781 / 5,424 |
-| Map features | 224, giving 228 cleaned surfaces, including 60 tee pads |
+| Map features | 224, giving 254 surfaces: 82 fairway, 62 bunker, 60 tee, 25 green and 25 fringe |
 | Lakes | 1 on the course; 9 other ponds lie outside the boundary and are left out |
 | Author corrections | Hole 2 Blue tee; hole 10 White and Red tees |
 | Ground squares | 64 m; 460 squares within two squares of the boundary's bounding box |
-| Ground meshes | 722 (one per surface per square); 60 MB, of which rough is 38 MB |
-| Course content | 84 MB, mostly the ground squares and the 23 MB elevation grid in `DA_HunterRanch_Terrain` |
+| Ground meshes | 798, one per surface per square |
+| Course content | 683 MB in the editor: 571 MB of it the map with its baked blades, 90 MB ground squares and 23 MB the elevation grid in `DA_HunterRanch_Terrain` |
 | Course information | Paso Robles, California; designed by Ken Hunter Jr. and Mike McGinnis; 263 m (863 ft), the median ground inside the boundary |
 
 Mapped route lengths are within about 4 % of the published yardages. Hole 2's White tee measures about 30 yd longer
@@ -453,8 +477,11 @@ than published, because no separate White tee box is visible on the aerial.
 ## Limits
 
 - Tee and cup positions are estimates from map data, elevation and aerial review, not surveys.
-- Green contours come from 1 m lidar. No green is shaped by hand yet.
-- The course's ground uses the Training turf look (see [Hunter Ranch turf](hunter_ranch_turf.md)). Its blades are
+- Green contours come from the survey: 1 m lidar at Hunter Ranch, 1.5 m photogrammetry at Campestre. No green is shaped
+  by hand yet.
+- Hunter Ranch's hole 1 has map edits in `HunterRanch/mapping/edits`, but its recipe has no `osm_edits`, so the built map
+  does not use them yet.
+- The course's ground uses the Training turf look (see [Hunter Ranch turf](course_turf_hunter_ranch.md)). Its blades are
   baked into the map with `ApplyCourseTurf.py --blades` (2026-12-03: 4.43 million blades in 175 square actors). Their
   captures, shimmer, GPU time and pack size are not measured yet. Its tree is Island Tree 02, a stand-in for the
   native blue oak, with one sample near hole 1. To add trees and grass by hand, see

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Lie penalties and the automatic club in a course round of the saved map: no penalty on the tee, the rough's penalty
-// on a launch-monitor shot, the putter and the greenside bunker; Training penalises the rough by the standard rules but
-// keeps the player's club.
+// Lie penalties and the automatic club in a course round of Hunter Ranch's second hole, a long par 4 with sand by the
+// green: no penalty on the tee, the rough's penalty on a launch-monitor shot, the putter and the greenside bunker; Training
+// penalises the rough by the standard rules but keeps the player's club.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Editor.h"
@@ -12,10 +12,13 @@
 #include "Misc/AutomationTest.h"
 #include "OpenFairwayBall.h"
 #include "OpenLaunchMonitorSubsystem.h"
+#include "OpenGolfSettings.h"
 #include "Play/OpenGolfLieRules.h"
+#include "Play/OpenGolfRoundSetup.h"
 #include "Course/CourseClubs.h"
+#include "Course/RoundConditions.h"
 #include "Tests/AutomationEditorCommon.h"
-#include "Tests/BundledCourse.h"
+#include "Tests/TestCourses.h"
 #include "Tests/LieSearch.h"
 #include "Tests/PermissionTestAccess.h"
 #include "UOpenGolfGameMode.h"
@@ -97,7 +100,7 @@ public:
             Advice.DistanceToCupM = Mode->GetDistanceToCupM();
             Advice.Surface = Ball->GetResult().Surface;
             Advice.bOnTee = Mode->IsBallOnTee();
-            Advice.Rules = &BundledCourse::Load()->GetLieRules();
+            Advice.Rules = &TestCourses::LoadHunter()->GetLieRules();
             Test->TestEqual(TEXT("Untouched, auto club picks the club for the new lie"), Monitor->GetClub(), CourseClubs::Recommend(Advice));
             FinishInTraining(*Mode, *Ball, *Monitor);
             return true;
@@ -107,14 +110,16 @@ public:
         }
         PlayersClub = Monitor->GetClub();
         FOpenGolfPermissionTestAccess::Set(World);
-        const UGolfCourseDefinition* Course = BundledCourse::Load();
-        if (!Test->TestNotNull(TEXT("The bundled course loads"), Course))
+        const UGolfCourseDefinition* Course = TestCourses::LoadHunter();
+        if (!Test->TestNotNull(TEXT("Hunter Ranch's course loads"), Course))
             return true;
         const UOpenGolfLieRules& Rules = Course->LieRules ? *Course->LieRules : *GetDefault<UOpenGolfLieRules>();
 
-        // The round starts on the tee: no penalty, and the 400 yd hole is beyond every club, so the driver is picked.
+        // The round starts on the tee: no penalty, and the 450 yd hole is beyond every club, so the driver is picked.
         Monitor->SetClub(EClub::Iron7);
-        Mode->SetPlayMode(EOpenGolfPlayMode::Hole, Course);
+        OpenGolfPlay::FOpenGolfRoundSetup Round = RoundConditions::Defaults(*Course, GolfSettings::Get());
+        Round.Holes = {2};
+        Mode->SetPlayMode(EOpenGolfPlayMode::Hole, Course, &Round);
         Test->TestTrue(TEXT("The round starts on the tee box"), Mode->IsBallOnTee());
         Test->TestTrue(TEXT("No penalty on the tee"), Mode->GetLieCut().IsNone());
         Test->TestEqual(TEXT("Auto club picks the driver on the tee"), Monitor->GetClub(), EClub::Driver);
@@ -214,9 +219,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCourseLieTest, "UOpenGolf.Course.LiePenalty",
 
 bool FCourseLieTest::RunTest(const FString& Parameters)
 {
-    if (!FEditorFileUtils::LoadMap(TestMaps::SavannaRange, false, true))
+    if (!FEditorFileUtils::LoadMap(TestMaps::HunterRanch, false, true))
     {
-        AddError(TEXT("Could not load the range map."));
+        AddError(TEXT("Could not load Hunter Ranch's map."));
         return false;
     }
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));

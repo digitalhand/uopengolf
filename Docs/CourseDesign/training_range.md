@@ -10,7 +10,7 @@ it, with the nearby holes as scenery. The map is `/TrainingRange/Course/L_Traini
 | Map edits | `Assets/Data/CourseDesign/CampestreSanJose/mapping/edits/range.osc`, beside Campestre's hole edits. The course is built from the same file, so the range is mapped once for both |
 | Target line | 240 m (262 yd) down world +X from the tee |
 | Flags | One, on the putting green. The range is open; a game adds its own target flag and takes it away again |
-| Props | The golf bag, and the two rocks that mark the tee |
+| Props | The golf bag, and a blue tee marker on each side of the tee |
 
 ## The recipe's `practice_range` block
 
@@ -47,7 +47,7 @@ Run from the project folder, with the editor closed. `<gis>` is `Saved/Python/Co
 3. Bake the turf field: `<gis> Plugins/OpenGolfSavanna/Scripts/course_turf.py bake TrainingRange`.
 4. Empty `Plugins/TrainingRange/Content/Course` and build with `build_course.py`, with `OPENGOLF_DESIGN_SOURCE` set to
    the prepared folder and `OPENGOLF_DESIGN_DEST` to `/TrainingRange/Course`, using `-RenderOffscreen`.
-5. Finish it: `PlacePracticeProps.py` stands the flag, the golf bag and the tee rocks on the built ground, then
+5. Finish it: `PlacePracticeProps.py` stands the flag, the golf bag and the tee markers on the built ground, then
    `ApplyCourseTurf.py --course TrainingRange --blades` bakes the blades. The holes round the range get none. Wait
    until the opened map's ground answers traces (`OpenGolfTerrainArea.ground_at`): about 100 frames, or several hundred
    the first time a new build is opened, while its meshes compile.

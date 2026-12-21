@@ -11,8 +11,8 @@ class PinTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.file = Path(self.folder.name) / "leaf.png"
-        self.file.write_bytes(b"jacaranda")
-        self.md5 = hashlib.md5(b"jacaranda").hexdigest()
+        self.file.write_bytes(b"tree_leaf")
+        self.md5 = hashlib.md5(b"tree_leaf").hexdigest()
 
     def tearDown(self):
         self.folder.cleanup()
@@ -24,7 +24,7 @@ class PinTests(unittest.TestCase):
         self.assertFalse(matches(Path(self.folder.name) / "missing.png", self.md5, 9))
 
     def test_sums_list_relative_paths(self):
-        expected = hashlib.sha256(b"jacaranda").hexdigest()
+        expected = hashlib.sha256(b"tree_leaf").hexdigest()
         self.assertEqual(sha256sums(Path(self.folder.name), ["leaf.png"]), f"{expected}  leaf.png\n")
 
     def test_every_pin_is_complete(self):
@@ -40,15 +40,6 @@ class PinTests(unittest.TestCase):
         for name, files in ASSETS.items():
             paths = [path for path, *_ in files]
             self.assertEqual(len(paths), len(set(paths)), name)
-
-    def test_grass_project_brings_its_textures_and_export_maps(self):
-        name = "grass_medium_01"
-        paths = {path for path, *_ in ASSETS[name]}
-        self.assertIn(f"{name}_2k.blend", paths)
-        for role in ("alpha_2k.png", "diff_2k.jpg", "dry_diff_2k.png", "nor_gl_2k.exr", "rough_2k.exr"):
-            self.assertIn(f"textures/{name}_{role}", paths)
-        for role in ("diff_2k.png", "nor_gl_2k.png", "rough_1k.png", "ao_1k.png"):
-            self.assertIn(f"maps/{name}_{role}", paths)
 
     def test_island_tree_brings_its_project_and_every_texture_it_opens(self):
         name = "island_tree_02"

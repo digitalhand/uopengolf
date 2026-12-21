@@ -18,11 +18,20 @@ permissions:
   - action: external_directory
     resource: "C:/Program Files/Epic Games/UE_5.9/Engine/*"
     effect: allow
+  - action: external_directory
+    resource: "~/Epic Games/UE_5.9/Engine/*"
+    effect: allow
   - action: read
     resource: "C:/Program Files/Epic Games/UE_5.9/Engine/*"
     effect: allow
+  - action: read
+    resource: "~/Epic Games/UE_5.9/Engine/*"
+    effect: allow
   - action: edit
     resource: "C:/Program Files/Epic Games/UE_5.9/Engine/*"
+    effect: deny
+  - action: edit
+    resource: "~/Epic Games/UE_5.9/Engine/*"
     effect: deny
 ---
 

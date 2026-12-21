@@ -144,7 +144,6 @@ public:
     /** Changes whenever any club's ball-speed and total averages are stored or forgotten. */
     uint64 GetAveragesRevision() const { return AveragesRevision; }
     int32 GetPendingCount() const { return Outbox.Num(); }
-    int32 GetRejectedCount() const { return RejectedCount; }
     uint64 GetRevision() const { return Revision; }
 
 private:
@@ -277,7 +276,7 @@ private:
     bool bLoadingAverages = false;
     TArray<TFunction<void(bool)>> RefreshWaiters;
     double TokenExpiresAt = 0, PollAt = 0, AuthDeadline = 0, UploadAt = 0, RetryAt = 0, NextLocalRetry = 0;
-    int32 PollInterval = 5, RetryStep = 0, RejectedCount = 0, UploadLimit = 100;
+    int32 PollInterval = 5, RetryStep = 0, UploadLimit = 100;
     bool bRestoring = false, bSigningOut = false;
     EOpenGolfAccountState LastAccountState = EOpenGolfAccountState::SignedOut;
     TSharedPtr<FJsonObject> LastProfile;

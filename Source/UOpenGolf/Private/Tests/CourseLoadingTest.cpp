@@ -8,7 +8,7 @@
 #include "Engine/Texture2D.h"
 #include "Misc/AutomationTest.h"
 #include "OpenGolfSettings.h"
-#include "Tests/BundledCourse.h"
+#include "Tests/TestCourses.h"
 #include "Tests/RenderedPlay.h"
 #include "UI/Menu/CourseLoadingScreen.h"
 #include "UOpenGolfRange.h"
@@ -104,8 +104,8 @@ bool FCourseLoadingProgressTest::RunTest(const FString& Parameters)
         GAreScreenMessagesEnabled = bWas;
     }
 
-    // The course facts: the bundled course is a single hole played on the range's own tee and cup.
-    if (const UGolfCourseDefinition* Course = BundledCourse::Load(); TestNotNull(TEXT("The bundled course loads"), Course))
+    // The course facts: a single-hole course, played on the range's own tee and cup.
+    if (const UGolfCourseDefinition* Course = TestCourses::RangeHole(); TestNotNull(TEXT("The test hole is made"), Course))
     {
         const FCourseLoadInfo Info = UCourseLoadingSubsystem::MakeInfo(*Course, OpenGolfPlay::FOpenGolfRoundSetup());
         TestEqual(TEXT("The screen names the course"), Info.Name.ToString(), Course->DisplayName.ToString());

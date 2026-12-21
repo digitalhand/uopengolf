@@ -165,7 +165,7 @@ def main(argv=None):
     parser.add_argument('definition', type=Path, help='Course outlines exported by ApplyCutTurf.py --export-mask')
     parser.add_argument('output', type=Path, help='Targa to write, for example T_CourseSurfaceField.tga')
     # Training's 4096 x 1024 field has 10 x 6.4 cm texels. A full course needs about 27 cm texels at 4096 x 4096
-    # (Docs/CourseDesign/hunter_ranch_turf.md).
+    # (Docs/CourseDesign/course_turf_hunter_ranch.md).
     parser.add_argument('--size', type=int, nargs=2, default=SIZE, metavar=('WIDTH', 'HEIGHT'))
     args = parser.parse_args(argv)
     write_field(json.loads(args.definition.read_text()), args.output, *args.size)
