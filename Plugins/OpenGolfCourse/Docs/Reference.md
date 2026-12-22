@@ -113,6 +113,9 @@ The cloth:
   put in still air.
 - **Start.** The flag settles in calm air for two seconds when it is created, so it never
   starts sticking out.
+- **Rest.** In calm air, once every point of the flag has moved slower than 2 cm/s for half a
+  second, the flag rests: it stops simulating and its mesh is not uploaded again. Wind or a
+  moving pole wakes it (`UOpenGolf.Course.FlagClothRest`).
 
 Measured on the solver with the wind applied at the flag (the `UOpenGolf.Course.FlagCloth` test
 checks the same behavior):
@@ -337,6 +340,15 @@ once so the engine assigns its input and output Ids; without them, every pin on 
 call collapses onto the first output. Use the editor or `-ExecutePythonScript`, not the
 Python commandlet, because LOD generation needs editor subsystems.
 
+A material instance or texture that a builder saves again unchanged keeps its file
+(`asset_fingerprint.py`). Each edit gives an instance new GUIDs, and each import gives a texture
+one that its instances record, so a plain save wrote new bytes every run: 15 turf assets for each
+Campestre build. `course_assets.save` stores a key of what the builders set (parent, parameters,
+switches and overrides; a texture's source file and settings) in the `GeneratorFingerprint` tag
+and skips a save whose key matches. `import_asset` does not import a texture again from a file
+with the same content (`GeneratorSource`). Materials, functions, meshes and data assets are
+always saved, because graph edits do not mark a package dirty.
+
 ## Sources and licenses
 
 | Input | Conversion |
@@ -396,6 +408,8 @@ Scripts/
   art_root.py             Where the editable .blend projects live (outside the repo)
   BuildCourseAssets.py    Editor entry point: builds every asset
   course_assets.py        Idempotent asset and graph helpers
+  asset_fingerprint.py    Content keys that let an unchanged instance or texture keep its file (pure)
+  backups.py              Backup folders under Saved; each kind keeps its newest three (pure)
   course_surfaces.py      Physical materials, mowing bands, turf, grass blades
   course_props.py         Flagstick and ball
   vegetation_wind.py      Vegetation wind profiles, HLSL and its Python mirror (pure)
@@ -496,8 +510,59 @@ Actors, Error)` bakes blades over a whole course built in squares, as Training's
   - They carry no `Tile_<x>_<y>` tag, so a square's ground rebuild leaves them alone.
 - **Replacing.** Earlier course turf is removed only after every square succeeds. A failed run keeps it.
 - **Removing.** `RemoveCourseTurf(Area)` deletes the turf.
-- **Script.** `ApplyCourseTurf.py --blades` and `--remove-blades` drive both.
+- **Script.** `ApplyCourseTurf.py --blades` (for a recipe with baked blades) or `--bake-blades`, and `--remove-blades`,
+  drive both.
 - **Test.** `UOpenGolf.Course.Terrain.CourseTurf` covers it.
+
+### Course turf placed while playing
+
+A course whose recipe says `"blades": "runtime"` keeps no blades in its map. The game places them by 64 m square
+round play, with the same scatter as the bake.
+- **Shared code.** `OpenGolfCourseTurf` (runtime module) holds `ScatterSquare`, `NewBlades` and
+  `ConfigureGrassComponent`, so baked and placed blades match. The editor bake wraps them and grounds blades with
+  traces.
+  - At runtime, `FGroundMesh` grounds them on the built squares' collision triangles instead, so the scatter runs on
+    worker threads. Where two faces meet at a blade's point, the later face wins.
+  - `UOpenGolfTerrainDefinition::MakeWindow` copies a square's terrain (plus `GrassReachM`) on the game thread.
+    `FOpenGolfRegionIndex` makes its region queries fast.
+- **The area.** `AOpenGolfTerrainArea::TurfPresets` and `TurfMaterials` name the presets and swap each shared blade
+  material for the course's own, as `PlaceCourseTurf`'s remap does. The map references them, so they cook with it.
+  The base game always cooks `/OpenGolfSavanna/CutTurf/Presets` (`Config/DefaultGame.ini`).
+- **`FOpenGolfTurfStreamer`** places the squares a focus wants, nearest first.
+  - **What it wants:**
+    - squares within `RadiusM` of the camera, the camera's place 2 s ahead when it moves (`Ahead`), and the balls.
+      `RadiusM` is the farthest blade cull plus `LeadM` (50 m), so 200 m;
+    - squares within `HoleRadiusM` (70 m) of the hole's line (`SetHolePath`);
+    - once a hole is holed, squares round the next tee (`SetNextTee`), kept until a focus comes within 30 m of it.
+  - **What it releases:** squares past the radius plus `ReleaseMarginM`. Their components are destroyed one at a
+    time within the budget, because a hole's worth at once held the game thread for 17 ms.
+  - **Each tick:**
+    - takes finished scatters;
+    - within `BudgetMs` (2 ms), makes components of at most 8192 blades, starts scatters (at most half the workers,
+      `MaxScattering`) and drops released components;
+    - takes at least one step, and another only while a step as long as recent ones still fits.
+  - **Status.** `IsSettled` means every wanted square has its blades and nothing is pending. `LastTickMs` gives the
+    tick's game-thread time, which Insights also shows as `FOpenGolfTurfStreamer::Tick`.
+  - **Actors** are transient, tagged `FOpenGolfTurfStreamer::ActorTag` (`OpenGolf.StreamedTurf`), and hidden while
+    `uopengolf.Grass3D` is off.
+- **`UOpenGolfTurfStreamerSubsystem`** (game and PIE worlds) starts a streamer at `BeginPlay` for an area with
+  `TurfPresets`, and ticks it with the local cameras and every `AOpenFairwayBall`.
+  - `AUOpenGolfRange::SetCourseHole` gives it the hole's line.
+  - When a hole is holed, the game mode gives it the next hole's tee (`PrepareNextHole`), during the hole-out banner.
+  - The course loading screen's "Placing the grass" stage waits for `IsSettled`, for up to 12 s.
+- **Measured on Campestre, 2026-12-21** (`UOpenGolf.Visual.CampestreRuntimeTurf`):
+  - blades within 0.04 cm of the baked ones' height;
+  - no blades appear in view on the first tee, flying hole 1 at 40 m/s, during the hole-out banner, or on the next tee
+    after the course's longest walk (cup 7 to tee 8, 315 m);
+  - the tick under 3 ms, and flight frames as with baked blades;
+  - on hole 1's tee, 1.9 million blades placed instead of 7.3 million, with 228 MB of instance data instead of 889 MB,
+    and 333 MB less GPU memory. The map went from 951 MB to 14.5 MB. Loading waits about 6 s more for the blades.
+- **Tests:**
+  - `UOpenGolf.Course.TurfStreamer.Squares` (which squares, in what order, and what is kept);
+  - `UOpenGolf.Course.CampestreSanJose.TurfStreamer` (a whole hole: time, budget, release, next tee, grass switch);
+  - `UOpenGolf.Course.CampestreSanJose.RuntimeTurf` (every blade against the editor bake of hole 1);
+  - `UOpenGolf.Range.TurfHolePath`;
+  - `UOpenGolf.Visual.CampestreRuntimeTurf` (rendered).
 
 **Boundary strips** run along the rough side of every fairway, fringe, green, tee and sand
 outline. Each strip (`EdgeStripSizeM`, X along the edge, Y into the rough) is turned to follow

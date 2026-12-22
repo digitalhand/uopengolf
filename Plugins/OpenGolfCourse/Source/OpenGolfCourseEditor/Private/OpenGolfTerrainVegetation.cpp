@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfTerrainBuilder.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfCourseTurf.h"
 #include "OpenGolfAssetNames.h"
 #include "OpenGolfBoundaryIndex.h"
 #include "OpenGolfTerrainBoundaries.h"
@@ -527,36 +528,12 @@ bool UOpenGolfTerrainBuilder::RebuildCourseGrass(AOpenGolfTerrainArea* Area, con
 
 double UOpenGolfTerrainBuilder::GrassReachM(const TArray<const UOpenGolfVegetationPreset*>& Presets)
 {
-    // A tile reads the faces and regions up to its distance band, taper or clearance away; 4 m more covers its own size,
-    // its edge lines and a smallest tile's grown corners.
-    double Reach = 0;
-    for (const UOpenGolfVegetationPreset* Preset : Presets)
-        if (Preset)
-            Reach = FMath::Max(Reach, FMath::Max(FMath::Max<double>(Preset->MaximumDistanceFromPlayM, Preset->MinimumDistanceFromPlayM),
-                FMath::Max3<double>(Preset->RoughEdgeTaperM, Preset->FairwayClearanceM + Preset->VisualFairwayCollarWidthM, 1.0 + Preset->BoundaryClearanceM)));
-    return Reach + 4.0;
+    return OpenGolfCourseTurf::GrassReachM(Presets);
 }
 
 void UOpenGolfTerrainBuilder::ConfigureGrassComponent(UInstancedStaticMeshComponent& Component, const UOpenGolfVegetationPreset& Preset, UStaticMesh* Mesh)
 {
-    Component.SetMobility(EComponentMobility::Static);
-    Component.SetStaticMesh(Mesh);
-    Component.SetCollisionProfileName(TEXT("NoCollision"));
-    Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Component.SetCanEverAffectNavigation(false);
-    Component.SetCastShadow(false);
-    // A course bakes millions of blades. Each would otherwise be a distance-field object and a ray-tracing instance
-    // (Campestre's 7.2 million cost 2.3 GB of GPU memory in distance fields alone), and blades too small for the
-    // distance-field grid only add noise to Lumen.
-    Component.bAffectDistanceFieldLighting = false;
-    Component.bVisibleInRayTracing = false;
-    Component.bEvaluateWorldPositionOffset = Preset.bWindMotion;
-    Component.WorldPositionOffsetDisableDistance = Preset.bWindMotion ? FMath::RoundToInt(Preset.WindMotionDisableDistanceM * 100) : 0;
-    Component.InstanceStartCullDistance = FMath::RoundToInt(Preset.CullDistanceM * 75);
-    Component.InstanceEndCullDistance = FMath::RoundToInt(Preset.CullDistanceM * 100);
-    if (Preset.BladeMaterial && Mesh)
-        for (int32 Slot = 0; Slot < Mesh->GetStaticMaterials().Num(); ++Slot)
-            Component.SetMaterial(Slot, Preset.BladeMaterial);
+    OpenGolfCourseTurf::ConfigureGrassComponent(Component, Preset, Mesh);
 }
 
 namespace OpenGolfGrassPatch

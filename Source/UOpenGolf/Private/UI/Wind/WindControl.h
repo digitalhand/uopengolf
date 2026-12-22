@@ -3,6 +3,7 @@
 
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/SlateDelegates.h"
+#include "UI/Common/HeldText.h"
 #include "UI/Common/HudStyle.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -52,6 +53,8 @@ private:
     FVector2D IndicatorPosition = FVector2D::ZeroVector;
     float IndicatorWidth = 0.0f;
     float Openness = 0.0f;
+    /** GetDirectionText's label, asked for every frame the panel is open. */
+    mutable FHeldText DirectionText;
 
     FSlateRoundedBoxBrush TileBrush{HudStyle::TileColor(), HudStyle::TileRadius};
     FSlateRoundedBoxBrush HoverOutline{FLinearColor::Transparent, 8.0f, HudStyle::AccentColor(), 1.5f};

@@ -9,6 +9,7 @@
 #include "Misc/AutomationTest.h"
 #include "OpenFairwayBall.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfTurfStreamer.h"
 #include "Play/OpenGolfPlayRules.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfRange.h"
@@ -114,11 +115,25 @@ namespace CourseRoundChecks
             Test.TestTrue(TEXT("Cup follows the active green"), FVector::Dist2D(Mode->GetCupLocation(), Hole.CupCm) < 1);
             Test.TestTrue(TEXT("Round is open before hole out"), !Mode->IsRoundComplete());
             CheckHole(Test, *Mode, Submitted + 1);
+            // The set the round plays: the one whose tee the ball starts on (the range sets it on the ground).
+            const FGolfCourseTee* Playing = nullptr;
+            for (const FGolfCourseTee& Tee : Hole.Tees)
+                if (FVector::Dist2D(Tee.PositionCm, Mode->GetRange()->GetTeeLocation()) < 100
+                    && (!Playing || FVector::Dist2D(Tee.PositionCm, Mode->GetRange()->GetTeeLocation()) < FVector::Dist2D(Playing->PositionCm, Mode->GetRange()->GetTeeLocation())))
+                    Playing = &Tee;
             FOpenFairwayShotResult Rest;
             Rest.ShotNumber = ++Submitted;
             Rest.bHoled = true;
             Mode->GetBall()->OnBallAtRest.Broadcast(Rest);
             Mode->GetBall()->OnBallAtRest.Broadcast(Rest);
+            // Holed, play moves to the next hole's tee once the banner has shown: its turf is placed meanwhile.
+            const UOpenGolfTurfStreamerSubsystem* Turf = Mode->GetWorld()->GetSubsystem<UOpenGolfTurfStreamerSubsystem>();
+            if (Submitted < Count && Test.TestNotNull(TEXT("The game streams turf"), Turf) && Test.TestNotNull(TEXT("The round's tee set"), Playing))
+            {
+                const FGolfCourseTee* Next = Course->Layout[Submitted].FindTee(Playing->SetName);
+                Test.TestTrue(FString::Printf(TEXT("Holing out on hole %d readies the next hole's tee"), Submitted),
+                    Next && Turf->GetNextTee().IsSet() && FVector::Dist2D(*Turf->GetNextTee(), Next->PositionCm) < 1.0);
+            }
             return false;
         }
 

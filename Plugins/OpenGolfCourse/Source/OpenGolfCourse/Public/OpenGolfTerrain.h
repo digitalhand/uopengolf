@@ -9,6 +9,7 @@
 
 class UMaterialInterface;
 class UStaticMesh;
+struct FOpenGolfRegionIndex;
 
 UENUM(BlueprintType)
 enum class EOpenGolfVegetationKind : uint8
@@ -585,6 +586,8 @@ public:
     TArray<float> HeightsAt(const TArray<FVector2D>& PointsM, bool bBeforeWaterBeds) const;
     UFUNCTION(BlueprintPure, Category = "Terrain")
     double DistanceFromSurface(FVector2D PointM, EOpenFairwaySurface Surface) const;
+    /** Distance to the nearest edge of any region, whatever its surface. */
+    double DistanceToRegions(FVector2D PointM) const;
     static bool Contains(const TArray<FVector2D>& Outline, FVector2D Point);
     static double DistanceToOutline(const TArray<FVector2D>& Outline, FVector2D Point);
     /** 0 when Point is inside Outline or on its edge, else its distance to the edge: Contains and DistanceToOutline in one pass. */
@@ -592,11 +595,20 @@ public:
     /**
      * A transient copy for scattering inside AreaM (terrain metres): the regions whose bounds come within MarginM of it,
      * in their order, and the elevation grid cut to the area and margin. Surface, height and distance queries inside
-     * the area match this definition's, up to MarginM for distances, but scan only nearby regions. Game thread only.
+     * the area match this definition's, up to MarginM for distances, but read only nearby edges: the window indexes its
+     * regions' edges on a grid (FOpenGolfRegionIndex), so leave its regions as made. Game thread only; the window may
+     * then be read from any thread.
      */
     UOpenGolfTerrainDefinition* MakeWindow(const FBox2D& AreaM, double MarginM, UObject* Outer = nullptr) const;
 
 private:
+    /** A window's index of its regions' edges (MakeWindow); none on a definition made any other way. */
+    TSharedPtr<const FOpenGolfRegionIndex> RegionIndex;
+    /** Region I's DistanceToOutline, Contains and DistanceFromOutline: from the index while it covers the region's outline. */
+    double RegionDistanceTo(int32 I, FVector2D PointM) const;
+    bool RegionContains(int32 I, FVector2D PointM) const;
+    double RegionDistanceFrom(int32 I, FVector2D PointM) const;
+
     /**
      * Tiled placement, after Scatter has validated the preset: every grid cell whose whole footprint lies on the
      * preset's surface and BoundaryClearanceM from every region edge and the tee gets one tile. Other cells are halved
@@ -641,6 +653,16 @@ public:
     /** Course grass layer: edge strips along every play outline. */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain|Course grass")
     TObjectPtr<UOpenGolfVegetationPreset> BoundaryGrassPreset;
+    /**
+     * Turf blades placed while playing instead of baked (UOpenGolfTurfStreamerSubsystem): each preset is scattered square
+     * by square round the camera, the ball and the current hole, as UOpenGolfTerrainBuilder::PlaceCourseTurf bakes it.
+     * Empty: none. The map references them, so they cook with it.
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain|Turf")
+    TArray<TObjectPtr<UOpenGolfVegetationPreset>> TurfPresets;
+    /** The course's own blade materials in place of the shared ones the presets name, as PlaceCourseTurf's MaterialRemap. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Terrain|Turf")
+    TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInterface>> TurfMaterials;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Terrain")
     TArray<TObjectPtr<AActor>> GeneratedActors;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Terrain")
@@ -670,4 +692,12 @@ public:
 
     /** The same ground query, with the component and physical material for surface lookup. */
     bool GroundHitAt(FVector WorldPosition, FHitResult& Hit, TEnumAsByte<ECollisionChannel> Channel) const;
+
+private:
+    /**
+     * The trunk colliders among GeneratedActors, which ground queries look through. Only editor tools change that list,
+     * so in play it is gathered again only when its length changes; in the editor, on every query.
+     */
+    mutable TArray<TWeakObjectPtr<const AActor>> TreeColliders;
+    mutable int32 TreeCollidersFrom = INDEX_NONE;
 };

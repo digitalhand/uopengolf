@@ -78,7 +78,9 @@ plugin, such as `/HunterRanch/Course/DA_HunterRanch`: its display name, a soft r
 Manager and always cooks it. `UGolfCourseSubsystem` (a game-instance subsystem, so it survives level travel) loads every
 definition with its preview when the game starts; the main menu's Courses browser (`SCourseBrowser`) lists them.
 In the editor, `UGolfCourseSubsystem::ScanCoursePlugins` finds the definitions in every enabled plugin of category
-**Golf courses**. A packaged game has none of its own and adds each course as its pack mounts (`AddCourse`). The Course
+**Golf courses**. A packaged game has none of its own and adds each course as its pack mounts (`AddCourse`). A course
+added while the game runs is listed at once; its preview loads in the background and the browser redraws its card when it
+arrives (`OnPreviewLoaded`). The Course
 Designer's build writes the definition and its preview (see [Adding a course](Development.md#adding-a-course)).
 
 **Play** opens the course's **Club House** (`SRoundSetup`, filling the menu while the browser keeps its selection), and **Start round** travels to the

@@ -210,6 +210,14 @@ class BaseContentTests(unittest.TestCase):
     def test_the_course_kit_is_always_cooked(self):
         self.assertIn("/OpenGolfCourse", self.always_cooked())
 
+    def test_shared_content_only_the_course_packs_use_is_always_cooked(self):
+        # Hunter Ranch places the oak, the red marker and the pond water, and every course's turf materials are
+        # instances of the shared ones. Training, the base game's own map, uses only some of them.
+        for folder in ("/OpenGolfSavanna/Trees/BlueOak01", "/OpenGolfSavanna/Props/TeeMarker",
+                       "/OpenGolfSavanna/CutTurf/Materials", "/OpenGolfSavanna/Water"):
+            self.assertIn(folder, self.always_cooked())
+            self.assertTrue((ROOT / "Plugins" / folder.lstrip("/").replace("/", "/Content/", 1)).is_dir(), folder)
+
     def test_the_kit_holds_build_courses_presets_and_water(self):
         # build_course.py imports unreal, so its kit folders are read as text.
         build = (ROOT / "Plugins/OpenGolfCourse/Scripts/build_course.py").read_text(encoding="utf-8")

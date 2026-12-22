@@ -8,7 +8,9 @@ remove_unreferenced after saving the level: the asset registry then matches the 
 it still uses is kept. Only folders named exactly as the builder names them are considered.
 
 A downloadable course's ground is built in squares under <course>/Generated/Tiles: each square goes to
-Tile_<x>_<y>_<GUID>, and moving an outline rebuilds the squares it touches into new folders. Each lake goes to
+Tile_<x>_<y>_<key>, its key a 32-digit hash of its content (UOpenGolfTerrainBuilder::CourseTileKey). An unchanged square
+reuses its folder; moving an outline rebuilds the squares it touches into new folders, and build_course.py removes the
+squares its new map does not use. Each lake goes to
 <course>/Generated/Water/Water_<GUID> the same way, and the land around the course to
 <course>/Generated/Backdrop/Backdrop_<GUID>. Pass --course to clean those instead.
 

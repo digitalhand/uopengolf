@@ -22,9 +22,26 @@ public:
     /**
      * Builds one 64 m square of an imported course (see OpenGolfTerrainTiles.h) and replaces that square's ground.
      * Surface edges follow the region outlines; each region uses its own SpacingM and open ground the DetailSpacingM.
+     * The meshes go to a folder named by their content (CourseTileKey), and a folder that already holds that content is
+     * used as it is, so building a square again unchanged writes no files. Unless bUpdateWaterZone is false the water
+     * zone is fitted again afterwards (UpdateWaterZone): a caller building many squares updates it once, at the end.
      */
     UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
-    static bool BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPoint Tile, const FString& OutputFolder, FString& Error);
+    static bool BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPoint Tile, const FString& OutputFolder, FString& Error,
+        bool bUpdateWaterZone = true);
+
+    /**
+     * The content key of one course square's ground, which names its folder: 32 upper-case hex digits hashed from its
+     * meshes (positions, normals and UVs), their names, materials and physical materials, and the mesh build settings.
+     */
+    static bool CourseTileKey(const UOpenGolfTerrainDefinition& Definition, FIntPoint Tile, FString& Key, FString& Error);
+
+    /**
+     * Fits the level's water zone to its water and gives the ground squares that reach it the water's ground component
+     * (AOpenGolfWaterBody::EnsureWaterZone). False without a valid editor area.
+     */
+    UFUNCTION(BlueprintCallable, Category = "OpenGolf|Terrain")
+    static bool UpdateWaterZone(AOpenGolfTerrainArea* Area);
 
     /**
      * Builds the land and seabed around a course's squares, MinTile to MaxTile (exclusive, as the squares were built),

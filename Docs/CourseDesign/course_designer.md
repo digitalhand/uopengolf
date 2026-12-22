@@ -173,6 +173,12 @@ python3 Plugins/OpenGolfCourse/Scripts/prepare_course_site.py Assets/Data/Course
 
 The Course Designer's **Prepare site data…** button runs the same command. It:
 
+- checks the recipe's scorecard and the `.osc` edits first, before it downloads or writes anything
+  (`course_validate.py`). It stops with every problem listed: a missing or extra tee set, sets out of rank order, a set
+  shorter than the next one on a hole, a par or tee list of the wrong length, and bunkers, tee boxes or multipolygon
+  fairways not tagged as [step 3 above](#map-holes-in-id-as-local-edits) says. Two sets of the same length on a hole, or
+  90 yd or more apart, are only named (`COURSE_CHECK`): check them against the club's scorecard. To run the check
+  alone: `python Plugins/OpenGolfCourse/Scripts/course_validate.py Assets/Data/CourseDesign/<Course>.json`
 - clips and resamples the elevation to a 1 m grid and writes the Unreal copy to `ground_east_south.oge`
 - reads fairways, greens, bunkers, tees, rough, hole routes and lakes from the map data, including multipolygon fairways,
   and adds the surfaces under `corrections.json` `features`: author outlines in local metres, such as an estimated
@@ -252,7 +258,12 @@ then run the review again. Repeat until it is clean. For Hunter Ranch, holes 2 a
 
 ## 4. Build the course map
 
-The Course Designer's **Build course** button builds into an empty content folder, such as `/HunterRanch/Course`.
+The Course Designer's **Build course** button builds into an empty content folder, such as `/HunterRanch/Course`. The
+folder may keep its ground squares (`Generated/Tiles`) from an earlier build: a square whose content has not changed
+keeps its folder and files, so the rebuild adds nothing to Git LFS for it. After the map saves, the build removes the
+squares it no longer uses and logs `COURSE_TILES reused=<n> built=<n> removed=<n>`.
+Before it creates the map it checks that every tee, surface preset and baked turf field file it needs is there, so a
+build refused for one of them leaves the folder empty.
 Without an editor open, run the same script headless:
 
 ```bash
@@ -265,7 +276,7 @@ It creates, named by [Content naming](../ContentNaming.md):
 
 - the course map `L_<Course>` (`/HunterRanch/Course/L_HunterRanch`);
 - the terrain definition `DA_<Course>_Terrain`;
-- the ground squares, `Generated/Tiles/Tile_<x>_<y>_<GUID>/SM_<Surface>_Tile_<x>_<y>`, each actor labelled like its
+- the ground squares, `Generated/Tiles/Tile_<x>_<y>_<key>/SM_<Surface>_Tile_<x>_<y>`, each actor labelled like its
   mesh and filed under `Terrain/<Surface>` in the Outliner;
 - a water body for each lake, `Water_Lake<NN>`, filed under `Water`, its level just under the lowest bank and its bed
   carved into the terrain before the squares are built;
@@ -309,7 +320,8 @@ the lake, checks that it goes into the water, and checks the penalty stroke and 
 
 A course built before water bodies drew each lake as a mesh. Convert it in the map, keeping your edits, with
 `MigrateCourseWater.py --map <map>`, then run it again with `--saved` to delete the unused folders. It reads the lakes
-from the course's committed layout and rebuilds the squares round them. Bake the blades again afterwards
+from the course's committed layout and rebuilds the squares round them. A course that places its blades while playing
+needs nothing more; one with baked blades bakes them again afterwards
 ([Course turf](../CourseTurf.md#a-course-built-in-squares), step 5).
 
 ## 7. Package and publish
@@ -361,8 +373,8 @@ Rough farther out is out of play and mostly seen from a distance, so the coarser
 download and its memory smaller.
 
 Each surface of each square is one mesh with its own collision, so a square has one to five meshes. A rebuilt
-square goes to a new folder (`Generated/Tiles/Tile_<x>_<y>_<GUID>`), and
-**Save** removes the folders the map no longer uses. The `Tile_<x>_<y>` actor tag, not the label, tells a rebuild which
+square goes to the folder named by its new content (`Generated/Tiles/Tile_<x>_<y>_<key>`), and
+**Save** removes the folders the map no longer uses. Moving an outline back finds its earlier folder, if it is still there. The `Tile_<x>_<y>` actor tag, not the label, tells a rebuild which
 actors to replace.
 
 ## Editing the generated ground
@@ -433,14 +445,15 @@ before moving on.
    ([Map holes in iD](#map-holes-in-id-as-local-edits)).
    Record each other fix in `corrections.json` with a `reviewed` note.
 5. **Prepare again after corrections**, so tee pads follow the corrected tees, then review until `checks.json` is clean.
-6. **Back up and build.** Back up an existing course folder to `Saved/CourseDesign/Backups/`, empty it, and
-   build. Close other editors first: two editors on one project break each other's shader compiles.
+6. **Back up and build.** Back up an existing course folder to `Saved/CourseDesign/Backups/`, empty it apart from
+   `Generated/Tiles`, and build. Close other editors first: two editors on one project break each other's shader compiles.
    - **Turf.** Bake the course field, run `ApplyCourseTurf.py --course <Course>`, list its presets in the recipe's
      `turf` block, and prepare and build again ([map building standard](map_building_standard.md#building-a-course-map),
      steps 4 and 5).
-   - **Blades.** After the last build, run `ApplyCourseTurf.py --course <Course> --blades`. Every full build makes a
-     new map without blades. A headless run must wait a few editor ticks after `load_level`
-     ([Course turf](../CourseTurf.md#a-course-built-in-squares), step 5).
+   - **Blades.** A course places its blades while playing: give its recipe's `turf` block `"blades": "runtime"`, and
+     the build sets them up ([Course turf](../CourseTurf.md#a-course-built-in-squares), step 5). A course with baked
+     blades instead runs `ApplyCourseTurf.py --course <Course> --blades` after the last build, because every full
+     build makes a new map without them. A headless bake must wait a few editor ticks after `load_level`.
 7. **Test.** Run `UOpenGolf.Course.HunterRanch` (or a copy of those tests for the new course). They check that every
    tee is on its tee pad, dry and in bounds, that every cup is on its green, and that a full round and a lake
    penalty work.
@@ -468,7 +481,7 @@ Recorded 2026-12-21 from the committed layout, `Assets/Data/CourseDesign/HunterR
 | Author corrections | Hole 2 Blue tee; hole 10 White and Red tees |
 | Ground squares | 64 m; 460 squares within two squares of the boundary's bounding box |
 | Ground meshes | 798, one per surface per square |
-| Course content | 683 MB in the editor: 571 MB of it the map with its baked blades, 90 MB ground squares and 23 MB the elevation grid in `DA_HunterRanch_Terrain` |
+| Course content | About 120 MB in the editor: the map is 7.2 MB since its blades are placed while playing (571 MB with them baked), 90 MB ground squares and 23 MB the elevation grid in `DA_HunterRanch_Terrain` |
 | Course information | Paso Robles, California; designed by Ken Hunter Jr. and Mike McGinnis; 263 m (863 ft), the median ground inside the boundary |
 
 Mapped route lengths are within about 4 % of the published yardages. Hole 2's White tee measures about 30 yd longer
@@ -482,7 +495,7 @@ than published, because no separate White tee box is visible on the aerial.
 - Hunter Ranch's hole 1 has map edits in `HunterRanch/mapping/edits`, but its recipe has no `osm_edits`, so the built map
   does not use them yet.
 - The course's ground uses the Training turf look (see [Hunter Ranch turf](course_turf_hunter_ranch.md)). Its blades are
-  baked into the map with `ApplyCourseTurf.py --blades` (2026-12-03: 4.43 million blades in 175 square actors). Their
-  captures, shimmer, GPU time and pack size are not measured yet. Its tree is Island Tree 02, a stand-in for the
+  placed while playing, by square round play, since 2026-12-21 (baked before: 4.43 million blades in 175 square actors).
+  On Hunter Ranch their captures, shimmer and GPU time are not measured yet. Its tree is Island Tree 02, a stand-in for the
   native blue oak, with one sample near hole 1. To add trees and grass by hand, see
   [Course vegetation](course_vegetation.md).

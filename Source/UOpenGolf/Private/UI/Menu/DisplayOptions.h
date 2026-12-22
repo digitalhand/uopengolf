@@ -17,8 +17,9 @@ namespace DisplayOptions
     {
         /** True where the window system treats Borderless and Fullscreen alike (Linux: FLinuxWindow::SetWindowMode). */
         bool bBorderlessIsFullscreen = false;
-        /** Exclusive fullscreen modes the RHI reports; empty on Vulkan. */
+        /** Exclusive fullscreen modes the RHI reports; empty on Vulkan. The engine replaces any other size with its first mode. */
         TArray<FIntPoint> RhiModes;
+        /** The desktop's own size, also while exclusive Fullscreen has changed the display mode (SetDesktop). */
         FIntPoint Desktop = FIntPoint::ZeroValue;
         /** The primary display minus panels; a window must fit inside it. */
         FIntPoint WorkArea = FIntPoint::ZeroValue;
@@ -35,6 +36,11 @@ namespace DisplayOptions
         TOptional<FIntPoint> RenderResolution;
     };
 
+    /**
+     * Puts back the desktop's own size when Desktop was read as an exclusive Fullscreen mode, and moves the work area
+     * with it, less the same panels.
+     */
+    void SetDesktop(FFacts& Facts, FIntPoint Size);
     FModeChoice Modes(bool bBorderlessIsFullscreen);
     /** The shown mode for a saved engine mode: a saved Borderless shows as Fullscreen where the two are alike. */
     int32 ShownMode(int32 EngineMode, bool bBorderlessIsFullscreen);
@@ -44,7 +50,9 @@ namespace DisplayOptions
     bool DesktopSized(int32 UiMode, const FFacts& Facts);
     /** The sizes offered for a mode, sorted by width then height, without duplicates. */
     TArray<FIntPoint> Resolutions(int32 UiMode, const FFacts& Facts, FIntPoint Current);
-    /** Current when it is offered, otherwise the largest offered size, otherwise Current. */
-    FIntPoint Choose(const TArray<FIntPoint>& Offered, FIntPoint Current);
+    /** Current when it is offered, otherwise the largest offered size that fits the desktop, otherwise the largest, otherwise Current. */
+    FIntPoint Choose(const TArray<FIntPoint>& Offered, FIntPoint Current, FIntPoint Desktop);
+    /** The render scale after a mode change: one derived from a desktop-sized mode's resolution is not carried into another mode. */
+    int32 OutputScale(int32 PreviousUiMode, int32 UiMode, int32 Scale, const FFacts& Facts);
     FRequest Plan(int32 UiMode, FIntPoint Resolution, const FFacts& Facts);
 }

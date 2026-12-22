@@ -28,7 +28,9 @@ from osgeo import gdal
 
 import apply_osm_changes
 from course_coordinates import GRID_FILE
+from course_bounds import contains
 import course_corrections
+import course_validate
 from prepare_course_elevation import prepare
 import prepare_course_backdrop as backdrop
 from course_layout import WATER_KINDS, make_layout, rings_from_ways
@@ -63,9 +65,10 @@ def feature_kind(tags):
     return None
 
 
-def _feature(fid, kind, tags, coords, closed):
+def _feature(fid, kind, tags, coords, closed, holes=()):
+    rings = [ring + ring[:1] for ring in (coords, *holes)]
     return {"type": "Feature", "id": fid, "properties": {"kind": kind, **tags},
-            "geometry": {"type": "Polygon" if closed else "LineString", "coordinates": [coords + coords[:1]] if closed else coords}}
+            "geometry": {"type": "Polygon" if closed else "LineString", "coordinates": rings if closed else coords}}
 
 
 def layout(xml, config):
@@ -90,12 +93,15 @@ def layout(xml, config):
         kind = feature_kind(tags)
         if tags.get("type") != "multipolygon" or not kind:
             continue
-        outer = [[nodes[n.get("ref")] for n in ways[m.get("ref")].findall("nd") if n.get("ref") in nodes]
-                 for m in relation.findall("member")
-                 if m.get("type") == "way" and m.get("role") == "outer" and m.get("ref") in ways]
-        for index, ring in enumerate(rings_from_ways(outer)):
+        outer, inner = (rings_from_ways([[nodes[n.get("ref")] for n in ways[m.get("ref")].findall("nd") if n.get("ref") in nodes]
+                                         for m in relation.findall("member")
+                                         if m.get("type") == "way" and m.get("role") == role and m.get("ref") in ways])
+                        for role in ("outer", "inner"))
+        for index, ring in enumerate(outer):
             suffix = "" if index == 0 else f"#{index + 1}"
-            features.append(_feature(f"relation/{relation.get('id')}{suffix}", kind, tags, ring, True))
+            # An inner ring may touch the outer one, so most of its points decide where it lies.
+            holes = [hole for hole in inner if sum(contains(ring, p) for p in hole) * 2 > len(hole)]
+            features.append(_feature(f"relation/{relation.get('id')}{suffix}", kind, tags, ring, True, holes))
     # An author's route is the whole route of its hole: the map's ways for that hole would be joined to it.
     authored = config.get("author_routes_lonlat", {})
     features = [feature for feature in features if feature["properties"]["kind"] != "hole"
@@ -200,6 +206,18 @@ def recipe_record(site_path, config):
     return record
 
 
+def edit_files(site_path, config):
+    """The recipe's local map edits (osm_edits, one folder or a list), in the order they are applied."""
+    folders = config.get("osm_edits") or []
+    edits = []
+    for edits_folder in (site_path.parent / name for name in ([folders] if isinstance(folders, str) else folders)):
+        found = sorted(edits_folder.glob("*.osc"))
+        if not found:
+            raise ValueError(f"The recipe's osm_edits folder {edits_folder} holds no .osc files.")
+        edits += found
+    return edits
+
+
 def map_data(site_path, config, folder):
     """The cached map extract, with the recipe's local edits applied over it when it names any.
 
@@ -207,21 +225,17 @@ def map_data(site_path, config, folder):
     fetch the map again (after the edits are uploaded, drop osm_edits from the recipe)."""
     xml = folder / "source.osm"
     cache(config["osm_url"], xml)
-    if not config.get("osm_edits"):
+    edits = edit_files(site_path, config)
+    if not edits:
         return xml, []
-    folders = config["osm_edits"] if isinstance(config["osm_edits"], list) else [config["osm_edits"]]
-    edits = []
-    for edits_folder in (site_path.parent / name for name in folders):
-        found = sorted(edits_folder.glob("*.osc"))
-        if not found:
-            raise ValueError(f"The recipe's osm_edits folder {edits_folder} holds no .osc files.")
-        edits += found
     edited = folder / "source-edited.osm"
     apply_osm_changes.write(xml, edits, edited)
     return edited, [path.name for path in edits]
 
 
 def build(site_path, config, folder):
+    course_validate.require_valid(course_validate.recipe_problems(config),
+                                  course_validate.edit_problems(edit_files(site_path, config)))
     folder.mkdir(parents=True, exist_ok=True)
     dem_urls = config.get("elevation_urls") or [config["elevation_url"]]
     terrain_sources = []
@@ -246,6 +260,7 @@ def build(site_path, config, folder):
         cache(url, folder / "aerial.jpg")
         (folder / "aerial.json").write_text(json.dumps(georeference, indent=2), encoding="utf-8")
     features, review = layout(xml, config)
+    course_validate.require_valid(course_validate.map_problems(features))
     # The joined tiles get their own scratch folder: everything left in stage moves into the source folder.
     with TemporaryDirectory(dir=folder) as workspace, TemporaryDirectory(dir=folder) as scratch:
         stage = Path(workspace)

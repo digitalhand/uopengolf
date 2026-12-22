@@ -19,7 +19,8 @@ RENUMBER = 100000
 ORDER = {"node": 1, "way": 2, "relation": 3}
 
 
-def _moved(value, offset):
+def moved(value, offset):
+    """An element ID or reference as numbered in the edited map: a new one is offset lower."""
     return str(int(value) - offset) if offset and int(value) < 0 else value
 
 
@@ -33,11 +34,11 @@ def apply_changes(base_path, change_paths):
         offset = number * RENUMBER
         for action in ET.parse(change).getroot():
             for el in action:
-                el.set("id", _moved(el.get("id"), offset))
+                el.set("id", moved(el.get("id"), offset))
                 for nd in el.findall("nd"):
-                    nd.set("ref", _moved(nd.get("ref"), offset))
+                    nd.set("ref", moved(nd.get("ref"), offset))
                 for member in el.findall("member"):
-                    member.set("ref", _moved(member.get("ref"), offset))
+                    member.set("ref", moved(member.get("ref"), offset))
                 key = (el.tag, el.get("id"))
                 counts[(action.tag, el.tag)] = counts.get((action.tag, el.tag), 0) + 1
                 if action.tag == "delete":

@@ -14,7 +14,20 @@ using namespace OpenFairwayBallDetail;
 
 FName AOpenFairwayBall::GetSurfaceTag(EOpenFairwaySurface Surface)
 {
-    return FName(*FString::Printf(TEXT("OpenFairway.Surface.%s"), SurfaceCatalog::GetName(ToCoreSurface(Surface))));
+    // Built once: a rolling ball looks the surface up every step, up to twice per surface.
+    static const TArray<FName> Tags = []
+    {
+        TArray<FName> Result;
+        for (uint8 Index = 0; Index < static_cast<uint8>(ESurface::Count); ++Index)
+        {
+            Result.Add(FName(*FString::Printf(TEXT("OpenFairway.Surface.%s"),
+                SurfaceCatalog::GetName(ToCoreSurface(static_cast<EOpenFairwaySurface>(Index))))));
+        }
+        return Result;
+    }();
+    const int32 Index = static_cast<int32>(Surface);
+    return Tags.IsValidIndex(Index) ? Tags[Index]
+        : FName(*FString::Printf(TEXT("OpenFairway.Surface.%s"), SurfaceCatalog::GetName(ToCoreSurface(Surface))));
 }
 
 FName AOpenFairwayBall::GetObstacleTag()

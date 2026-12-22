@@ -35,6 +35,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshCompiler.h"
+#include "Misc/SecureHash.h"
 #include "UObject/SavePackage.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, OpenGolfCourseEditor)
@@ -269,15 +270,29 @@ namespace
         return !Triangles.IsEmpty();
     }
 
-    /**
-     * A ground mesh for Preset. The detail area keeps only triangles on Preset (all of them when bPresorted) and matches
-     * the Landscape's height steps at its border; a course square (bTile) passes triangles already sorted by surface and
-     * has no Landscape beside it.
-     */
-    UStaticMesh* MakeMesh(const UOpenGolfTerrainDefinition& D, UOpenGolfSurfacePreset* Preset, const TArray<FVector2D>& Points,
-        const TArray<FIndex3i>& Triangles, const FString& PackageName, bool bTile = false, bool bPresorted = false)
+    template <typename T>
+    void HashValue(FMD5& Hash, const T& Value)
     {
-        FMeshDescription Description;
+        Hash.Update(reinterpret_cast<const uint8*>(&Value), sizeof(T));
+    }
+
+    /** Text into a content key, with its length, so that "ab" then "c" differs from "a" then "bc". */
+    void HashText(FMD5& Hash, const FString& Text)
+    {
+        const FTCHARToUTF8 Utf8(*Text);
+        Hash.Update(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+        HashValue(Hash, Utf8.Length());
+    }
+
+    /**
+     * The description of a ground mesh for Preset, false when it has no triangles. The detail area keeps only
+     * triangles on Preset (all of them when bPresorted) and matches the Landscape's height steps at its border; a course
+     * square (bTile) passes triangles already sorted by surface and has no Landscape beside it. Hash, when given, takes
+     * every vertex and corner.
+     */
+    bool DescribeMesh(const UOpenGolfTerrainDefinition& D, UOpenGolfSurfacePreset* Preset, const TArray<FVector2D>& Points,
+        const TArray<FIndex3i>& Triangles, FMeshDescription& Description, bool bTile, bool bPresorted, FMD5* Hash = nullptr)
+    {
         FStaticMeshAttributes Attributes(Description);
         Attributes.Register();
         auto Positions = Attributes.GetVertexPositions();
@@ -322,11 +337,23 @@ namespace
                 Signs[VI] = 1;
                 UVs.Set(VI, 0, FVector2f(V));
                 Corners.Add(VI);
+                if (Hash)
+                {
+                    HashValue(*Hash, ID.GetValue());
+                    HashValue(*Hash, Positions[ID]);
+                    HashValue(*Hash, Normals[VI]);
+                    HashValue(*Hash, Tangents[VI]);
+                    HashValue(*Hash, UVs.Get(VI, 0));
+                }
             }
             Description.CreatePolygon(Group, Corners);
         }
-        if (Description.Triangles().Num() == 0)
-            return nullptr;
+        return Description.Triangles().Num() > 0;
+    }
+
+    /** Saves Description as a ground mesh for Preset at PackageName; a course square (bTile) keeps its own normals. */
+    UStaticMesh* SaveMesh(FMeshDescription& Description, UOpenGolfSurfacePreset* Preset, const FString& PackageName, bool bTile)
+    {
         UPackage* Package = CreatePackage(*PackageName);
         auto* Mesh = NewObject<UStaticMesh>(Package, *FPackageName::GetLongPackageAssetName(PackageName), RF_Public | RF_Standalone);
         Mesh->GetStaticMaterials().Add(FStaticMaterial(Preset->Material, TEXT("Surface")));
@@ -351,6 +378,68 @@ namespace
         Mesh->GetBodySetup()->InvalidatePhysicsData();
         Mesh->GetBodySetup()->CreatePhysicsMeshes();
         return SaveAsset(Mesh) ? Mesh : nullptr;
+    }
+
+    UStaticMesh* MakeMesh(const UOpenGolfTerrainDefinition& D, UOpenGolfSurfacePreset* Preset, const TArray<FVector2D>& Points,
+        const TArray<FIndex3i>& Triangles, const FString& PackageName, bool bTile = false, bool bPresorted = false)
+    {
+        FMeshDescription Description;
+        return DescribeMesh(D, Preset, Points, Triangles, Description, bTile, bPresorted) ? SaveMesh(Description, Preset, PackageName, bTile) : nullptr;
+    }
+
+    /** One mesh of a course square: its asset name, its surface and its description. */
+    struct FTileMesh
+    {
+        FString Name;
+        UOpenGolfSurfacePreset* Preset = nullptr;
+        FMeshDescription Description;
+    };
+
+    /** Raise it when a square's meshes are built differently from the same content, so that every square gets a new folder. */
+    constexpr int32 TileMeshVersion = 1;
+
+    /** A course square's meshes, one per surface preset, and their content key (UOpenGolfTerrainBuilder::CourseTileKey). */
+    bool DescribeTile(const UOpenGolfTerrainDefinition& D, FIntPoint Tile, TArray<FTileMesh>& Meshes, FString& Key, FString& Error)
+    {
+        OpenGolfTerrainTiles::FTile Ground;
+        if (!OpenGolfTerrainTiles::Triangulate(D, Tile, Ground, Error))
+            return false;
+        TMap<UOpenGolfSurfacePreset*, TArray<FIndex3i>> Groups;
+        for (int32 I = 0; I < Ground.Triangles.Num(); ++I)
+            Groups.FindOrAdd(Ground.Surfaces[I]).Add(Ground.Triangles[I]);
+        FMD5 Hash;
+        HashValue(Hash, TileMeshVersion);
+        HashValue(Hash, TileDistanceFieldResolutionScale);
+        TSet<FString> Names;
+        for (const auto& [Preset, Triangles] : Groups)
+        {
+            const UOpenFairwayPhysicalMaterial* Physics = Preset ? Physical(Preset) : nullptr;
+            if (!Preset || !Preset->Material || !Physics)
+            {
+                Error = TEXT("A tile surface is missing its visual or physical material.");
+                return false;
+            }
+            // Two presets of one surface in a square (a tee and a fairway, say) get variants: SM_Fairway_Tile_0_0_02.
+            FString Name = OpenGolfAssetNames::TileMesh(SurfaceName(Preset), Tile);
+            for (int32 Number = 2; Names.Contains(Name); ++Number)
+                Name = OpenGolfAssetNames::TileMesh(SurfaceName(Preset), Tile) + TEXT("_") + OpenGolfAssetNames::Variant(Number);
+            Names.Add(Name);
+            FTileMesh& Mesh = Meshes.AddDefaulted_GetRef();
+            Mesh.Name = Name;
+            Mesh.Preset = Preset;
+            HashText(Hash, Name);
+            HashText(Hash, Preset->Material->GetPathName());
+            HashText(Hash, Physics->GetPathName());
+            if (!DescribeMesh(D, Preset, Ground.Points, Triangles, Mesh.Description, true, false, &Hash))
+            {
+                Error = TEXT("A tile surface has no triangles.");
+                return false;
+            }
+        }
+        uint8 Digest[16];
+        Hash.Final(Digest);
+        Key = BytesToHex(Digest, UE_ARRAY_COUNT(Digest));
+        return true;
     }
 }
 
@@ -720,7 +809,22 @@ bool UOpenGolfTerrainBuilder::ImportElevation(UOpenGolfTerrainDefinition* Defini
 }
 
 
-bool UOpenGolfTerrainBuilder::BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPoint Tile, const FString& OutputFolder, FString& Error)
+bool UOpenGolfTerrainBuilder::CourseTileKey(const UOpenGolfTerrainDefinition& Definition, FIntPoint Tile, FString& Key, FString& Error)
+{
+    TArray<FTileMesh> Meshes;
+    return DescribeTile(Definition, Tile, Meshes, Key, Error);
+}
+
+bool UOpenGolfTerrainBuilder::UpdateWaterZone(AOpenGolfTerrainArea* Area)
+{
+    if (!IsValid(Area) || !Area->GetWorld() || Area->GetWorld()->IsGameWorld())
+        return false;
+    AOpenGolfWaterBody::EnsureWaterZone(Area->GetWorld());
+    return true;
+}
+
+bool UOpenGolfTerrainBuilder::BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPoint Tile, const FString& OutputFolder, FString& Error,
+    bool bUpdateWaterZone)
 {
     if (!IsValid(Area) || !Area->Definition || !Area->GetWorld() || Area->GetWorld()->IsGameWorld() ||
         !FPackageName::IsValidLongPackageName(OutputFolder))
@@ -728,40 +832,37 @@ bool UOpenGolfTerrainBuilder::BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPo
         Error = TEXT("Select an editor terrain area with a definition and a valid content folder.");
         return false;
     }
-    OpenGolfTerrainTiles::FTile Ground;
-    if (!OpenGolfTerrainTiles::Triangulate(*Area->Definition, Tile, Ground, Error))
+    TArray<FTileMesh> Meshes;
+    FString Key;
+    if (!DescribeTile(*Area->Definition, Tile, Meshes, Key, Error))
     {
         // Python gets only None from a call that fails, so the reason goes to the log too.
         UE_LOG(LogTemp, Error, TEXT("OpenGolf course ground: %s"), *Error);
         return false;
     }
-    TMap<UOpenGolfSurfacePreset*, TArray<FIndex3i>> Groups;
-    for (int32 I = 0; I < Ground.Triangles.Num(); ++I)
-        Groups.FindOrAdd(Ground.Surfaces[I]).Add(Ground.Triangles[I]);
     const FName Tag(*OpenGolfAssetNames::TileTag(Tile));
-    // A new folder per build: the square's previous meshes stay intact until the map stops using them.
-    const FString Folder = OutputFolder / OpenGolfAssetNames::TileFolder(Tile, FGuid::NewGuid());
+    // Named by content: an unchanged square uses the meshes its last build saved, and a changed one gets a new folder, so
+    // the previous meshes stay intact until the map stops using them.
+    const FString Folder = OutputFolder / OpenGolfAssetNames::TileFolder(Tile, Key);
     TArray<TPair<UOpenGolfSurfacePreset*, UStaticMesh*>> Built;
-    TSet<FString> Names;
-    for (const auto& [Preset, Triangles] : Groups)
+    for (FTileMesh& Part : Meshes)
     {
-        if (!Preset || !Preset->Material || !Physical(Preset))
-        {
-            Error = TEXT("A tile surface is missing its visual or physical material.");
-            return false;
-        }
-        // Two presets of one surface in a square (a tee and a fairway, say) get variants: SM_Fairway_Tile_0_0_02.
-        FString Name = OpenGolfAssetNames::TileMesh(SurfaceName(Preset), Tile);
-        for (int32 Number = 2; Names.Contains(Name); ++Number)
-            Name = OpenGolfAssetNames::TileMesh(SurfaceName(Preset), Tile) + TEXT("_") + OpenGolfAssetNames::Variant(Number);
-        Names.Add(Name);
-        auto* Mesh = MakeMesh(*Area->Definition, Preset, Ground.Points, Triangles, Folder / Name, true);
+        const FString Package = Folder / Part.Name;
+        const FString Path = Package + TEXT(".") + Part.Name;
+        // A mesh deleted with its folder may linger until garbage collection: never reuse that one.
+        UStaticMesh* Mesh = FindObject<UStaticMesh>(nullptr, *Path);
+        if (!IsValid(Mesh))
+            Mesh = nullptr;
+        if (!Mesh && FPackageName::DoesPackageExist(Package))
+            Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn);
+        if (!Mesh)
+            Mesh = SaveMesh(Part.Description, Part.Preset, Package, true);
         if (!Mesh)
         {
             Error = TEXT("Could not save the new tile meshes.");
             return false;
         }
-        Built.Emplace(Preset, Mesh);
+        Built.Emplace(Part.Preset, Mesh);
     }
     Area->Modify();
     RemoveTagged(Area, Tag);
@@ -769,7 +870,8 @@ bool UOpenGolfTerrainBuilder::BuildCourseTile(AOpenGolfTerrainArea* Area, FIntPo
         SpawnGround(Area, Mesh, Preset, Tag, true, OpenGolfAssetNames::SurfaceFolder(SurfaceName(Preset)));
     Area->MarkPackageDirty();
     // New ground meshes are the water's ground too.
-    AOpenGolfWaterBody::EnsureWaterZone(Area->GetWorld());
+    if (bUpdateWaterZone)
+        AOpenGolfWaterBody::EnsureWaterZone(Area->GetWorld());
     return true;
 }
 

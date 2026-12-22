@@ -2,6 +2,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "Async/Future.h"
 #include "Containers/Ticker.h"
 #include "Dom/JsonObject.h"
 #include "OnlineTransport.h"
@@ -150,6 +151,7 @@ private:
     friend class FOpenGolfOnlineSessionTest;
     friend class FOpenGolfHostRestoreTest;
     friend class FOpenGolfOnlinePictureTest;
+    friend class FOpenGolfLocalWritesTest;
 #if WITH_DEV_AUTOMATION_TESTS
     friend struct FOpenGolfPermissionTestAccess;
     friend class FOpenGolfPlayerSettingsTest;
@@ -164,6 +166,8 @@ private:
     TFunction<OpenGolfOnline::EStoreResult(const FString&,const FString&)> TestCredentialWriter;
     FString TestLocalRoot;
     FTestPictureFetcher TestPictureFetcher;
+    /** Runs on the worker before each background write of the local file; a test holds the write with it. */
+    TFunction<void()> TestBeforeLocalWrite;
 #endif
     using FReply = OpenGolfOnline::FHttpResult;
     using FCompletion = OpenGolfOnline::FHttpCallback;
@@ -208,6 +212,21 @@ private:
     bool IsSessionRestoreBlocked() const;
     void LoadLocal();
     bool SaveLocal();
+    /** Waits for the local file's background writes, the last one included; true when the file is current. */
+    bool FinishLocalWrites();
+    /**
+     * Writes the local file on a worker, for saves the game makes often (each shot queued or uploaded). The contents
+     * are taken now; while a write runs, the newest contents wait for it and older ones are dropped. SaveLocal is for a
+     * save that must be on disk before the game goes on.
+     */
+    void SaveLocalSoon();
+    /** The local file's contents: the account, the pending shots and the cached profile. */
+    FString LocalContents() const;
+    /** Records a write of the local file: a failure warns and is retried by Tick. Returns Ok. */
+    bool NoteLocalWrite(bool Ok);
+    void StartLocalWrite(FString Contents);
+    /** Takes a finished background write's result and starts the write that waited for it. */
+    void PollLocalWrite();
     void CloseBrowser();
     void ProcessPlayerRequests();
     /** Queues the clubs in Carry whose averages are missing or were loaded at another shot count; forgets unlisted clubs. */
@@ -286,4 +305,7 @@ private:
     bool bSigningIn = false, bRefreshing = false, bLoading = false, bUploading = false, bDeleting = false;
     bool bCarryRequested = false, bHistoryRequested = false;
     bool bLocalWriteFailed = false, bStopped = false;
+    /** The background write of the local file, and the newest contents waiting for it; see SaveLocalSoon. */
+    TFuture<bool> LocalWrite;
+    TOptional<FString> PendingLocalWrite;
 };

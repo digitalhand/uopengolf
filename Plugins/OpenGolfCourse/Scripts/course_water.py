@@ -204,8 +204,10 @@ def rebuild_squares(area, root, tiles):
         for col, row in tiles:
             task.enter_progress_frame(1)
             # A bool function with an out parameter gives None when it fails, and otherwise its (empty) error.
-            if ue.OpenGolfTerrainBuilder.build_course_tile(area, ue.IntPoint(col, row), names.generated_tiles(root)) is None:
+            if ue.OpenGolfTerrainBuilder.build_course_tile(area, ue.IntPoint(col, row), names.generated_tiles(root), False) is None:
                 raise RuntimeError(f'Could not rebuild the ground square {col},{row}')
+    # Once, after the last square, rather than after each one.
+    ue.OpenGolfTerrainBuilder.update_water_zone(area)
 
 
 def pond_material():

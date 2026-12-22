@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "UI/Common/HeldText.h"
 #include "Widgets/SCompoundWidget.h"
 
 class UOpenGolfOnlineSubsystem;
@@ -36,4 +37,5 @@ private:
     TWeakObjectPtr<UOpenGolfOnlineSubsystem> Online;
     TAttribute<FString> Name;
     TAttribute<UTexture2D*> Texture;
+    FHeldText NameText, InitialText;
 };

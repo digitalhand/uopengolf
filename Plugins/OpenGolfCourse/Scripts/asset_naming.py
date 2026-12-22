@@ -140,7 +140,6 @@ def texture(name, role, *descriptors):
 # island_tree_02_leaves is the leaves and island_tree_02 alone is the trunk.
 SOURCE_ASSETS = {
     "mojavedesertplum": "MojaveDesertPlum",
-    "mexicanfanpalm": "MexicanFanPalm",
     "mexicanfanpalmv2": "MexicanFanPalmV2",
     "blueoak01": "BlueOak01",
     "jacaranda_tree_trunk": "Jacaranda_Trunk",

@@ -85,7 +85,10 @@ trust cached profile data as a login credential or send ID tokens to the API.
 
 The profile and pending shots are stored under the platform's user settings
 folder in `UOpenGolf/Online/player.json`, without credentials. Writes replace the
-file atomically; Linux files are private to the current user. An unreadable file
+file atomically; Linux files are private to the current user. A shot saved or uploaded
+is written on a worker thread, in order: while one write runs, only the newest queue
+waits for it. A write that must be on disk first (before a history deletion, at sign-in
+and sign-out, and when the game closes) waits for the worker. An unreadable file
 is preserved with a `.corrupt-…` suffix. The queue holds up to 5,000 shots and sends
 batches of at most 100. Network failures and rate limits keep pending data; invalid
 batches are divided to isolate rejected records. Switching accounts clears the

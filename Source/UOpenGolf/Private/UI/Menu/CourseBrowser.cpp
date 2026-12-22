@@ -81,6 +81,8 @@ void SCourseBrowser::Construct(const FArguments& Args)
             Downloads->Refresh();
         }
     }
+    if (Subsystem)
+        PreviewHandle = Subsystem->OnPreviewLoaded.AddSP(this, &SCourseBrowser::RebuildCards);
     if (Subsystem && !Subsystem->IsLoaded())
         LoadedHandle = Subsystem->OnCoursesLoaded.AddSP(this, &SCourseBrowser::RebuildCards);
     else
@@ -91,7 +93,10 @@ SCourseBrowser::~SCourseBrowser()
 {
     if (Downloads.IsValid()) Downloads->Changed.Remove(DownloadHandle);
     if (UGolfCourseSubsystem* Subsystem = Courses.Get())
+    {
         Subsystem->OnCoursesLoaded.Remove(LoadedHandle);
+        Subsystem->OnPreviewLoaded.Remove(PreviewHandle);
+    }
 }
 
 void SCourseBrowser::RebuildCards()

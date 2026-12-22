@@ -12,8 +12,10 @@ Status, 2026-12-03:
   - The owner chose to bake blades over all 18 holes, as Training's are, instead of runtime placement.
   - `ApplyCourseTurf.py --blades` does it; see [section 6](#6-blades).
   - Baked on 2026-12-03: 4,430,681 blades in 175 square actors. The map grew from 1.5 MB to 574 MB.
+  - **Since 2026-12-21 the blades are placed while playing** (the project audit's phase 4): the same presets and
+    scatter, by square round play. The map is 7.2 MB again. See [section 6](#6-blades).
 - **Tests and docs.** The docs are updated, and `UOpenGolf.Course.Terrain.CourseTurf` tests the bake. Captures,
-  shimmer and GPU time on the baked course are next.
+  shimmer and GPU time on the course are next.
 - **Details.** See [As built](#as-built--2026-12-01) and
   [Phase status](../PhasesStatus.md#hunter-ranch-turf-ground-look-and-hole-1-blade-preview--2026-12-01).
 
@@ -328,8 +330,18 @@ The static switch planned earlier, `UseSavannaGround` on `M_CutTurfRough`, is no
 
 ## 6. Blades
 
-Decided on 2026-12-03: bake blades over the whole course into the map. The decision of 2026-12-01, runtime placement
-per 64 m square near the current hole, is kept below for its measurements.
+**Since 2026-12-21: placed while playing.** The project audit chose runtime placement for every course, with the
+owner's approval, once a prototype on Campestre's hole 1 matched the bake. It matched to 0.04 cm, looked the same and
+showed no pop-in or hitches. The recipe's turf block has `"blades": "runtime"`.
+- `FOpenGolfTurfStreamer` places the same presets with the same scatter, by 64 m square round the camera, the ball, the
+  hole and the next tee ([OpenGolfCourse reference](../../Plugins/OpenGolfCourse/Docs/Reference.md#course-turf-placed-while-playing)).
+- The ground comes from the squares' collision triangles instead of traces, so the "ground traces" limit below is
+  gone, and a Course Designer edit or rebuild needs no new bake.
+- `ApplyCourseTurf.py --course HunterRanch --blades` took out the 177 baked actors and set the presets on the terrain
+  area. The map went from 599 MB to 7.2 MB.
+
+What follows is the bake of 2026-12-03, kept for its measurements. The decision of 2026-12-01, runtime placement per
+64 m square near the current hole, is kept below it.
 
 **Built (2026-12-03).**
 - **Code.** `UOpenGolfTerrainBuilder::PlaceCourseTurf` scatters every 64 m square that has play within reach, on
@@ -463,10 +475,13 @@ Options:
      request. `--preview-hole 1` places it again.
    - Done (2026-12-03): the whole-course bake (`--blades`) and its test, instead of runtime placement, and the bake on
      the map (4.43 million blades).
+   - Done (2026-12-21): placed while playing (the project audit's phase 4), replacing the bake; see
+     [section 6](#6-blades).
    - Next:
      - captures from tee to green, checking a known landmark on each side against the aerial;
      - shimmer and GPU time;
      - instances and timings on holes 1, 9 and 12.
-4. **Whole course**, then pack size and Windows.
+4. **Whole course**, then pack size and Windows. The Windows pack, with blades placed while playing, is 144 MB
+   (2026-12-21).
 
 Each phase ends with the checks in the [recipe](../CourseTurf.md#validate).

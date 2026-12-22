@@ -17,6 +17,8 @@ enum class ECourseLoadStage : uint8
     Hole,
     /** Loads the level started in the background. */
     Assets,
+    /** The turf blades round the tee and along the hole, for a course that places them while playing (FOpenGolfTurfStreamer). */
+    Turf,
     /** Shader and pipeline compiles; until they finish the first frames hitch or draw placeholders. */
     Shaders,
     /** Texture streaming, so the course does not sharpen in front of the player. */

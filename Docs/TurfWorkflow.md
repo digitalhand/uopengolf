@@ -76,7 +76,8 @@ A map drawn with spline boundaries regenerates its turf after each finished edit
   own random stream, so a patch places exactly the tiles a full placement would.
 - A larger tile that crosses the line is split into smaller tiles rather than dropped. The smallest overlap it by 5 cm.
 - The green fringe's meshes have no root offsets. `MI_TurfCollarBlades` masks their pixels at the mowing line, and
-  `DA_TurfCollarGrass` overlaps only onto the green, by 5 cm. Bake the blades again after changing this overlap.
+  `DA_TurfCollarGrass` overlaps only onto the green, by 5 cm. Bake the blades again after changing this overlap; a
+  course that places its blades while playing takes the new overlap as it is.
 - Tee boxes are their own kind, `teebox`: ground cut 6, the tee colour and fairway blades.
 
 ## Training turf sample — 2026-11-30
@@ -111,7 +112,8 @@ starting numbers were studied from OpenTeeGolf's Unreal turf (GPL-3.0); none of 
 ### Run it
 
 These steps rebuild the shared assets and the open level's placement. Open the level with Play stopped. Courses built in
-squares get their blades from `ApplyCourseTurf.py --blades` instead ([Course turf](CourseTurf.md#a-course-built-in-squares)).
+squares place their blades while playing, or bake them with `ApplyCourseTurf.py --blades` (a practice range), instead
+([Course turf](CourseTurf.md#a-course-built-in-squares)).
 
 ```text
 blender --background --python Plugins/OpenGolfSavanna/Scripts/blender/ExportCutTurf.py -- --rooted
@@ -262,7 +264,7 @@ The art root is resolved by `Plugins/OpenGolfCourse/Scripts/art_root.py`: an exp
 | `<art root>/CutTurf/CutTurf-<time>*.blend` | Backups. `.blend1` is Blender's rolling copy, not a backup |
 | `<art root>/CutTurf/Bakes/` | Height-bake intermediates |
 | `Saved/AssetImport/OpenGolfSavanna/CutTurf/` | FBX and PNG files ready for Unreal, and `export.json` |
-| `Saved/TurfAssetBackups/`, `Saved/TerrainBackups/` | Copies of assets and maps the scripts replaced |
+| `Saved/TurfAssetBackups/`, `Saved/TerrainBackups/` | Copies of assets and maps the scripts replaced. Each script keeps its newest three backups (`backups.py`); older ones, and any backup it did not finish, stay until you delete them |
 | `/OpenGolfSavanna/CutTurf/` | The Unreal assets: `Meshes/<Family>`, `Textures/<Family>`, `Materials`, `Presets`, `FoliageTypes/<Family>` |
 
 `Saved/` and the art root are local and not in Git. A fresh checkout needs the source from the owner's art storage, or a newly

@@ -134,6 +134,7 @@
     "tee_slope": 0.01
   },
   "turf": {
+    "blades": "runtime",
     "bake_from_layout": true,
     "mowing_collection": "/OpenGolfSavanna/CutTurf/Materials/MPC_TurfMowing",
     "native_sand": "Ground079L"

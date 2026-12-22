@@ -141,7 +141,11 @@ public:
 #endif
 
     /** The hole being played; strokes are only counted in Hole mode. */
-    const FOpenGolfHoleRound& GetHoleRound() const { return Card.Players.IsEmpty() ? PracticeHole : Card.Players[Card.Active].Holes.FindChecked(GetHoleNumber()).Score; }
+    const FOpenGolfHoleRound& GetHoleRound() const
+    {
+        const OpenGolfPlay::FScoredHole* Hole = Card.FindActiveHole(GetHoleNumber());
+        return Hole ? Hole->Score : PracticeHole;
+    }
 
     /**
      * Places the ball at rest on the ground at Location to practise from there (Training only), aimed at the cup. It
@@ -295,6 +299,8 @@ private:
     FTimerHandle AddressTimer;
     EOpenGolfPlayMode PlayMode = EOpenGolfPlayMode::Range;
     void ActivateCourseHole();
+    /** Holed: the turf round the next hole's tee is placed while the hole-out banner shows. */
+    void PrepareNextHole();
     /** The layout index of the hole being played. */
     int32 HoleIndex = 0;
     /** Layout indices in play order, from the round's setup; empty for a course without a layout. */

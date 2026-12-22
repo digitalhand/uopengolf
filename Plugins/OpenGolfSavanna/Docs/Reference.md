@@ -71,7 +71,7 @@ clearance sizes from it, and `test_map_building_standard.py` checks `course_layo
 
 ## Trees and wind
 
-`Trees/` holds a blue oak and a Mexican fan palm, and `Vegetation/Shrubs/` a Mojave desert plum. Each tree has a hidden
+`Trees/` holds a blue oak and a Mexican fan palm (`MexicanFanPalmV2`), and `Vegetation/Shrubs/` a Mojave desert plum. Each tree has a hidden
 wood mesh that blocks the ball and a crown volume that slows it
 ([Tree collision](../../../Docs/CourseDesign/course_vegetation.md)).
 

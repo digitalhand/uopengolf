@@ -44,6 +44,17 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(ring[0], ring[-1])
         self.assertEqual(len(ring), 5)
 
+    def test_inner_ways_are_kept_as_holes_of_the_outer_ring_they_lie_in(self):
+        rings = self.by_id["relation/20"]["geometry"]["coordinates"]
+        self.assertEqual(rings[1:], [[[0.2, 0.2], [0.4, 0.2], [0.4, 0.4], [0.2, 0.2]]])
+        # Two outer rings: the island belongs to the one round it.
+        apart = OSM.replace('<way id="10">', """<node id="8" lon="2" lat="0"/><node id="9" lon="3" lat="0"/><node id="16" lon="3" lat="1"/>
+  <way id="16"><nd ref="8"/><nd ref="9"/><nd ref="16"/><nd ref="8"/></way><way id="10">""").replace('<member type="way" ref="10" role="outer"/>',
+                            '<member type="way" ref="16" role="outer"/><member type="way" ref="10" role="outer"/>')
+        collection, _ = layout(io.StringIO(apart), CONFIG)
+        holes = {f["id"]: len(f["geometry"]["coordinates"]) - 1 for f in collection["features"] if f["id"].startswith("relation/20")}
+        self.assertEqual(holes, {"relation/20": 0, "relation/20#2": 1})
+
     def test_ponds_are_water_and_the_boundary_is_marked(self):
         self.assertEqual(self.by_id["way/13"]["properties"]["kind"], "water")
         self.assertEqual(self.by_id["way/15"]["properties"]["kind"], "course_boundary")

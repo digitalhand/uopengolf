@@ -144,7 +144,8 @@ listed in `course_turf.COURSES` (map and source folder). The course gets child i
 
    ```json
    "turf": {"surface_presets": {"rough": "/<Course>/Turf/Presets/DA_<Course>_TurfRough.DA_<Course>_TurfRough", ...},
-            "mowing_collection": "/OpenGolfSavanna/CutTurf/Materials/MPC_TurfMowing"}
+            "mowing_collection": "/OpenGolfSavanna/CutTurf/Materials/MPC_TurfMowing",
+            "blades": "runtime"}
    ```
 
    Then prepare and build the course again. `build_course.py` reads the block through `course_recipe_turf.py`, so
@@ -152,13 +153,25 @@ listed in `course_turf.COURSES` (map and source folder). The course gets child i
    sand. The base game always cooks the kit, so a course pack can use it. Any preset from elsewhere must also be in the
    base game or in the course plugin (see [Course packs](Releases.md#course-packs)).
 4. **Mowing.** The range writes each hole's tee-to-cup direction when the hole starts (`SetCourseHole`).
-5. **Blades.** Bake them into the map (decided 2026-12-03):
-   `py ".../ApplyCourseTurf.py" --course <Course> --blades`.
-   - **Presets.** It places `course_turf.BLADE_PRESETS` over the whole course with the course's blade materials
+5. **Blades.** The recipe's `"blades"` says how they are made (`course_recipe_turf.blades`):
+   `py ".../ApplyCourseTurf.py" --course <Course> --blades` follows it, and saves the map.
+   - **Presets.** Either way the blades are `course_turf.BLADE_PRESETS` with the course's blade materials
      (`course_turf.blade_remap`). These are the shared presets as judged on Hunter Ranch on 2026-12-01.
      - The tee box preset is left out, because tee pads keep every blade off.
      - The edge-folded collar is replaced by the unbound collar, because the course has no spline boundaries to fold
        along.
+   - **`"runtime"` (Campestre and Hunter Ranch, since 2026-12-21).** The terrain area keeps the presets and materials
+     (`TurfPresets`, `TurfMaterials`), and the game places the blades by 64 m square round the camera, the ball and the
+     hole while it runs (`FOpenGolfTurfStreamer`, see the
+     [OpenGolfCourse reference](../Plugins/OpenGolfCourse/Docs/Reference.md#course-turf-placed-while-playing)). The
+     map holds none: Campestre's went from 951 MB to 14.5 MB, Hunter Ranch's from 599 MB to 7.2 MB.
+     - `--blades` sets the presets and takes out any baked blades. `build_course.py` sets them itself, and a Course
+       Designer edit needs nothing more, because the blades follow the ground as it is.
+     - The loading screen waits for the blades round the first tee and along the hole ("Placing the grass", about
+       6 s on Campestre).
+     - A practice range can't: only the bake keeps its blades to its own surfaces.
+   - **`"baked"` (the default; Training).** Everything below is about baked blades. `--bake-blades` bakes them whatever
+     the recipe says, to compare.
    - **Actors.** Each 64 m square with blades becomes one actor, `CourseTurf_Tile_<x>_<y>`, in the Outliner folder
      `Terrain/CourseTurf`. The range's 3D grass switch hides them. The run saves the map.
    - **Ground.** Blades are grounded by traces, which answer only once the map has ticked after opening.

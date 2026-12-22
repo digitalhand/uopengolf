@@ -58,6 +58,8 @@ private:
     TWeakObjectPtr<UCourseDownloads> Downloads;
     FDelegateHandle DownloadHandle;
     FDelegateHandle LoadedHandle;
+    /** Rebuilds the cards when a course added while the menu is open gets its preview. */
+    FDelegateHandle PreviewHandle;
     TSharedPtr<SWrapBox> Cards;
     TSharedPtr<STextBlock> InstalledCount;
     /** Brushes the card images point at, so stable addresses; the subsystem keeps their textures loaded. */

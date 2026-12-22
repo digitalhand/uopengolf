@@ -11,11 +11,13 @@ namespace CourseLoad
         switch (Stage)
         {
         case ECourseLoadStage::Map: return 0.5f;
+        // The other half, shared by the stages after the level.
         case ECourseLoadStage::Hole:
         case ECourseLoadStage::Assets:
+        case ECourseLoadStage::Turf:
         case ECourseLoadStage::Shaders:
         case ECourseLoadStage::Textures:
-        case ECourseLoadStage::HoleMap: return 0.1f;
+        case ECourseLoadStage::HoleMap: return 0.5f / (StageCount - 1);
         default: return 0.0f;
         }
     }
@@ -36,6 +38,8 @@ namespace CourseLoad
         {
         case ECourseLoadStage::Hole: return 10.0;
         case ECourseLoadStage::Assets: return 8.0;
+        // A hole's squares take a few seconds on the workers; a slow machine starts with the rest still coming.
+        case ECourseLoadStage::Turf: return 12.0;
         case ECourseLoadStage::Shaders: return 8.0;
         // An over-budget streaming pool always wants more, so this one is short.
         case ECourseLoadStage::Textures: return 4.0;
@@ -52,6 +56,7 @@ namespace CourseLoad
         case ECourseLoadStage::Map: return NSLOCTEXT("CourseLoading", "Map", "Loading the course");
         case ECourseLoadStage::Hole: return FText::Format(NSLOCTEXT("CourseLoading", "Hole", "Setting up hole {0}"), FText::AsNumber(HoleNumber));
         case ECourseLoadStage::Assets: return NSLOCTEXT("CourseLoading", "Assets", "Loading course assets");
+        case ECourseLoadStage::Turf: return NSLOCTEXT("CourseLoading", "Turf", "Placing the grass");
         case ECourseLoadStage::Shaders: return NSLOCTEXT("CourseLoading", "Shaders", "Preparing shaders");
         case ECourseLoadStage::Textures: return NSLOCTEXT("CourseLoading", "Textures", "Streaming textures");
         case ECourseLoadStage::HoleMap: return NSLOCTEXT("CourseLoading", "HoleMap", "Drawing the hole map");

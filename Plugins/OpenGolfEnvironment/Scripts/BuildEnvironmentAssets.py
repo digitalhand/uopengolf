@@ -3,7 +3,6 @@
 from pathlib import Path
 import shutil
 import sys
-from tempfile import mkdtemp
 
 import unreal
 
@@ -26,11 +25,12 @@ def build(*, refresh_clouds=False):
             volumes[name] = texture
         if not new_material:
             project = Path(unreal.Paths.project_dir())
-            backup_root = project / 'Saved/AssetBackups/Environment'
-            backup_root.mkdir(parents=True, exist_ok=True)
-            backup = Path(mkdtemp(prefix='CloudMaterial-', dir=backup_root))
+            sys.path.insert(0, str(project / 'Plugins/OpenGolfCourse/Scripts'))
+            import backups
+            backup = backups.new_folder(project / 'Saved/AssetBackups/Environment', 'cloud-material')
             source = project / 'Plugins/OpenGolfEnvironment/Content/Materials/M_Clouds.uasset'
             shutil.copy2(source, backup / source.name)
+            backups.finish(backup, log=unreal.log)
             lib.delete_all_material_expressions(material)
         material.set_editor_property('material_domain', unreal.MaterialDomain.MD_VOLUME)
         material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_ADDITIVE)

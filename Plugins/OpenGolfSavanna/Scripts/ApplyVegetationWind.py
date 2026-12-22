@@ -10,7 +10,8 @@ Scoped and repeatable:
     sized for its largest instance
   - lets the open map's placed meshes and the vegetation presets run that motion
 Placement, textures and tuning are untouched. Every existing asset it saves, and the map, is copied to
-Saved/VegetationWindBackups/<time>/ first; only what it changed is saved. Run with the map whose trees to update open,
+Saved/VegetationWindBackups/<time>-vegetation-wind/ first, and the newest three of those stay (backups.py); only what
+it changed is saved. Run with the map whose trees to update open,
 saved, and Play stopped, after rebuilding DebugGame (UOpenGolfWindSubsystem, bWindMotion).
 --keep-map-unsaved accepts a map with unsaved changes and leaves saving it to you: the components
 change in the open map, and your edits and these save together.
@@ -18,7 +19,6 @@ change in the open map, and your edits and these save together.
 presets and map alone: enough after a change to vegetation_wind.py or the assignments' sizes and scales.
 The importers call apply_materials() so a re-import keeps the motion.
 """
-from datetime import datetime
 from pathlib import Path
 import importlib
 import shutil
@@ -29,6 +29,7 @@ import unreal as ue
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import savanna_assets as s
+import backups  # noqa: E402  OpenGolfCourse/Scripts, on the path savanna_assets sets.
 import vegetation_wind_assignments as assign
 
 # savanna_assets is reloaded only when this runs as a script: reloading it reloads course_assets, which
@@ -78,13 +79,14 @@ def disk_file(package):
 
 
 def backup(packages):
-    folder = s.PROJECT / "Saved/VegetationWindBackups" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder = backups.new_folder(s.PROJECT / "Saved/VegetationWindBackups", "vegetation-wind")
     for package in packages:
         source = disk_file(package)
         if source:
             target = folder / source.relative_to(s.PROJECT)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
+    backups.finish(folder, log=ue.log)
     ue.log(f"VEGETATION_WIND_BACKUP {folder}")
     return folder
 
@@ -123,9 +125,10 @@ def add_hooks():
 
 
 def apply_materials(only=None):
-    """Set the listed material instances' profiles (all, or those among the paths in only); returns their paths."""
+    """Set the listed material instances' profiles (all, or those among the paths in only), leaving out those of courses
+    that are not installed; returns their paths."""
     done = []
-    for path, entry in assign.MATERIALS.items():
+    for path, entry in assign.installed(MOUNTS).items():
         if only is not None and path not in {assign.package_path(item) for item in only}:
             continue
         sizes = [wind.mesh_size_cm(s.required(mesh)) for mesh in entry.size_meshes]
@@ -139,7 +142,7 @@ def apply_materials(only=None):
 
 def apply_profiles_only():
     """Rebuild the wind function and set the listed instances' profiles; nothing placed changes."""
-    backup([wind.MPC, wind.FUNCTION] + list(assign.MATERIALS))
+    backup([wind.MPC, wind.FUNCTION] + list(assign.installed(MOUNTS)))
     with s.savanna_helpers():
         wind.wind_function()
         materials = apply_materials()
@@ -153,7 +156,7 @@ def main(keep_map_unsaved=False, materials_only=False):
         return
     open_map = map_package(world)
     presets, components = wind_presets(), wind_components(world)
-    backup(list(PARENTS) + list(assign.MATERIALS) + [p.get_outermost().get_name() for p, _ in presets] + [open_map])
+    backup(list(PARENTS) + list(assign.installed(MOUNTS)) + [p.get_outermost().get_name() for p, _ in presets] + [open_map])
     with s.savanna_helpers():
         wind.wind_function()
         add_hooks()

@@ -98,7 +98,8 @@ name as it is:
   nobody edits it by hand, and `generated_folders.py` can remove builds that nothing uses any more.
   - Terrain built whole: `Build_<GUID>/SM_Surface_<NN>`.
   - Vegetation runs: `Vegetation_<GUID>`.
-  - Course ground: `<course>/Generated/Tiles/Tile_<x>_<y>_<GUID>/SM_<Surface>_Tile_<x>_<y>`.
+  - Course ground: `<course>/Generated/Tiles/Tile_<x>_<y>_<key>/SM_<Surface>_Tile_<x>_<y>`. The key is a 32-digit hash
+    of the square's content, so an unchanged square keeps its folder.
   - The land round a course: `Backdrop_<GUID>/SM_Backdrop_<ring>_<x>_<y>`.
   - Lakes are water bodies in the map, not generated assets. Courses built before them kept lake meshes in
     `<course>/Generated/Water/Water_<GUID>/SM_Lake_<NN>`; `MigrateCourseWater.py` removes them.
@@ -117,7 +118,7 @@ Plugins/HunterRanch/Content/
     L_HunterRanch                  the course map
     DA_HunterRanch                 course definition (ID, holes, tees, boundary)
     DA_HunterRanch_Terrain         terrain definition (elevation, regions, water beds)
-    Generated/Tiles/Tile_<x>_<y>_<GUID>/SM_<Surface>_Tile_<x>_<y>
+    Generated/Tiles/Tile_<x>_<y>_<key>/SM_<Surface>_Tile_<x>_<y>
   Vegetation/Trees/BP_Tree_IslandTree02, IslandTree02/{Materials,Meshes,Textures}
 ```
 

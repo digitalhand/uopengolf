@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 import unittest
 
-from course_recipe_turf import mowing_collection, native_sand, surface_presets
+from course_recipe_turf import blades, mowing_collection, native_sand, surface_presets
 
 KIT = {"rough": "/OpenGolfCourse/Surfaces/DA_Rough", "green": "/OpenGolfCourse/Surfaces/DA_Green"}
 
@@ -19,6 +19,17 @@ class RecipeTurfTests(unittest.TestCase):
         for value in ("", "Ground 079", "/OpenGolfSavanna/Ground/Textures/Ground079L", 79, ["Ground079L"]):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "native sand"):
                 native_sand({"turf": {"native_sand": value}})
+
+    def test_blades_are_baked_unless_the_recipe_places_them_while_playing(self):
+        self.assertEqual(blades({}), "baked")
+        self.assertEqual(blades({"turf": {"bake_from_layout": True}}), "baked")
+        self.assertEqual(blades({"turf": {"blades": "baked"}}), "baked")
+        self.assertEqual(blades({"turf": {"blades": "runtime"}}), "runtime")
+
+    def test_an_unknown_blade_mode_is_refused(self):
+        for value in ("", "Runtime", "streamed", True, None, ["runtime"]):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "blades"):
+                blades({"turf": {"blades": value}})
 
     def test_presets_for_unknown_surfaces_are_refused(self):
         with self.assertRaisesRegex(ValueError, "unknown surfaces"):

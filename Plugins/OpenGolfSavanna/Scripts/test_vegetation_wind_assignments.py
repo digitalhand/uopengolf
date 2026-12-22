@@ -64,12 +64,18 @@ class AssignmentsTest(unittest.TestCase):
             self.assertEqual((wind.profile, wind.flutter, wind.size_meshes), ("BroadleafTree", part == "Leaves", assign.PLUM))
 
     def test_mexican_fan_palm_moves_only_the_visible_mesh_and_flutters_only_fronds(self):
-        self.assertEqual(assign.mesh_wind_distance_m(assign.PALM[0]), 150.0)
+        self.assertEqual(assign.mesh_wind_distance_m(assign.PALM_V2[0]), 150.0)
         for suffix in ("_Collision", "_Canopy"):
-            self.assertIsNone(assign.mesh_wind_distance_m(assign.PALM[0] + suffix))
+            self.assertIsNone(assign.mesh_wind_distance_m(assign.PALM_V2[0] + suffix))
         for part in ("Fronds", "Petioles", "LeafBases", "Trunk"):
-            wind = assign.MATERIALS[f"{assign.MEXICAN_FAN_PALM}/Materials/MI_MexicanFanPalm_{part}"]
-            self.assertEqual((wind.profile, wind.flutter, wind.size_meshes), ("BroadleafTree", part == "Fronds", assign.PALM))
+            wind = assign.MATERIALS[f"{assign.MEXICAN_FAN_PALM_V2}/Materials/MI_MexicanFanPalmV2_{part}"]
+            self.assertEqual((wind.profile, wind.flutter, wind.size_meshes), ("BroadleafTree", part == "Fronds", assign.PALM_V2))
+
+    def test_a_course_that_is_not_installed_is_left_out(self):
+        shared = {path for path in assign.MATERIALS if path.startswith("/OpenGolfSavanna/")}
+        self.assertEqual(set(assign.installed({"/Game/", "/OpenGolfSavanna/"})), shared)
+        self.assertEqual(assign.installed({"/OpenGolfSavanna/", "/HunterRanch/"}), assign.MATERIALS)
+        self.assertLess(len(shared), len(assign.MATERIALS))
 
     def test_hunter_ranch_tree_sways_and_its_helpers_stay_still(self):
         self.assertEqual(assign.mesh_wind_distance_m(f"{assign.ISLAND_TREE}/Meshes/SM_IslandTree02"), 150.0)
@@ -82,7 +88,7 @@ class AssignmentsTest(unittest.TestCase):
         self.assertGreaterEqual(leaves.max_scale, assign.ISLAND_TREE_MAX_SCALE)
 
     def test_object_paths_match_their_package(self):
-        self.assertEqual(assign.mesh_wind_distance_m(f"{assign.PALM[0]}.SM_MexicanFanPalm"), 150.0)
+        self.assertEqual(assign.mesh_wind_distance_m(f"{assign.PALM_V2[0]}.SM_MexicanFanPalmV2"), 150.0)
 
 
 if __name__ == "__main__":

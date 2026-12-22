@@ -65,10 +65,14 @@ namespace OpenGolfAssetNames
         return FString::Printf(TEXT("Tile_%d_%d"), Tile.X, Tile.Y);
     }
 
-    /** One build of a ground square: Tile_<x>_<y>_<GUID>. A new folder per build keeps the previous meshes intact. */
-    inline FString TileFolder(FIntPoint Tile, const FGuid& Build)
+    /**
+     * The folder of a ground square's meshes: Tile_<x>_<y>_<Key>, Key being the square's 32-digit content key
+     * (UOpenGolfTerrainBuilder::CourseTileKey). A changed square goes to a new folder, which keeps the previous meshes
+     * intact; an unchanged one finds its meshes where its last build saved them.
+     */
+    inline FString TileFolder(FIntPoint Tile, const FString& Key)
     {
-        return TileTag(Tile) + TEXT("_") + Build.ToString(EGuidFormats::Digits);
+        return TileTag(Tile) + TEXT("_") + Key;
     }
 
     /** A ground square's mesh for one surface, and the label of the actor showing it: SM_Rough_Tile_0_-10. */

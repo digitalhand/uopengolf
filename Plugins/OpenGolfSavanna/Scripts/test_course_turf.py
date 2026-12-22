@@ -2,6 +2,7 @@
 """A course's baked blades come from Training's presets and wear only the course's own blade materials."""
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -107,10 +108,49 @@ class PracticeRangeTurfTest(unittest.TestCase):
                          {'bare|bare/1', 'rough|way/1', 'fairway|way/2', 'rough|way/4', 'tee|way/5', 'green|way/6',
                           'tee|tee/1/Blue'})
 
+    def test_a_course_places_its_blades_as_its_recipe_says(self):
+        self.assertEqual(turf.blade_mode({}), 'baked')
+        self.assertEqual(turf.blade_mode({'turf': {'blades': 'runtime'}}), 'runtime')
+
+    def test_a_practice_range_bakes_its_blades(self):
+        # Only the bake keeps a range's blades to its own surfaces (blade_regions).
+        practice = {'practice_range': {'own_regions': ['way/1']}}
+        self.assertEqual(turf.blade_mode(practice), 'baked')
+        with self.assertRaisesRegex(ValueError, 'practice range'):
+            turf.blade_mode({**practice, 'turf': {'blades': 'runtime'}})
+
+    def test_the_committed_recipes_say_how_their_blades_are_made(self):
+        # Training's range keeps its bake; the courses place theirs while playing.
+        self.assertEqual({course: turf.blade_mode(turf.recipe(course)) for course in turf.COURSES},
+                         {'CampestreSanJose': 'runtime', 'HunterRanch': 'runtime', 'TrainingRange': 'baked'})
+
     def test_every_region_of_a_course_takes_blades(self):
         layout = self.layout()
         layout.pop('practice_range')
         self.assertIsNone(turf.blade_regions(layout))
+
+    def test_every_course_with_a_recipe_is_a_course_the_turf_tools_know(self):
+        with TemporaryDirectory() as scratch:
+            for name in ('NineHoles.json', 'Desert.json', 'README.md'):
+                (Path(scratch) / name).write_text('{}', encoding='utf-8')
+            self.assertEqual(turf.courses(Path(scratch)), {
+                'Desert': {'map': '/Desert/Course/L_Desert', 'source': 'Saved/CourseDesign/Desert'},
+                'NineHoles': {'map': '/NineHoles/Course/L_NineHoles', 'source': 'Saved/CourseDesign/NineHoles'}})
+        self.assertEqual(turf.COURSES, turf.courses())
+
+    def test_a_course_whose_field_is_not_baked_names_the_missing_files(self):
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            field = turf.field_name('NineHoles')
+            self.assertEqual(turf.missing_field_files('NineHoles', folder),
+                             ['course-field.json', f'{field}.json', f'{field}.tga'])
+            for name in ('course-field.json', f'{field}.json', f'{field}.tga'):
+                (folder / name).write_text('', encoding='utf-8')
+            self.assertEqual(turf.missing_field_files('NineHoles', folder), [])
+
+    def test_the_course_tool_only_reads_the_shared_presets(self):
+        # ApplyTrainingTurf.presets() rebuilds and saves every shared preset, for every course and Training.
+        self.assertNotIn('ApplyTrainingTurf', (HERE / 'ApplyCourseTurf.py').read_text(encoding='utf-8'))
 
     def test_the_range_is_a_course_the_turf_tools_know(self):
         self.assertEqual(turf.COURSES['TrainingRange']['map'], '/TrainingRange/Course/L_TrainingRange')

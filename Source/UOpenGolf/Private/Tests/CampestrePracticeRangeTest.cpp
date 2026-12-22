@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Club Campestre's practice range beside hole 1, as built from mapping/edits/range.osc: the tee, the rough round it, the
-// bunkers and a putting green level enough to putt on, all with the course's 3D grass, and no flag of their own. Training
-// plays on the same range in its own map (TrainingRangeMapTest.cpp).
+// bunkers and a putting green level enough to putt on, all with the course's 3D grass (placed while playing, as on every
+// hole), and no flag of their own. Training plays on the same range in its own map (TrainingRangeMapTest.cpp).
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Editor.h"
@@ -13,6 +13,7 @@
 #include "OpenFairwayBall.h"
 #include "OpenGolfFlagstickComponent.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfTurfStreamer.h"
 
 namespace CampestrePracticeRangeTest
 {
@@ -103,16 +104,31 @@ bool FCheckCampestrePracticeRange::Update()
     }
     Ball->Destroy();
 
-    // The course's 3D grass, which keeps off tees and greens as on every hole.
+    // The course's 3D grass, which keeps off tees and greens as on every hole: placed round the range as play would.
+    if (!Test->TestTrue(TEXT("The course places its blades while playing"), !Area->TurfPresets.IsEmpty()))
+        return true;
+    FOpenGolfTurfStreamer Streamer(*Area, FOpenGolfTurfStreamSettings());
+    TArray<FVector> Focus;
+    for (const FPart& Part : Parts)
+        Focus.Add(FVector(Part.At * 100, Definition.HeightAt(Part.At) * 100));
+    const double Until = FPlatformTime::Seconds() + 120;
+    do
+    {
+        Streamer.Tick(Focus, true);
+        FPlatformProcess::Sleep(0.008f);
+    } while (!Streamer.IsSettled() && FPlatformTime::Seconds() < Until);
+    if (!Test->TestTrue(TEXT("The range's blades are placed"), Streamer.IsSettled()))
+        return true;
     for (const FPart& Part : Parts)
     {
         if (Part.Surface == EOpenFairwaySurface::Sand)
             continue;
         int32 Blades = 0;
         const FVector Centre(Part.At * 100, Definition.HeightAt(Part.At) * 100);
-        for (const AActor* Actor : Area->GeneratedActors)
+        for (TActorIterator<AActor> It(World); It; ++It)
         {
-            if (!IsValid(Actor) || !Actor->ActorHasTag(AOpenGolfTerrainArea::VegetationTag))
+            const AActor* Actor = *It;
+            if (!Actor->ActorHasTag(FOpenGolfTurfStreamer::ActorTag))
                 continue;
             TArray<UInstancedStaticMeshComponent*> Meshes;
             Actor->GetComponents(Meshes);

@@ -153,11 +153,12 @@ namespace CourseDesigner
             FString Error;
             for (int32 Y = FMath::FloorToInt(Bounds.Min.Y/64); Y <= FMath::FloorToInt(Bounds.Max.Y/64); ++Y)
                 for (int32 X = FMath::FloorToInt(Bounds.Min.X/64); X <= FMath::FloorToInt(Bounds.Max.X/64); ++X)
-                    if (!UOpenGolfTerrainBuilder::BuildCourseTile(Area.Get(), {X,Y}, Folder, Error))
+                    if (!UOpenGolfTerrainBuilder::BuildCourseTile(Area.Get(), {X,Y}, Folder, Error, false))
                     {
                         Status = Error + TEXT(" Undo this edit before saving.");
                         return;
                     }
+            UOpenGolfTerrainBuilder::UpdateWaterZone(Area.Get());
             D->MarkPackageDirty();
             Status = TEXT("Surface moved and ground rebuilt. Use Save to keep the edit.");
         }

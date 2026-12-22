@@ -27,6 +27,7 @@
 #include "UOpenGolfPlayerController.h"
 #include "OpenGolfFlagstickComponent.h"
 #include "UOpenGolfRange.h"
+#include "OpenGolfTurfStreamer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUOpenGolfGameMode, Log, All);
 
@@ -151,18 +152,41 @@ float AUOpenGolfGameMode::GetHoleLengthM() const
     return Course ? Course->LengthM : AUOpenGolfRange::HoleDistanceM;
 }
 
+void AUOpenGolfGameMode::PrepareNextHole()
+{
+    UOpenGolfTurfStreamerSubsystem* Turf = GetWorld() ? GetWorld()->GetSubsystem<UOpenGolfTurfStreamerSubsystem>() : nullptr;
+    if (!Turf || !Course || !HoleOrder.IsValidIndex(OrderPosition + 1) || !Course->Layout.IsValidIndex(HoleOrder[OrderPosition + 1]))
+        return;
+    // Where ActivateCourseHole will put the ball: the round's tee, or the first aim point of a hole without one.
+    const FGolfCourseHole& Next = Course->Layout[HoleOrder[OrderPosition + 1]];
+    const FGolfCourseTee* Tee = Next.FindTee(TeeSet);
+    Turf->SetNextTee(Tee ? Tee->PositionCm : Next.RoutingCm.IsEmpty() ? Next.CupCm : Next.RoutingCm[0]);
+}
+
 void AUOpenGolfGameMode::ActivateCourseHole()
 {
-    if (!Course || !Course->Layout.IsValidIndex(HoleIndex) || !Range || !Ball)
+    if (!Course || !Course->Layout.IsValidIndex(HoleIndex))
+        return;
+    // On the card before anything can stop it from being set up: everything that reads the score looks this hole up.
+    Card.StartHole(GetHoleNumber(), GetPar(), FVector::ZeroVector);
+    ++CardRevision;
+    if (!Range || !Ball)
         return;
     const auto& Hole = Course->Layout[HoleIndex];
     const auto* Tee = Hole.FindTee(TeeSet);
-    if (!ensure(Tee)) return;
-    Range->SetCourseHole(Tee->PositionCm, Hole.CupCm, Hole.RoutingCm);
+    FVector TeeCm = Tee ? Tee->PositionCm : FVector::ZeroVector;
+    FVector AimCm = Hole.RoutingCm.IsEmpty() ? Hole.CupCm : Hole.RoutingCm[0];
+    if (!Tee)
+    {
+        // The course build refuses such a hole (course_validate.py). Should one ship, the round goes on from its first aim point.
+        UE_LOG(LogUOpenGolfGameMode, Error, TEXT("Hole %d has no tees; it is played from its first aim point."), GetHoleNumber());
+        TeeCm = AimCm;
+        AimCm = Hole.CupCm;
+    }
+    Range->SetCourseHole(TeeCm, Hole.CupCm, Hole.RoutingCm);
     Ball->SetCups({Range->GetCup()->GetCupDescriptor()});
-    OpeningAimDeg = OpenGolfPlay::BearingDeg(Tee->PositionCm, Hole.RoutingCm.IsEmpty() ? Hole.CupCm : Hole.RoutingCm[0], 0);
+    OpeningAimDeg = OpenGolfPlay::BearingDeg(TeeCm, AimCm, 0);
     Card.StartHole(GetHoleNumber(), GetPar(), Range->GetTeeLocation());
-    ++CardRevision;
     ResetToTeeForPlay();
 }
 
@@ -621,6 +645,7 @@ void AUOpenGolfGameMode::HandleBallAtRest(const FOpenFairwayShotResult& Result)
             HoledTime = GetWorld()->GetTimeSeconds();
             UE_LOG(LogUOpenGolfGameMode, Log, TEXT("Holed in %d (%d putts): %s."), ActiveHole().Strokes, ActiveHole().Putts, *ActiveHole().ResultName());
             GetWorldTimerManager().SetTimer(ResetTimer, this, &ThisClass::FinishRound, HoleOutDelayS, false);
+            PrepareNextHole();
         }
         else
         {
@@ -653,7 +678,8 @@ void AUOpenGolfGameMode::FinishRound()
     if (!IsCourseRound() || !ActiveHole().bHoled || CompletedHoles.Num() != OrderPosition)
         return;
     if (HandOff()) return;
-    CompletedHoles.Add(Card.Players.IsEmpty() ? ActiveHole() : Card.Players[0].Holes.FindChecked(GetHoleNumber()).Score);
+    const OpenGolfPlay::FScoredHole* FirstGolfer = Card.Players.IsEmpty() ? nullptr : Card.Players[0].Holes.Find(GetHoleNumber());
+    CompletedHoles.Add(FirstGolfer ? FirstGolfer->Score : ActiveHole());
     CompletedHoleNumbers.Add(GetHoleNumber());
     if (IsRoundComplete())
         OnRoundComplete.Broadcast();
@@ -755,8 +781,8 @@ void AUOpenGolfGameMode::HandleShot(const FLaunchMonitorShot& Shot)
     {
         // A golfer playing alone may swing mid-roll: the shot is hit from where the ball is now, and the interrupted
         // shot still counts. A group's swing is refused above.
-        if (!Card.Players.IsEmpty() && ActiveHole().Strokes == 0)
-            Card.Players[Card.Active].Holes.FindChecked(GetHoleNumber()).bDriveAttempt = GetPar() == 4 || GetPar() == 5;
+        if (OpenGolfPlay::FScoredHole* Hole = Card.FindActiveHole(GetHoleNumber()); Hole && Hole->Score.Strokes == 0)
+            Hole->bDriveAttempt = GetPar() == 4 || GetPar() == 5;
         ActiveHole().RecordStroke(bShotFromGreen, false);
         Ball->PlaceAt(Ball->GetActorLocation());
     }

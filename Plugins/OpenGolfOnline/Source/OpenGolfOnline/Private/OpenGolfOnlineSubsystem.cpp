@@ -155,7 +155,9 @@ void UOpenGolfOnlineSubsystem::Deinitialize()
     ClearPicture();
     FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
     OnBeforeReadProfile.Broadcast();
+    // The last save waits for any background write, so no queued shot is lost when the game closes.
     if (Config.IsValid()) SaveLocal();
+    else FinishLocalWrites();
     Permissions.Reset(); AccessToken.Empty(); RefreshToken.Empty();
     Super::Deinitialize();
 }
@@ -590,7 +592,8 @@ bool UOpenGolfOnlineSubsystem::Tick(float)
         Refresh([](bool) {});
     if (HasSession() && !bUploading && !bDeleting && UploadAt > 0 && Now >= UploadAt) { UploadAt = 0; Flush(); }
     ProcessPlayerRequests();
-    if (bLocalWriteFailed && Now >= NextLocalRetry) { NextLocalRetry = Now + 10; SaveLocal(); }
+    PollLocalWrite();
+    if (bLocalWriteFailed && !LocalWrite.IsValid() && Now >= NextLocalRetry) { NextLocalRetry = Now + 10; SaveLocal(); }
     return true;
 }
 

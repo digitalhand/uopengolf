@@ -135,22 +135,33 @@ native ground instances (`MI_CampestreSanJose_NativeGround`, `_NativeRough`, `_N
 
 ## Memory
 
-The blade bake places about 7.2 million grass blades in 240 actors, which makes `L_CampestreSanJose` a 940 MB map
-(Hunter Ranch has 0.6 million). Measured on 2026-12-15 in the game on the course, once the map had loaded
-(`rhi.DumpResourceMemory`; before: Play in Standalone Game, after: `-game` at 800 × 600):
+Since 2026-12-21 the blades are not in the map: the game places them while playing, 64 m square by 64 m square, round
+the camera, the ball and the hole (see "Course turf placed while playing" in `Plugins/OpenGolfCourse/Docs/Reference.md`).
+`L_CampestreSanJose` went from 951 MB to 14.5 MB. About 1.9 million blades are placed at a time, out of the 7.2
+million the bake kept.
 
-| | Before | After |
+Measured on 2026-12-21 in rendered Play in Editor, three seconds after play started on hole 1's tee
+(`UOpenGolf.Visual.CampestreRuntimeTurf`; the baked map, from Git, measured the same way):
+
+| | Baked blades | Placed while playing |
 | --- | --- | --- |
-| GPU memory, non-transient | 5,105 MB | 2,779 MB |
-| Distance-field buffers | 2,344 MB | 8 MB |
-| GPU-Scene instance data | 464 MB | 464 MB |
+| Instanced mesh components | 2,896 | 752 |
+| Blades | 7,259,648 | 1,863,849 |
+| Blade instance data | 889 MB | 228 MB |
+| GPU memory, non-transient | 3,353 MB | 3,020 MB |
+| GPU-Scene instance buffers | 464 MB | 128 MB |
+| Editor process RAM | 8.4 GB | 7.4–7.6 GB |
 
-(Transient memory, about 1.6 GB, depends on the window size.)
+The cost is in loading and in work while playing:
 
-Until then every blade was a distance-field object and a ray-tracing instance. `ConfigureGrassComponent` now turns
-both off, so every blade bake leaves them out (Hunter Ranch gets it at its next `--blades` bake). The blades' instance
-data still takes about 0.9 GB of the game's 6.2 GB of RAM (`memreport -full`: 2,890 instanced mesh components,
-883 MB). If memory runs short again, streaming or thinning the blades is the next step.
+- The loading screen waits about 6 s for the blades round the first tee ("Placing the grass"), so a warm load takes
+  about 9 s instead of 4 s.
+- While playing, the placing takes under 3 ms of a frame. Flying down hole 1 the frame is 9.8 ms at the median
+  and 12.3 ms at the 99th percentile, and the GPU takes about 7.7 ms. In the prototype run that flew both, the 99th
+  percentile was 11.5 ms placed against 11.3 ms baked.
+
+Before 2026-12-15 every blade was also a distance-field object and a ray-tracing instance (5,105 MB of GPU memory,
+2,344 MB of it distance fields). `ConfigureGrassComponent` turns both off, for baked and placed blades alike.
 
 The editor holds the map too, and Play in Editor duplicates it. Don't start **Standalone Game** while the editor has
 the course open: that loads another full copy in a second process, and on a 32 GB computer already running other
@@ -180,8 +191,9 @@ build makes them, and `BuildCourseBackdrop.py` rebuilds them alone on a built ma
   18.5–141 m, amplitudes of 3–85 cm, steepness 0.49 and a 54° spread about the
   direction to shore. The ocean, static mesh and far sea use the blue water
   instances in `/CampestreSanJose/Water`, outside the regenerated course folder.
-- **Surf.** The detailed water material `M_CampestreSurf` extends the engine's
-  Water_Material. Its Shoreward breakers and Aerated surf nodes share the water
+- **Surf.** The detailed water material `/OpenGolfCourse/Water/M_OceanSurf` extends the engine's
+  Water_Material. It is shared: `MI_CampestreOcean` and the Training range's `MI_TrainingRangeOcean` are both instances
+  of it, each with its own colours and swell. Its Shoreward breakers and Aerated surf nodes share the water
   clock and estimate distance to shore from depth using the recipe's 1:15 slope.
   Each incoming wave gets a stable pseudorandom arrival offset, height and
   crest profile around a seven-second period. A shallow-water travel time
@@ -238,14 +250,15 @@ On Windows the site tools run in the uv environment `Saved/Python/CourseGis` (GD
 2. Review it: `<gis> Plugins/OpenGolfCourse/Scripts/review_course_layout.py Saved/CourseDesign/CampestreSanJose`.
    There is no aerial image, so each hole is drawn over shaded relief of the survey.
 3. Bake the course field: `<gis> Plugins/OpenGolfSavanna/Scripts/course_turf.py bake CampestreSanJose`.
-4. Back up `/CampestreSanJose/Course` to `Saved/CourseDesign/Backups`, empty it, and build with `build_course.py`. Set
+4. Back up `/CampestreSanJose/Course` to `Saved/CourseDesign/Backups`, empty it apart from `Generated/Tiles`, and build
+   with `build_course.py`. Set
    `OPENGOLF_DESIGN_SOURCE` to the prepared folder and `OPENGOLF_DESIGN_DEST` to `/CampestreSanJose/Course`. Run the
    editor with `-RenderOffscreen`, not `-nullrhi`: UE 5.9 can assert building the turf meshes cold without a renderer.
    The build also makes the backdrop and the ocean. It logs a "holds no water" warning for each lake as it is placed,
    before its bed is carved; the lakes fill once the beds are carved.
-5. Bake the blades: `ApplyCourseTurf.py --course CampestreSanJose --blades`. Run it through `-ExecCmds="py …"` from a
-   script that lets the map tick about 100 frames first: a map just opened answers no ground traces, and the bake then
-   refuses to replace the blades. `-ExecutePythonScript` quits the editor before that.
+5. The blades need no step: the recipe's `"blades": "runtime"` makes the build give the terrain area its blade presets,
+   and the game places the blades round play. To set them on a built map without a rebuild, run
+   `ApplyCourseTurf.py --course CampestreSanJose --blades` through `-ExecCmds="py …"` (about 25 s headless).
 6. To rebuild only the backdrop and the ocean on the built map:
    `BuildCourseBackdrop.py --source Saved/CourseDesign/CampestreSanJose --root /CampestreSanJose/Course`.
 

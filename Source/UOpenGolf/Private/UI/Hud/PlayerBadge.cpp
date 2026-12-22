@@ -45,7 +45,7 @@ void SPlayerBadge::Construct(const FArguments& Args)
                 {
                     return Avatar->GetShownTexture() || ShownName().IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
                 })
-                .Text_Lambda([this] { return FText::FromString(ShownName().Left(1).ToUpper()); })
+                .Text_Lambda([this] { return InitialText.Get(ShownName().Left(1).ToUpper()); })
             ]
         ]
         + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(NameGap, 0, RightGap, 0)
@@ -56,7 +56,7 @@ void SPlayerBadge::Construct(const FArguments& Args)
                 SNew(STextBlock).Tag(TEXT("PlayerBadgeName")).Font(HudStyle::ValueFont()).ColorAndOpacity(HudStyle::TextColor())
                 .ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(HudStyle::ShadowColor)
                 .OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-                .Text_Lambda([this] { return FText::FromString(ShownName()); })
+                .Text_Lambda([this] { return NameText.Get(ShownName()); })
             ]
         ]
     ];

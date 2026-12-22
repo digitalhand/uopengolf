@@ -56,6 +56,9 @@ namespace OpenGolfPlay
         int32 Active = 0;
         void Start(const TArray<FString>& Names);
         void StartHole(int32 Number, int32 Par, FVector Tee);
+        /** The active golfer's hole Number; null when it was not started. */
+        FScoredHole* FindActiveHole(int32 Number);
+        const FScoredHole* FindActiveHole(int32 Number) const { return const_cast<FCourseCard*>(this)->FindActiveHole(Number); }
         /** Call once after counting the stroke and before applying penalties or a conceded putt. */
         void RecordLie(int32 Number, FVector Start, FVector End, FVector Cup, EOpenFairwaySurface Surface,
             bool bFromGreen, bool bHoled, bool bPenalty, bool bMeasured);

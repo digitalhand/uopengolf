@@ -31,7 +31,9 @@ import course_corrections  # noqa: E402
 import course_hole  # noqa: E402
 import course_recipe_turf  # noqa: E402
 import course_surroundings  # noqa: E402
+import course_validate  # noqa: E402
 import course_water  # noqa: E402
+import generated_folders  # noqa: E402
 import layout_snapshot  # noqa: E402
 import PlaceOutOfBounds  # noqa: E402
 
@@ -223,17 +225,33 @@ def build(source, root):
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
     library = ue.EditorAssetLibrary
     map_path = f"{root}/{names.course_map(course_name(layout))}"
-    if library.list_assets(root, recursive=True):
-        raise ValueError("Choose an empty destination to preserve existing course edits.")
+    # Only the ground squares may stay: a square whose content is unchanged keeps its folder (BuildCourseTile).
+    held = course_validate.destination_problems(library.list_assets(root, recursive=True), root, names.generated_tiles(root))
+    if held:
+        raise ValueError(held[0])
     if ue.EditorLoadingAndSavingUtils.get_dirty_map_packages() or ue.EditorLoadingAndSavingUtils.get_dirty_content_packages():
         raise ValueError("Save your editor changes before building a new course.")
-    if not level.new_level(map_path):
-        raise RuntimeError("Could not create " + map_path)
     recipe = json.loads((source / "recipe.json").read_text(encoding="utf-8"))
     # The site recipe's "turf" block can give the course its own surface presets (course_recipe_turf.py).
     preset_paths = course_recipe_turf.surface_presets(recipe, {k: preset_path(v) for k, v in PRESETS.items()})
+    mowing, native_sand = course_recipe_turf.mowing_collection(recipe), course_recipe_turf.native_sand(recipe)
+    missing_field = []
+    runtime_blades = course_recipe_turf.blades(recipe) == "runtime"
+    if recipe.get("turf", {}).get("bake_from_layout") or runtime_blades:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "OpenGolfSavanna" / "Scripts"))
+        import course_turf
+        # A practice range's blades are baked (course_turf.blade_mode), refused here before anything is made.
+        course_turf.blade_mode(recipe)
     if recipe.get("turf", {}).get("bake_from_layout"):
         preset_paths = {k: preset_path(v) for k, v in PRESETS.items()}
+        missing_field = course_turf.missing_field_files(course_name(layout))
+    # Everything the build needs is checked before the level is made: files left by a failed build block the next one.
+    course_validate.require_valid(
+        course_validate.recipe_problems(recipe),
+        course_validate.build_problems(layout, [*preset_paths.values(), *([mowing] if mowing else [])], missing_field,
+                                       library.does_asset_exist), log=ue.log_warning)
+    if not level.new_level(map_path):
+        raise RuntimeError("Could not create " + map_path)
     presets = {k: ue.load_asset(path) for k, path in preset_paths.items()}
     missing = [preset_paths[k] for k, preset in presets.items() if not preset]
     if missing:
@@ -244,14 +262,11 @@ def build(source, root):
     area.set_editor_property("definition", terrain)
     # A new course can create its field-bound presets on its first build, before any tile takes a material.
     if recipe.get("turf", {}).get("bake_from_layout"):
-        savanna = Path(__file__).resolve().parents[2] / "OpenGolfSavanna" / "Scripts"
-        sys.path.insert(0, str(savanna))
         import ApplyCourseTurf
-        import course_turf
         course_id = course_name(layout)
         ApplyCourseTurf.apply(course_id, area, verify_outlines=False)
         # The mask reads the mapped rough by its regions' names, so it is traced before they take their presets.
-        native, mapped_rough, bare = ApplyCourseTurf.native_ground(course_id, terrain, course_recipe_turf.native_sand(recipe))
+        native, mapped_rough, bare = ApplyCourseTurf.native_ground(course_id, terrain, native_sand)
         terrain.set_editor_property("default_surface", native)
         regions = list(terrain.regions)
         for region in regions:
@@ -269,10 +284,15 @@ def build(source, root):
         course_water.lake_body([ue.Vector2D(*unreal_xy(p, 100)) for p in lake["outline_m"]], index)
     ue.OpenGolfTerrainBuilder.sync_water_beds(area)
     tiles = [(col, row) for row in range(min_tile[1], max_tile[1]) for col in range(min_tile[0], max_tile[0])]
+    tile_root = names.generated_tiles(root)
+    kept = generated_folders.run_folders(library, tile_root, ("Tile_",))
     with ue.ScopedSlowTask(len(tiles), "Building course ground") as task:
         for col, row in tiles:
             task.enter_progress_frame(1)
-            require(ue.OpenGolfTerrainBuilder.build_course_tile(area, ue.IntPoint(col, row), names.generated_tiles(root)), f"Tile {col},{row}")
+            # A square whose content is unchanged reuses its folder; the water zone is fitted once, after the last one.
+            require(ue.OpenGolfTerrainBuilder.build_course_tile(area, ue.IntPoint(col, row), tile_root, False), f"Tile {col},{row}")
+    ue.OpenGolfTerrainBuilder.update_water_zone(area)
+    new = generated_folders.run_folders(library, tile_root, ("Tile_",)) - kept
     # The land out to the horizon and the sea beside the course, when the site recipe has them.
     surroundings = course_surroundings.build(area, source, recipe, min_tile, max_tile, names.generated_backdrop(root))
     # The out-of-bounds lines the author can reshape (course_bounds.py); without any, InBoundsCm below judges alone.
@@ -283,10 +303,17 @@ def build(source, root):
     else:
         range_settings(area, recipe, next(iter(layout["holes"][0]["tees_m"].values()))).build_default_layout()
         course_asset(root, recipe, layout)
+    if runtime_blades:
+        # The game places the blades round play from these (ApplyCourseTurf.py --blades); the map holds none.
+        import ApplyCourseTurf
+        ApplyCourseTurf.set_runtime_blades(course_name(layout), area)
     tee, aim = start_line(layout)
     require(ue.OpenGolfTerrainBuilder.set_start_view(area, position(tee), position(aim)), "Setting the start view")
     require(library.save_loaded_asset(terrain), "Saving terrain")
     require(level.save_current_level(), "Saving map")
+    # Squares the new map no longer uses: once it is saved, the asset registry shows which ones those are.
+    removed, _ = generated_folders.remove_unreferenced(library, [tile_root], prefixes=("Tile_",), log=ue.log)
+    ue.log(f"COURSE_TILES reused={len(tiles) - len(new)} built={len(new)} removed={len(removed)}")
     site = layout_snapshot.site_folder(course_name(layout))
     changed = layout_snapshot.write_snapshot(source, site)
     ue.log(f"COURSE_LAYOUT_SNAPSHOT {site} changed={','.join(changed) or 'none'}")

@@ -194,7 +194,7 @@ void SMainMenu::BuildSettings(TSharedRef<SVerticalBox> Body)
             // Video saves as it changes. A new window mode or size applies at once and asks to be kept (SaveNow); a mode change
             // re-selects a resolution the new mode offers.
             AddChoice(Rows,TEXT("Display mode"),TEXT("A new mode or size asks to be kept and reverts after 15 seconds."),ModeChoice.Labels,ModeChoice.Values,[this]{return Video.Mode;},
-                [this,F](int32 V){Video.Mode=V;Video.Resolution=DisplayOptions::Choose(DisplayOptions::Resolutions(V,F,Video.Resolution),Video.Resolution);SaveNow();});
+                [this,F](int32 V){Video.Mode=V;Video.Resolution=DisplayOptions::Choose(DisplayOptions::Resolutions(V,F,Video.Resolution),Video.Resolution,F.Desktop);SaveNow();});
             const bool bDesktopSized=DisplayOptions::DesktopSized(Video.Mode,F);
             const bool bNvidiaUpscaling = Video.ActiveUpscaling != EOpenGolfUpscaling::TSR;
             TArray<FIntPoint> Resolutions=DisplayOptions::Resolutions(Video.Mode,F,Video.Resolution);

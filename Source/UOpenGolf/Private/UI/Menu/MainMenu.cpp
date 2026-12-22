@@ -7,6 +7,7 @@
 #include "SOpenGolfAccountButton.h"
 #include "SOpenGolfQrSignIn.h"
 #include "UI/Common/HudStyle.h"
+#include "UI/Menu/DesktopMode.h"
 #include "UI/Menu/MainMenuInternal.h"
 #include "UI/Menu/RoundSetup.h"
 #include "UI/Menu/SUpdatePanel.h"
@@ -19,12 +20,14 @@
 #include "UOpenGolfHUD.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/GameUserSettings.h"
 #include "OpenLaunchMonitorSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "UnrealClient.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -42,6 +45,12 @@ namespace
     // Confirmation dialogs, identified by their titles. Leaving a round or Training goes back to the main menu.
     const TCHAR* ExitGameDialog = TEXT("Exit game?");
     const TCHAR* ExitTrainingDialog = TEXT("Exit training?");
+    /** The size exclusive Fullscreen really runs at; unset in any other mode. */
+    TOptional<FIntPoint> ExclusiveSize()
+    {
+        const FViewport* Viewport = GEngine && GEngine->GameViewport ? GEngine->GameViewport->Viewport : nullptr;
+        return Viewport && Viewport->IsExclusiveFullscreen() ? Viewport->GetSizeXY() : TOptional<FIntPoint>();
+    }
 }
 const TCHAR* const SMainMenu::UpdateDialog = TEXT("Update");
 bool SMainMenu::FVideo::HasSameHDR(const FVideo& Other) const
@@ -69,6 +78,9 @@ DisplayOptions::FFacts SMainMenu::Facts()
         const FPlatformRect& Work=Metrics.PrimaryDisplayWorkAreaRect;
         F.WorkArea=FIntPoint(Work.Right-Work.Left,Work.Bottom-Work.Top);
     }
+    // Exclusive Fullscreen at a lower mode would otherwise pass for a smaller desktop, and the next mode would keep that size.
+    if (const TOptional<FIntPoint> Own=DesktopMode::OwnSize(GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetWindow() : nullptr))
+        DisplayOptions::SetDesktop(F,*Own);
     // Without the project settings class a render resolution cannot be stored, so desktop-sized modes offer the desktop only.
     F.bRenderResolution=RenderSettings()!=nullptr;
     return F;
@@ -82,7 +94,7 @@ SMainMenu::FVideo SMainMenu::ReadVideo()
         V.Mode=DisplayOptions::ShownMode(int32(S->GetFullscreenMode()),BorderlessIsFullscreen);
         auto* R=RenderSettings();
         const FIntPoint Stored=R?R->GetRenderResolution():S->GetScreenResolution();
-        V.Resolution=DisplayOptions::Choose(DisplayOptions::Resolutions(V.Mode,F,Stored),Stored);
+        V.Resolution=DisplayOptions::Choose(DisplayOptions::Resolutions(V.Mode,F,Stored),Stored,F.Desktop);
         V.VSync=S->IsVSyncEnabled(); V.FPS=FMath::RoundToInt(S->GetFrameRateLimit());
         // A zero resolution quality is the engine's "project default", which renders at full size.
         float Normalized, Current, Min, Max; S->GetResolutionScaleInformationEx(Normalized, Current, Min, Max); V.Scale=Current>0?FMath::RoundToInt(Current):100;
@@ -511,6 +523,8 @@ void SMainMenu::BuildHome(TSharedRef<SVerticalBox> Body)
 void SMainMenu::SaveNow()
 {
     auto* S=EngineSettings();if(!S)return;
+    // A saved size the display lacks starts in another mode, so the size shown can differ from the one in use.
+    if (const TOptional<FIntPoint> Size=ExclusiveSize(); Size && SavedVideo.Mode==DisplayOptions::Fullscreen) SavedVideo.Resolution=*Size;
     // Only a different window needs the Keep/Revert countdown; a render size inside the same window applies at once.
     const DisplayOptions::FFacts F=Facts();
     const DisplayOptions::FRequest Next=DisplayOptions::Plan(Video.Mode,Video.Resolution,F), Prev=DisplayOptions::Plan(SavedVideo.Mode,SavedVideo.Resolution,F);
@@ -562,8 +576,8 @@ void SMainMenu::ResetAll()
     Video.HDRPeakNits = 0;
     Video.HDRSceneNits = 203;
     Video.HDRUINits = 203;
-    if(auto* S=EngineSettings())
-    {Video.Mode=DisplayOptions::ShownMode(DisplayOptions::Borderless,BorderlessIsFullscreen);Video.Resolution=S->GetDesktopResolution();}
+    if(EngineSettings())
+    {Video.Mode=DisplayOptions::ShownMode(DisplayOptions::Borderless,BorderlessIsFullscreen);Video.Resolution=Facts().Desktop;}
     SaveNow();
     if (SaveError.IsEmpty() && !CourseError.IsEmpty()) SaveError = TEXT("Settings reset. ") + CourseError;
 }
@@ -602,8 +616,9 @@ void SMainMenu::Commit()
     {
         // In a desktop-sized mode the chosen resolution is the render size, from which the engine derives the render scale.
         auto* R=RenderSettings();
-        if(R && DisplayOptions::DesktopSized(Video.Mode,Facts())) R->SetRenderResolution(Video.Resolution);
-        else { if(R) R->ClearRenderResolution(); S->SetResolutionScaleValueEx(Video.Scale); }
+        const DisplayOptions::FFacts F=Facts();
+        if(R && DisplayOptions::DesktopSized(Video.Mode,F)) R->SetRenderResolution(Video.Resolution);
+        else { if(R) R->ClearRenderResolution(); S->SetResolutionScaleValueEx(DisplayOptions::OutputScale(Applied.Mode,Video.Mode,Video.Scale,F)); }
         if (R)
         {
             if (!Video.HasSameHDR(Applied))

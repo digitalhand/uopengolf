@@ -29,6 +29,13 @@ namespace DisplayOptions
         }
     }
 
+    void SetDesktop(FFacts& Facts, FIntPoint Size)
+    {
+        if (Size.X <= 0 || Size.Y <= 0 || Size == Facts.Desktop) return;
+        const FIntPoint Panels = (Facts.Desktop - Facts.WorkArea).ComponentMax(FIntPoint::ZeroValue);
+        Facts.Desktop = Size;
+        Facts.WorkArea = Size - Panels;
+    }
     FModeChoice Modes(bool bBorderlessIsFullscreen)
     {
         if (bBorderlessIsFullscreen) return {{TEXT("Fullscreen"), TEXT("Windowed")}, {Fullscreen, Windowed}};
@@ -60,19 +67,23 @@ namespace DisplayOptions
                 for (const FIntPoint& Size : StandardSizes) if (SameAspect(Size, Facts.Desktop) && NoLargerThan(Size, Facts.Desktop)) Offered.Add(Size);
             if (Facts.Desktop.X > 0 && Facts.Desktop.Y > 0) Offered.Add(Facts.Desktop);
         }
-        else
-        {
-            Offered = Facts.RhiModes;
-            if (NoLargerThan(Current, Facts.Desktop)) Offered.Add(Current);
-        }
+        else Offered = Facts.RhiModes;
         return SortedUnique(Offered);
     }
-    FIntPoint Choose(const TArray<FIntPoint>& Offered, FIntPoint Current)
+    FIntPoint Choose(const TArray<FIntPoint>& Offered, FIntPoint Current, FIntPoint Desktop)
     {
         if (Offered.IsEmpty() || Offered.Contains(Current)) return Current;
-        FIntPoint Largest = Offered[0];
-        for (const FIntPoint& Size : Offered) if (Size.X * Size.Y > Largest.X * Largest.Y) Largest = Size;
-        return Largest;
+        FIntPoint Best = Offered[0];
+        for (const FIntPoint& Size : Offered)
+        {
+            const bool bFits = NoLargerThan(Size, Desktop), bBestFits = NoLargerThan(Best, Desktop);
+            if (bFits != bBestFits ? bFits : Size.X * Size.Y > Best.X * Best.Y) Best = Size;
+        }
+        return Best;
+    }
+    int32 OutputScale(int32 PreviousUiMode, int32 UiMode, int32 Scale, const FFacts& Facts)
+    {
+        return DesktopSized(PreviousUiMode, Facts) && !DesktopSized(UiMode, Facts) ? 100 : Scale;
     }
     FRequest Plan(int32 UiMode, FIntPoint Resolution, const FFacts& Facts)
     {

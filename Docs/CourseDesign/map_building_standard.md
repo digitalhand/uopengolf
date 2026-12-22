@@ -41,8 +41,9 @@ folders, not in the project. The turf look itself is in the [course turf recipe]
    Re-bake it after any outline change. The target is p95 ≤ 1.5 cm along every outline and the first cut's line. The
    measured accuracy is in [Hunter Ranch turf](course_turf_hunter_ranch.md#field-accuracy).
 8. **Blades.**
-   - Every map bakes its blades into the map with `ApplyCourseTurf.py --blades`, one actor per 64 m ground square (decided
-     2026-12-03, instead of runtime placement).
+   - A course places its blades while playing: its recipe's `turf` block has `"blades": "runtime"` (decided 2026-12-21,
+     replacing the bake of 2026-12-03, which made Campestre's map 951 MB). The game places them by 64 m square round
+     play. A practice range bakes them into its map with `ApplyCourseTurf.py --blades`, one actor per square.
    - `ApplyCourseTurf.py --preview-hole N` is an optional review tool that saves one hole's blades in the map. Take them
      out with `--remove-preview` before the map is committed.
    - Each preset stays under 100,000 tiles.
@@ -57,7 +58,8 @@ folders, not in the project. The turf look itself is in the [course turf recipe]
 11. **Tee sets.** Every course has four tee sets: **Black (the tips), Blue, White and Red**, in order of distance
     (decided 2026-12-18). The recipe fills them from the club's card by rank and leaves out extra card sets such as
     Combo or Gold. Mapped tee boxes carry the same colours, `tee=black` at the back to `tee=red` at the front, so
-    each set stands in its own box. See [the recipe](course_designer.md).
+    each set stands in its own box. See [the recipe](course_designer.md). `course_validate.py` checks the sets and
+    the tags whenever a site is prepared.
 
 ## Numbers
 
@@ -84,7 +86,8 @@ the rows marked Model hole equal `savanna_hole.py`.
    on a flat green. Look from tee toward green and check a known landmark on each side against the aerial.
 3. **Build.** Run `build_course.py` in the editor. The rules for that run:
    - use one editor only, and check the process list first;
-   - back up and empty the course's content folder first.
+   - back up the course's content folder first, and empty it apart from `Generated/Tiles`, whose unchanged squares the
+     build reuses.
 
    After the map saves, the build copies `source_layout.json` and `source.geojson` to
    `Assets/Data/CourseDesign/<Course>/` (log marker `COURSE_LAYOUT_SNAPSHOT`). Commit them with the map: the release
@@ -96,9 +99,10 @@ the rows marked Model hole equal `savanna_hole.py`.
      material instances and surface presets under `/<Course>/Turf`.
    - List the presets in the site recipe's `turf` block.
    - Prepare and build again, so the ground squares take them.
-   - **Blades.** After that last build, run `ApplyCourseTurf.py --course <Course> --blades`. Every full build makes a
-     new map without blades, so run it again after any rebuild, and after a Course Designer edit. A headless run must
-     wait a few editor ticks after `load_level`, or the bake finds no ground and fails.
+   - **Blades.** With `"blades": "runtime"` in the recipe, the build gives the terrain area its blade presets and
+     nothing more is needed. A practice range runs `ApplyCourseTurf.py --course <Course> --blades` after that last
+     build, and again after any rebuild or Course Designer edit. A headless bake must wait a few editor ticks after
+     `load_level`, or it finds no ground and fails.
 
    The [course turf recipe](../CourseTurf.md#a-course-built-in-squares) has the details.
 6. **Validate.**
@@ -112,8 +116,8 @@ the rows marked Model hole equal `savanna_hole.py`.
 
 | Map | Layout | Turf | Open |
 | --- | --- | --- | --- |
-| Hunter Ranch | 25 fringe rings, two narrowed to 0.5 m beside close bunkers; no mapped rough, so every hole keeps the soft band | Its own field and presets in the recipe; 4.43 million blades in 175 actors | Rough outlines; hole 1's map edits are not in the recipe yet; shimmer and GPU time |
-| Campestre San José | 21 fringe rings; holes 1–3 mapped by hand, holes 2 and 3 with their rough | Made from the layout (`bake_from_layout`); about 7.2 million blades in 240 actors | Holes 4–18 in iD and hole 1's rough; 13 unused Gold tee pads until the next build |
+| Hunter Ranch | 25 fringe rings, two narrowed to 0.5 m beside close bunkers; no mapped rough, so every hole keeps the soft band | Its own field and presets in the recipe; blades placed while playing (4.43 million baked until 2026-12-21) | Rough outlines; hole 1's map edits are not in the recipe yet; shimmer and GPU time |
+| Campestre San José | 21 fringe rings; holes 1–3 mapped by hand, holes 2 and 3 with their rough | Made from the layout (`bake_from_layout`); blades placed while playing (7.2 million baked until 2026-12-21) | Holes 4–18 in iD and hole 1's rough; 13 unused Gold tee pads until the next build |
 | Training range | Campestre's own range, with the putting green and tee levelled | As Campestre; blades on the range only | More scenery as Campestre's holes are mapped |
 
 How the standard reached Hunter Ranch, with its measurements, is in the

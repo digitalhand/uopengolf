@@ -17,7 +17,8 @@ from fnmatch import fnmatchcase
 
 MOJAVE_PLUM = "/OpenGolfSavanna/Vegetation/Shrubs/MojaveDesertPlum"
 # The Blender vegetation workflow's palm (vegetation/scripts/export_vegetation.py): about 5.6 m tall at scale 1.
-MEXICAN_FAN_PALM = "/OpenGolfSavanna/Trees/MexicanFanPalm"
+# This is its realism pass (Mexican_Fan_Palm_Mature_v2.blend), which replaced the first one.
+MEXICAN_FAN_PALM_V2 = "/OpenGolfSavanna/Trees/MexicanFanPalmV2"
 # The Blender vegetation workflow's blue oak, variant 01: 35 ft (10.7 m) tall at scale 1.
 BLUE_OAK_01 = "/OpenGolfSavanna/Trees/BlueOak01"
 # Hunter Ranch's tree, a blue-oak stand-in (Plugins/HunterRanch/Scripts/ExportIslandTree.py): about 9 m tall at
@@ -41,13 +42,13 @@ class MaterialWind:
 
 ISLAND = (f"{ISLAND_TREE}/Meshes/SM_IslandTree02",)
 PLUM = (f"{MOJAVE_PLUM}/Meshes/SM_MojaveDesertPlum",)
-PALM = (f"{MEXICAN_FAN_PALM}/Meshes/SM_MexicanFanPalm",)
+PALM_V2 = (f"{MEXICAN_FAN_PALM_V2}/Meshes/SM_MexicanFanPalmV2",)
 OAK_01 = (f"{BLUE_OAK_01}/Meshes/SM_BlueOak01",)
 MATERIALS = {
     **{f"{MOJAVE_PLUM}/Materials/MI_MojaveDesertPlum_{part}": MaterialWind("BroadleafTree", PLUM, flutter=part == "Leaves")
        for part in ("Trunk", "Branches", "Twigs", "Leaves")},
     # No palm profile yet: the broadleaf sway, with flutter on the fan blades only.
-    **{f"{MEXICAN_FAN_PALM}/Materials/MI_MexicanFanPalm_{part}": MaterialWind("BroadleafTree", PALM, flutter=part == "Fronds")
+    **{f"{MEXICAN_FAN_PALM_V2}/Materials/MI_MexicanFanPalmV2_{part}": MaterialWind("BroadleafTree", PALM_V2, flutter=part == "Fronds")
        for part in ("Trunk", "LeafBases", "Petioles", "Fronds")},
     **{f"{BLUE_OAK_01}/Materials/MI_BlueOak01_{part}": MaterialWind("BroadleafTree", OAK_01, flutter=part == "Leaves")
        for part in ("Trunk", "Branches", "Leaves")},
@@ -61,10 +62,15 @@ MATERIALS = {
 # hold still. Trees stop at 150 m so their distant shadows stay cached.
 MESHES = {
     PLUM[0]: 150.0,
-    PALM[0]: 150.0,
+    PALM_V2[0]: 150.0,
     OAK_01[0]: 150.0,
     f"{ISLAND_TREE}/Meshes/SM_IslandTree02": 150.0,
 }
+
+
+def installed(mounts):
+    """MATERIALS without those of courses that are not installed. mounts are the content mounts there are, "/Name/"."""
+    return {path: entry for path, entry in MATERIALS.items() if path[:path.index("/", 1) + 1] in mounts}
 
 
 def package_path(path):

@@ -1,5 +1,307 @@
 # Phase status
 
+## Audit fixes, phase 4: turf blades placed while playing · 2026-12-21
+
+The fourth phase of the audit plan. Campestre and Hunter Ranch no longer keep their grass blades in their maps: the
+game places them by 64 m square round play, with the bake's own scatter. Training keeps its bake.
+
+### What changed
+
+- **One scatter for both.** `ScatterSquare`, `NewBlades` and `ConfigureGrassComponent` moved from the editor module to
+  the runtime module (`OpenGolfCourseTurf`), so placed and baked blades come from the same code. The editor bake wraps
+  them and still grounds blades with traces.
+- **Blades placed while playing.** `FOpenGolfTurfStreamer`, run by `UOpenGolfTurfStreamerSubsystem` in game and PIE
+  worlds whose terrain area has `TurfPresets`:
+  - squares within 200 m of the camera (and of where a moving camera will be in 2 s), of each ball and of the hole's
+    line, nearest first;
+  - once a hole is holed, the squares round the next tee, during the hole-out banner;
+  - a scatter on worker threads, grounded on the built squares' collision triangles; the game thread makes components
+    of at most 8192 blades, within 2 ms a frame;
+  - squares play has left are taken away a component at a time, within the same budget;
+  - `uopengolf.Grass3D` hides them.
+- **The loading screen waits for them**: a "Placing the grass" stage (at most 12 s) until the blades round the first
+  tee and along the hole are placed.
+- **The recipe chooses.** A site recipe's turf block takes `"blades": "runtime"` or `"baked"` (the default).
+  - `ApplyCourseTurf.py --blades` follows it: for runtime it sets the area's presets and materials and takes out baked
+    blades. `--bake-blades` bakes whatever the recipe says.
+  - `build_course.py` sets the runtime presets itself, and `ApplyCourseWater.py` no longer re-bakes a runtime course.
+  - A recipe with a `practice_range` is refused runtime.
+- **Rolled out.** Campestre: 239 baked actors removed, map 951 MB → 14.5 MB. Hunter Ranch: 177 removed, map
+  599 MB → 7.2 MB. Their recipes say `"blades": "runtime"`.
+- **Cooking.** The presets are in `/OpenGolfSavanna/CutTurf/Presets`, which the base game now always cooks.
+- **Fixed from Phase 3: the loading screen's card.** Phase 3 loads the preview of a course installed while the game runs
+  in the background. A round started before that load finished showed its loading screen without the course's
+  picture. The packaged download test found it by starting the round in the frame the install finished. Phase 3 had
+  expected that test to pass and had not run it. `UCourseLoadingSubsystem::MakeInfo` now loads a preview still
+  pending, since the screen is about to load the whole course (`Loading.Progress`).
+- **Docs:** `Plugins/OpenGolfCourse/Docs/Reference.md` ("Course turf placed while playing"), `Docs/CourseTurf.md`,
+  `Docs/TurfWorkflow.md`, the course designer, vegetation and map-building guides, the Campestre and Hunter Ranch
+  notes, and `Docs/Testing.md`.
+
+### Measured
+
+**The prototype on hole 1**, against the baked blades in the same run (the go/no-go):
+
+- **Grounding:** placed blades sit at most 0.038 cm from the baked blades' height. Of hole 1's 896,192 placed blades,
+  896,133 match one of the bake's 896,157.
+- **Look:** in 7 views, runtime against baked differed no more than two baked shots differ from each other. The
+  largest was the low approach view: 1.17 against 0.84.
+- **Pop-in:** no blades appeared in view on the first tee, flying hole 1, during the hole-out banner or on the next
+  tee.
+- **Frame time:**
+  - the 99th percentile flying hole 1 was 11.5 ms, against 11.3 ms baked;
+  - the worst frame after a hole change was 21 ms, against 34 ms baked;
+  - garbage collection took 33–38 ms, against 34–36 ms.
+
+**Memory**, on hole 1's tee three seconds after play starts, in rendered Play in Editor (the baked map put back from
+Git for the "before"):
+
+| | Baked | Placed while playing |
+| --- | --- | --- |
+| Map file | 951 MB | 14.5 MB |
+| Instanced mesh components | 2,896 | 752 |
+| Blades | 7,259,648 | 1,863,849 |
+| Blade instance data | 889 MB | 228 MB |
+| GPU memory, non-transient | 3,353 MB | 3,020 MB |
+| GPU-Scene instance buffers | 464 MB | 128 MB |
+| Editor process RAM | 8.4 GB | 7.4–7.6 GB |
+
+**Loading got slower.** A warm load of Campestre took about 4 s and now takes about 9 s:
+- the map loads faster (2.4 s against 3.0 s);
+- the grass stage takes about 6 s.
+
+Two ways to shorten it, not done:
+- wait only for the squares the first camera sees;
+- let the scatter use every worker while the loading screen shows.
+
+### Rulings
+
+- **Grounding on collision triangles, not `HeightAt`/`NormalAt`.** The plan named the definition's height queries. The
+  blades must sit on the built ground the bake traced, and its triangles give that off the game thread, within 0.04 cm.
+  Where two faces meet at a blade's point, the later face wins. The editor bake keeps its traces.
+- **Components of at most 8192 blades**, so that making one fits the 2 ms budget.
+- **Radius = farthest blade cull + 50 m** (200 m), so a square is placed before its blades can show.
+- **Beyond the plan:**
+  - The next tee is prepared during the hole-out banner, and kept until play comes within 30 m of it. The course's
+    longest walk, from cup 7 to tee 8, is 315 m, beyond the radius.
+  - The camera is followed 2 s ahead when it moves. Without it, a flight at 40 m/s showed one component appearing at
+    130 m.
+  - The loading screen waits for the blades, so play never starts on bare ground.
+- **Releases are spread over frames,** one component per step, and `IsSettled` waits for them. Taking a hole's 15–30
+  squares away at once held the game thread for 17–22 ms.
+- **Garbage collection frames are left out of the flight's worst frame.** PIE collects the editor's garbage too, about
+  35 ms with blades baked or placed.
+- **Training keeps its bake**, as the plan said: its map is 66 MB. Any recipe with a `practice_range` must bake.
+- **`ApplyCourseTurf.py` reads the mode from the committed recipe**, because Hunter Ranch has no prepared source on this
+  computer.
+- **`UOpenGolf.Course.CampestreSanJose.RuntimeTurf` bakes hole 1 in memory** to compare against, because the map keeps
+  no bake.
+- **`UOpenGolf.Visual.CampestreRuntimeTurf` checks the placed blades alone.** The prototype's view-by-view comparison
+  needed the baked map; its results are above.
+- **Memory was measured in rendered Play in Editor** with `rhi.DumpResourceMemory`, the process's RAM and the blade
+  components' resource sizes, not with `memreport -full` in `-game`. Both maps were measured the same way, in one
+  session.
+- **The hole change itself** takes 27–34 ms of a frame with baked blades. That is the range moving its tee and cup, not
+  the blades, and it was not changed.
+- **Nanite tiles are not adopted.** In a trial, every ground tile of Campestre (1,699 meshes, 2.64 million triangles)
+  was given Nanite in memory:
+  - the GPU took the same time flying hole 1: 7.71 ms against 7.76 ms;
+  - the editor used about 700 MB more RAM;
+  - frames were faster (9.1 ms against 9.7 ms at the median), but those flights crossed squares already placed, with a
+    turf tick of 0.04 ms, so the difference is not Nanite's.
+
+  The trial code was removed.
+- **The CI download filter was dropped,** as the plan recommended. The Windows package job cooks the course packs and
+  needs those files.
+
+### Verified (Windows 11, UE 5.9)
+
+- **Tests that failed first:**
+  - `TurfStreamer.Squares` (the camera followed ahead);
+  - `CampestreSanJose.TurfStreamer` (the next tee kept, no tick of 5 ms leaving hole 1, released squares gone);
+  - `Visual.CampestreRuntimeTurf` (no pop-in, every turf tick under 5 ms);
+  - `Loading.Progress` (a preview still loading is on the card).
+- **Tests that changed:** `CampestreSanJose.PracticeRange` failed after the rollout, because it looked for baked
+  blades. It now has the streamer place the range's blades.
+- **Builds:** the editor builds with `-DisableAdaptiveUnity` and with `ue.ps1 Build`, and the game target builds.
+- **`Test`, headless, after the rollout:** 226 of 228 passed. One of the other two was `PracticeRange`, fixed as above.
+  `Profile.Avatars` failed headless as before, and it passes with rendering. The `OpenGolf.Online` tests pass.
+- **After the last edits:**
+  - the Campestre, Hunter Ranch, `TurfStreamer`, `Range`, `Loading` and `Menu` tests and `Course.PreviewLoad` pass;
+  - so does `Visual.CampestreRuntimeTurf`, rendered: 2.69 million blades in 112 squares by the end, every turf tick at
+    most 2.9 ms, and the flight down hole 1 at 9.8 ms per frame at the median.
+- **Python:** all 838 tests ran without a failure (21 skipped).
+- **Packs:**
+  - `package_course.py` cooks Hunter Ranch (144 MB, against 312 MB in Phase 1) and Campestre (160 MB, against 406 MB)
+    against a new base.
+  - `check_course_install.py` passes every step for both packs.
+  - In the packaged game, `PackagedDownload` finds each course's 5 presets loaded from the base game, with blades
+    placed round the first tee: 1,515,858 at Hunter Ranch and 1,716,713 at Campestre.
+  - The cooks log ocean-triangulation warnings for both courses, and a Campestre lake collision element without
+    geometry. They concern the water, not the blades. Phase 1's cook logs were overwritten, so whether they are new
+    is not known.
+
+### Not yet run
+
+- Linux.
+- Hunter Ranch's frame times and pop-in. Only Campestre has a rendered run; Hunter Ranch's blades were counted in the
+  packaged game.
+
+### Release note
+
+- Both course packs must be cooked and published again with the next release. Their maps changed, and the base game's
+  content changed.
+- A Campestre or Hunter Ranch pack built from these maps needs a game with the turf streamer: without it the course
+  has no blades. An older pack still shows its baked blades in the new game.
+- `[CourseDownloads] CompatibilityVersion` 3 comes from `3e5a738e`, which no release has yet. If these changes ship in
+  the same release, it needs no bump. If a release with version 3 ships without them, bump it to 4 before publishing
+  packs with blades placed while playing.
+
+## Audit fixes, phase 3: runtime costs · 2026-12-21
+
+The third phase of the audit plan: smaller costs while playing, each measured or pinned by a test.
+
+### What changed
+
+- **Ground queries skip the tree colliders from a cached list.** `AOpenGolfTerrainArea::GroundHitAt` walked every
+  generated actor before each trace. In a game world it now keeps the tagged colliders and refreshes the list when the
+  number of generated actors changes; editor worlds still look on every query. With 4,003 actors a query took 32.8 µs
+  and now takes 1.0 µs (`Course.Terrain.GroundThroughTrees`).
+- **Surface tags are made once.** Rolling physics built each surface's gameplay tag name from strings, up to seven times
+  per lookup. A table now holds them: 1,159 ns per lookup before, 26 ns after. The tag text and every physics test are
+  unchanged (`Physics.SurfaceResolution`).
+- **Saving a shot no longer writes to disk on the game thread.** Each online shot saved, and each batch uploaded,
+  rewrote the whole pending-shot file (up to 5,000 shots) before the game went on. A worker now writes it, in order:
+  while a write runs, only the newest queue waits for it. Saves that must be on disk first (before a history deletion,
+  at sign-in and sign-out, and when the game closes) wait for the worker, so no shot is lost
+  (`OpenGolf.Online.LocalWrites`).
+- **A missing avatar texture is looked for once**, not every time a menu or seat is drawn (`Profile.AvatarLookups`).
+- **A course installed while the game runs loads its preview in the background.** It is listed at once, and the
+  browser redraws its card when the preview arrives (`Course.PreviewLoad`).
+- **A flag in calm air rests.** Once it hangs still, it stops simulating and its mesh is not uploaded again, until wind
+  or a moving pole wakes it (`Course.FlagClothRest`).
+- **The diagnostics log checks the level and category first.** Every line the engine logs passed through a lock and
+  a new string before the filter dropped it; now the cheap checks come first.
+- **HUD labels keep their text.** The player badge, wind panel, club button and replay panel made a new text every
+  frame; they now make one only when the string changes (`Hud.HeldText`). Slate already skipped the layout for an
+  unchanged string, so this saves little.
+
+### Rulings
+
+- **Course definitions still load at once.** Each is a small data asset whose only hard reference is its lie rules, and
+  the startup previews already loaded in the background. Only the preview of a course added later was loaded at once.
+- **The pending-shot file's text is still made on the game thread.** The queued shots are shared JSON objects that
+  another thread may not read. Only the disk write moved.
+- **A flag rests below 2 cm/s.** A hanging flag's shape is steady after about 2 s, but a corner creeps against the pole
+  at about 1 cm/s for half a minute more. Waiting for 0.1 cm/s would keep it simulating for about 27 s.
+- **The pack checksum's slowdown** (28 s instead of 3 s with two games running) was not measured.
+
+### Verified (Windows 11, UE 5.9)
+
+- Each new test failed on the old code first: `Online.LocalWrites`, `Profile.AvatarLookups`, `Course.PreviewLoad`,
+  `Course.FlagClothRest` and `Hud.HeldText`. `Course.Terrain.GroundThroughTrees` and `Physics.SurfaceResolution` passed
+  before and after, and their timings are given above. `Menu.DataDiagnostics` gained checks on the categories it keeps,
+  which passed before and after the change.
+- The editor builds with `-DisableAdaptiveUnity` and with `ue.ps1 Build`, and the game target builds.
+- `Test`, headless: 222 of 223 passed, with `Physics.GameplayPins`. `Profile.Avatars` failed headless as before and
+  passes with rendering. The 9 `OpenGolf.Online` tests pass.
+- All 833 Python tests ran without a failure (21 skipped). No Python changed.
+
+### Not yet run
+
+- Linux, and the packaged download test (`Course.PackagedDownload`), which needs a packaged game and course packs. Its
+  reinstall still finds the preview in memory, so its preview checks should hold.
+
+## Audit fixes, phase 2: course builds that reuse their output · 2026-12-21
+
+The second phase of the audit plan: course builds that rewrite only what changed, and one shared ocean material.
+
+### What changed
+
+- **Ground squares are named by their content.** Each square's folder is `Tile_<x>_<y>_<key>`, the key a hash of its
+  meshes, their materials and the mesh settings (`UOpenGolfTerrainBuilder::CourseTileKey`). A square whose content is
+  unchanged keeps its folder and files, so a rebuild adds nothing to Git LFS for it. A build may now start with
+  `Generated/Tiles` still in the course folder. Afterwards it removes the squares the new map does not use and logs
+  `COURSE_TILES reused=<n> built=<n> removed=<n>`.
+- **The water zone is fitted once per build**, after the last square, instead of after every square: `build_course.py`,
+  `course_water.rebuild_squares` and the Course Designer's outline edits.
+- **Turf assets are saved only when they change.** Every edit gave a material instance new GUIDs, and every import gave a
+  texture one, so each Campestre build rewrote 15 turf assets with new bytes. `course_assets.save` now skips an
+  instance or texture whose content matches its last save, and a texture is not imported again from an unchanged file
+  (`asset_fingerprint.py`). Materials, meshes and data assets are still always saved.
+- **Backups.** `backups.py` gives the scripts that back up before changing assets one rule: each kind keeps its newest
+  three. Backups made by hand, by older scripts or by a run that failed are never removed.
+- **One ocean material.** Campestre's and Training's surf materials were the same graph. Both oceans are now instances of
+  `/OpenGolfCourse/Water/M_OceanSurf`, with their own colours and swell as before.
+- **Ground mask: not changed.** Building it with NumPy outside the editor would save about 7 s a build (8.0 s for
+  Campestre, 4.8 s for Training), but every course build would then need an extra Python.
+
+### Verified (Windows 11, UE 5.9)
+
+- Campestre built five times into a scratch folder, which was then removed:
+  - The first build, into an empty folder, built all 1,260 squares in 127 s.
+  - Every later build reused all 1,260, wrote no square files and took about 90 s.
+  - Before the save change, builds 2 and 3 each rewrote the same 15 turf assets with new bytes. After it, build 4
+    saved them once with their keys and build 5 wrote none. The tracked turf assets were then restored from Git.
+- `Course.Terrain.TileKey` failed on a stub and passes. A key is the same for the same square, changes when an outline
+  point or a material changes, and stays the same for squares the change does not reach.
+- The editor builds with `-DisableAdaptiveUnity` and with `ue.ps1 Build`. `Test`, headless: 217 of 218 passed, with
+  `Physics.GameplayPins`; `Profile.Avatars` passes with rendering, as before. The 8 `OpenGolf.Online` tests pass.
+- All 833 Python tests ran without a failure (21 skipped), and `check_content_names.py` reports 0 problems.
+- Oceans: `Visual.TrainingRange` and `Visual.CampestreSanJose` look the same before and after the merge. The pictures
+  differ only where the waves move.
+
+### Not yet run
+
+- Linux, and a pack cook: the course packs refer to the new shared ocean material, so they must be cooked and published
+  again with the next release. That was already needed after phase 1.
+- The committed courses still have random-named square folders. Each course's next build rebuilds every square once, into
+  folders named by content, and removes the old ones. It also saves each turf asset once more, with its key.
+
+## Audit fixes, phase 1: critical fixes and the fan palm · 2026-12-21
+
+The owner asked for an audit of the project, above all of course building and asset reuse, and approved a four-phase
+plan. This is the first phase. The next ones are faster course builds, runtime costs and blades generated at runtime.
+
+### What changed
+
+- **A hole without tees no longer stops the game.** `FinishRound` moved to the next hole before that hole was on the
+  scorecard, and a hole with no tees never got there, so the next lookup asserted. The hole now goes on the card first,
+  is played from its first aim point and logs an error. A hole that only lacks the chosen tee set still plays from its
+  first tee, as before. No published course has such a hole.
+- **Course packs cook against the base game again.** The courses refer to shared content that Training does not use, so
+  the base release lacked it: the turf materials, the pond water, the blue oak and the red tee markers.
+  `DirectoriesToAlwaysCook` now names their folders.
+- **Course data is checked before a build** (`course_validate.py`, run by `prepare_course_site.py` and
+  `build_course.py`, or alone). Errors stop the build before it makes a level, so a failed check leaves nothing to clean
+  up. Equal tee yardages and steps over 90 yd are warnings.
+- **Fairway islands** (inner rings) are kept as holes in the prepared map data. No course's shapes changed: every
+  island so far is a green or a bunker with its own outline.
+- **Turf previews** no longer rewrite the shared turf presets.
+- **Course names.** `course_turf.py` finds the courses from their recipes, and the wind script skips content of courses
+  that are not installed.
+- **Fan palm.** Both palms on Training are now `MexicanFanPalmV2`, restored from `1c8fe522`, in the same places. The
+  first version is deleted.
+
+### Verified (Windows 11, UE 5.9)
+
+- The editor builds with `-DisableAdaptiveUnity` and with `ue.ps1 Build`.
+- `Course.HunterRanch.HoleWithoutTees` crashed the old code (`FindChecked`) and passes on the new code.
+- `Test`, headless: 216 of 217 passed, `Physics.GameplayPins` among them. `Profile.Avatars` reads empty textures under
+  NullRHI and passes with rendering. The 8 `OpenGolf.Online` tests pass, and so does `Visual.TrainingRange`, rendered.
+- All 817 Python tests ran without a failure (21 skipped), and `check_content_names.py` reports 0 problems.
+- `package_course.py` cooks Hunter Ranch (312 MB) and Campestre (406 MB) against a new base. Before the change, both cooks
+  failed on content missing from the base. `check_course_install.py` passes every step for both packs.
+- The palms: both versions stand at the same height at both places, compared in one session.
+- `course_validate.py` finds no error in the three recipes. Its warnings are tee yardages to compare with the
+  scorecards: Hunter Ranch 12; Campestre 2, 3, 4, 12 and 17.
+
+### Not yet run
+
+- Linux, and the rendered tests other than Training and the avatars.
+- The packs above are local test cooks. Both must be published again with the next release, because the base game's
+  content changed.
+
 ## Project cleanup: Savanna Range removed · 2026-12-21
 
 The owner asked for unused assets, tests and outdated documentation to be cleaned up, and approved deleting the old Savanna

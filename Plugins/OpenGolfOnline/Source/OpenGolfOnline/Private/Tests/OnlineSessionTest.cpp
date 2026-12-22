@@ -173,6 +173,8 @@ bool FOpenGolfOnlineSessionTest::RunTest(const FString&)
     Shot->SetField(TEXT("carry_yd"),MakeShared<FJsonValueNumberString>(TEXT("150.3")));
     TestTrue(TEXT("Shot belongs to verified account"),Session->QueueShot(Shot,FirstOwner));
     TestFalse(TEXT("Foreign account cannot queue shots"),Session->QueueShot(Shot,TEXT("other")));
+    // The queue is written on a worker; the game finishes the write when it closes.
+    TestTrue(TEXT("The pending queue reaches the disk"),Session->FinishLocalWrites());
     auto* Reload=NewObject<UOpenGolfOnlineSubsystem>(NewObject<UGameInstance>());
     Reload->SetupForTests(Config,[](const FString&,const FString&,const FString&,const FString&,FHttpCallback)
     {return MakeShared<FRequestCancellation,ESPMode::ThreadSafe>();},Root);

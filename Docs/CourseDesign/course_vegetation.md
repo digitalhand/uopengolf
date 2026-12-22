@@ -61,6 +61,11 @@ Shared paintable turf is the exception that every course uses. The round cut-tur
 them directly; a course pack refers to them without copying them. Make a course's own foliage type only when it
 needs different settings.
 
+Other shared content that courses use and the Training range does not is always cooked as well: the turf materials
+(`/OpenGolfSavanna/CutTurf/Materials`), the pond water (`/OpenGolfSavanna/Water`), the blue oak
+(`/OpenGolfSavanna/Trees/BlueOak01`) and the tee markers (`/OpenGolfSavanna/Props/TeeMarker`). Before a course map
+places other shared art, add its folder to `Config/DefaultGame.ini` in the same way, or the pack's cook fails.
+
 Record its licence in `Plugins/HunterRanch/NOTICE.md` and in the [Asset licence roadmap](../AssetLicenseRoadmap.md).
 Content under `Plugins/HunterRanch/Content/Vegetation/` appears in the editor as `/HunterRanch/Vegetation/`.
 
@@ -482,17 +487,17 @@ Recorded 2026-11-24, checked 2026-12-21.
   Each preset or area is also capped at 100,000 instances. Hunter Ranch's fairways cover about 14 ha, so a course-wide
   1 m turf layer would exceed it.
 
-  The turf blades take another path. `ApplyCourseTurf.py --blades` bakes them over the whole course, scattered
-  per 64 m square, one actor per square (2026-12-03). See
+  The turf blades take another path. A course places them while playing, by 64 m square round play (Campestre and
+  Hunter Ranch, since 2026-12-21), so a Course Designer edit or a rebuild needs nothing more. Training bakes them into
+  its map with `ApplyCourseTurf.py --blades`, one actor per square: after a Course Designer edit, which rebuilds a
+  square's ground but not its blades, or a full rebuild, run `--blades` again. See
   [Course turf, A course built in squares](../CourseTurf.md#a-course-built-in-squares).
-  - A Course Designer edit rebuilds a square's ground but not its blades: run `--blades` again afterwards.
-  - A full rebuild makes a new map without them.
 - The Course Designer moves existing vertices only. Adding or removing vertices or features goes through
   `corrections.json` and a full rebuild.
 - Author outlines under `regions` are not smoothed or cleaned. Rough outlines and the course boundary cannot be corrected
   in `corrections.json`; change them in the map data or its local edits.
 - The in-game 3D grass switch (`uopengolf.Grass3D`) hides only builder-placed ground cover, which includes the baked
-  course turf. Grass painted by hand stays visible.
+  course turf, and the blades placed while playing. Grass painted by hand stays visible.
 - No automated test covers hand-built tree actors yet. The hole 1 tree's ball contact has not been tried in Play,
   and its wind motion has not been checked.
 - The hole 1 sample tree sits in `L_HunterRanch`, not the vegetation level. Once that level exists, select the tree,

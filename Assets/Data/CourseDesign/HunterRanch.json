@@ -138,6 +138,7 @@
     }
   ],
   "turf": {
+    "blades": "runtime",
     "surface_presets": {
       "rough": "/HunterRanch/Turf/Presets/DA_HunterRanch_TurfRough.DA_HunterRanch_TurfRough",
       "fairway": "/HunterRanch/Turf/Presets/DA_HunterRanch_TurfFairway.DA_HunterRanch_TurfFairway",

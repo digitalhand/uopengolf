@@ -15,6 +15,7 @@
 #include "OpenFairwayBall.h"
 #include "OpenGolfFlagstickComponent.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfTurfStreamer.h"
 #include "OpenGolfWindSubsystem.h"
 #include "Play/OpenGolfPlayRules.h"
 #include "UOpenGolfBall.h"
@@ -213,6 +214,14 @@ void AUOpenGolfRange::SetCourseHole(FVector TeeLocation, FVector CupLocation, co
     // Each hole's fairway is mown along its own tee-to-cup line.
     ApplyTurfMowing();
     InvalidateHoleMap();
+    // Turf placed while playing readies the hole's squares first.
+    if (UOpenGolfTurfStreamerSubsystem* Turf = GetWorld() ? GetWorld()->GetSubsystem<UOpenGolfTurfStreamerSubsystem>() : nullptr)
+    {
+        TArray<FVector> Path = {TeeLocation};
+        Path.Append(Routing);
+        Path.Add(GetCupLocation());
+        Turf->SetHolePath(Path);
+    }
 }
 
 FVector AUOpenGolfRange::GetTeeLocation() const

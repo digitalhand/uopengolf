@@ -30,8 +30,10 @@ namespace AvatarCatalog
     const FAvatar& Default();
     /** /OpenGolfSavanna/UI/Avatars/T_Avatar_<Id>.T_Avatar_<Id> */
     FSoftObjectPath TexturePath(const FAvatar& Avatar);
-    /** The avatar's texture, loaded on first use; null when it was not imported. */
+    /** The avatar's texture, loaded on first use; null when it was not imported, which is not looked for again. */
     UTexture2D* LoadTexture(const FAvatar& Avatar);
+    /** LoadTexture with Load in place of the object system, which tests use to count the lookups. */
+    UTexture2D* LoadTexture(const FAvatar& Avatar, TFunctionRef<UObject*(const FSoftObjectPath&)> Load);
 } // namespace AvatarCatalog
 
 namespace PlayerAvatar

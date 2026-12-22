@@ -16,7 +16,8 @@ namespace GameModeGroupDetail
 
 FOpenGolfHoleRound& AUOpenGolfGameMode::ActiveHole()
 {
-    return Card.Players.IsEmpty() ? PracticeHole : Card.Players[Card.Active].Holes.FindChecked(GetHoleNumber()).Score;
+    OpenGolfPlay::FScoredHole* Hole = Card.FindActiveHole(GetHoleNumber());
+    return Hole ? Hole->Score : PracticeHole;
 }
 
 const OpenGolfPlay::FOpenGolfRoundPlayer* AUOpenGolfGameMode::GetActiveGolfer() const
@@ -56,15 +57,16 @@ bool AUOpenGolfGameMode::HandOff(bool bSelectClub)
     GetWorldTimerManager().ClearTimer(AddressTimer);
     Card.Active = Next;
     ++CardRevision;
-    const OpenGolfPlay::FScoredHole& Hole = Card.Players[Next].Holes.FindChecked(GetHoleNumber());
-    if (!Hole.Score.Strokes)
+    // NextPlayer only names a golfer who has this hole on the card.
+    const OpenGolfPlay::FScoredHole* Hole = Card.FindActiveHole(GetHoleNumber());
+    if (!Hole || !Hole->Score.Strokes)
         PlaceOnTee(bSelectClub);
     else
     {
         // The last golfer's flight is theirs: the next one starts from a clean ball at their own lie.
         if (auto* PresentedBall = Cast<AUOpenGolfBall>(Ball))
             PresentedBall->ResetShotTrail();
-        Ball->PlaceAt(Hole.Lie);
+        Ball->PlaceAt(Hole->Lie);
         ReadyForNextShot();
         if (bSelectClub)
             SelectClubForLie();

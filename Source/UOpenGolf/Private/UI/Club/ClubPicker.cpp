@@ -4,6 +4,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "OpenLaunchMonitorSubsystem.h"
+#include "UI/Common/HeldText.h"
 #include "UI/Common/HudStyle.h"
 #include "UI/Common/HudStatusGlyph.h"
 #include "UI/Common/HudToolTip.h"
@@ -143,7 +144,7 @@ void SClubPicker::Construct(const FArguments& Args)
                 [
                     SNew(STextBlock).Tag(TEXT("ClubPickerName")).Font(NameFont()).ColorAndOpacity(HudStyle::TextColor())
                     .ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(HudStyle::ShadowColor)
-                    .Text_Lambda([Current] { return ClubLabel(Current()); })
+                    .Text_Lambda([Current, Label = FHeldText()]() mutable { return Label.Get(ShotDisplay::ClubLabel(Current())); })
                 ]
             ]
         ]

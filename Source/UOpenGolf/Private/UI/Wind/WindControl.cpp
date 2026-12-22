@@ -66,7 +66,16 @@ void SWindControl::Construct(const FArguments& Args)
                     SNew(SBorder).BorderImage(&TileBrush).Padding(FMargin(6, 2))
                     [
                         SNew(STextBlock).Font(HudStyle::Font("Bold", 14)).ColorAndOpacity(HudStyle::TextColor())
-                        .Text_Lambda([] { return FText::FromString(FString::Printf(TEXT("%d FPS"), FMath::RoundToInt(GAverageFPS))); })
+                        .Text_Lambda([Shown = TOptional<int32>(), Text = FText()]() mutable
+                        {
+                            const int32 Fps = FMath::RoundToInt(GAverageFPS);
+                            if (Shown != Fps)
+                            {
+                                Shown = Fps;
+                                Text = FText::FromString(FString::Printf(TEXT("%d FPS"), Fps));
+                            }
+                            return Text;
+                        })
                     ]
                 ]
             ]
@@ -143,7 +152,11 @@ TSharedRef<SWidget> SWindControl::MakePanel()
             + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
             [
                 SNew(STextBlock).Font(HudStyle::Font("Regular", 9)).ColorAndOpacity(HudStyle::LabelColor())
-                .Text_Lambda([this] { return FText::FromString(IsWindOn() ? TEXT("On") : TEXT("Off")); })
+                .Text_Lambda([this]
+                {
+                    static const FText On = FText::FromString(TEXT("On")), Off = FText::FromString(TEXT("Off"));
+                    return IsWindOn() ? On : Off;
+                })
             ]
             + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
             [
@@ -237,8 +250,8 @@ FMargin SWindControl::GetColumnPadding() const
 FText SWindControl::GetDirectionText() const
 {
     if (!Controller.IsValid() || Controller->GetWind().AppliedMph() <= 0.0f)
-        return FText::FromString(TEXT("Calm"));
-    return FText::FromString(OpenGolfPlay::WindDirectionLabel(Controller->GetWind().FromDeg));
+        return DirectionText.Get(TEXT("Calm"));
+    return DirectionText.Get(OpenGolfPlay::WindDirectionLabel(Controller->GetWind().FromDeg));
 }
 
 bool SWindControl::IsWindOn() const

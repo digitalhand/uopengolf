@@ -32,6 +32,7 @@ PROJECT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(PROJECT / 'Plugins/OpenGolfCourse/Scripts'))
 import ApplyCourseGrass as course
+import backups
 import BuildCutTurf as turf
 import ApplyCutTurf as apply_turf
 import turf_field as field
@@ -57,13 +58,14 @@ def backup(copy_assets=True, assets=MATERIALS + INSTANCES):
         folder = PROJECT / 'Saved/Automation/CutTurf' / f'{stamp}-turf-field'
         folder.mkdir(parents=True, exist_ok=True)
         return folder
-    folder = PROJECT / 'Saved/TurfAssetBackups' / f'{stamp}-before-turf-field'
+    folder = backups.new_folder(PROJECT / 'Saved/TurfAssetBackups', 'before-turf-field')
     for path in assets:
         source = course.package_file(path, '.uasset')
         if source.exists():
             target = folder / (path.strip('/') + '.uasset')
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
+    backups.finish(folder, log=ue.log)
     return folder
 
 

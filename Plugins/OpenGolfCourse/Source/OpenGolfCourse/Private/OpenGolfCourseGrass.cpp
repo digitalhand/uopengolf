@@ -178,23 +178,14 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
             }
             else
             {
-                double Edge = TNumericLimits<double>::Max();
-                for (const auto& Region : Regions)
-                    Edge = FMath::Min(Edge, DistanceToOutline(Region.OutlineM, Center));
                 // The grown footprint's half diagonal; equal to Reach without an overlap.
-                if (Edge >= (Half + Overlap) * UE_SQRT_2)
+                if (DistanceToRegions(Center) >= (Half + Overlap) * UE_SQRT_2)
                     return;
                 bSplit = true;
             }
         }
-        else
-        {
-            double Edge = TNumericLimits<double>::Max();
-            for (const auto& Region : Regions)
-                Edge = FMath::Min(Edge, DistanceToOutline(Region.OutlineM, Center));
-            if (!Judge(FitBeyond(Edge, Clearance, Reach)))
-                return;
-        }
+        else if (!Judge(FitBeyond(DistanceToRegions(Center), Clearance, Reach)))
+            return;
         // Boundary faces already hold the tee and every keep-off area as kinds of their own; water and its bare shore lie
         // over the faces.
         if (!Judge(FitBeyond(bByKind ? ShoreDistance(Center) : KeepOutDistance(Center), Clearance, Reach)))

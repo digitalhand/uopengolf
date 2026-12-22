@@ -2,6 +2,7 @@
 // The course loading screen: its stages, what it shows, and the course facts it is given.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Course/CourseLoadingSubsystem.h"
 #include "Course/CourseLoadProgress.h"
 #include "Engine/Engine.h"
@@ -45,10 +46,16 @@ bool FCourseLoadingProgressTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The stages fill the whole bar"), Total, 1.0f, 1e-5f);
     TestEqual(TEXT("Nothing is filled while the level loads"), CourseLoad::FractionBefore(ECourseLoadStage::Map), 0.0f);
     TestEqual(TEXT("The level is half the bar"), CourseLoad::FractionBefore(ECourseLoadStage::Hole), 0.5f, 1e-5f);
-    TestEqual(TEXT("The hole map is the last tenth"), CourseLoad::FractionBefore(ECourseLoadStage::HoleMap), 0.9f, 1e-5f);
+    TestEqual(TEXT("The six stages after it share the other half: the hole map is the last"), CourseLoad::FractionBefore(ECourseLoadStage::HoleMap),
+        1.0f - 0.5f / 6, 1e-5f);
     TestEqual(TEXT("Done fills the bar"), CourseLoad::FractionBefore(ECourseLoadStage::Done), 1.0f);
 
-    TestEqual(TEXT("Shaders are step 4 of 6"), CourseLoad::StepText(ECourseLoadStage::Shaders).ToString(), FString(TEXT("4 of 6")));
+    TestEqual(TEXT("The grass is placed once the course's assets are in, step 4 of 7"), CourseLoad::StepText(ECourseLoadStage::Turf).ToString(),
+        FString(TEXT("4 of 7")));
+    TestTrue(TEXT("...before the shaders, which its blades need"), ECourseLoadStage::Turf == static_cast<ECourseLoadStage>(static_cast<int32>(ECourseLoadStage::Shaders) - 1)
+        && ECourseLoadStage::Assets == static_cast<ECourseLoadStage>(static_cast<int32>(ECourseLoadStage::Turf) - 1));
+    TestEqual(TEXT("The grass stage"), CourseLoad::StatusText(ECourseLoadStage::Turf, 1).ToString(), FString(TEXT("Placing the grass…")));
+    TestEqual(TEXT("Shaders are step 5 of 7"), CourseLoad::StepText(ECourseLoadStage::Shaders).ToString(), FString(TEXT("5 of 7")));
     TestTrue(TEXT("Done has no step"), CourseLoad::StepText(ECourseLoadStage::Done).IsEmpty());
     TestEqual(TEXT("The hole stage names the first hole"), CourseLoad::StatusText(ECourseLoadStage::Hole, 10).ToString(), FString(TEXT("Setting up hole 10…")));
     TestEqual(TEXT("The hole map stage"), CourseLoad::StatusText(ECourseLoadStage::HoleMap, 1).ToString(), FString(TEXT("Drawing the hole map…")));
@@ -113,6 +120,20 @@ bool FCourseLoadingProgressTest::RunTest(const FString& Parameters)
             FString::Printf(TEXT("1 hole  ·  Par %d  ·  %s"), Course->Par, *GolfSettings::RoundDistance(Course->LengthM)));
         TestEqual(TEXT("The round starts on hole 1"), Info.FirstHole, 1);
         TestEqual(TEXT("The card is the course's preview"), Info.Preview, Course->Preview.Get());
+
+        // A course started before its preview has loaded (one installed a moment ago, whose preview loads in the
+        // background) still shows its card.
+        TArray<FAssetData> TextureAssets;
+        IAssetRegistry::GetChecked().GetAssetsByClass(UTexture2D::StaticClass()->GetClassPathName(), TextureAssets);
+        const FAssetData* Unloaded = TextureAssets.FindByPredicate([](const FAssetData& Asset)
+            { return !Asset.IsAssetLoaded() && Asset.PackageName.ToString().StartsWith(TEXT("/OpenGolf")); });
+        if (TestNotNull(TEXT("A texture not loaded yet is found"), Unloaded))
+        {
+            UGolfCourseDefinition* Installed = DuplicateObject(Course, GetTransientPackage());
+            Installed->Preview = TSoftObjectPtr<UTexture2D>(Unloaded->GetSoftObjectPath());
+            const FCourseLoadInfo Later = UCourseLoadingSubsystem::MakeInfo(*Installed, OpenGolfPlay::FOpenGolfRoundSetup());
+            TestTrue(TEXT("A preview still loading is on the card"), Later.Preview != nullptr && Later.Preview == Installed->Preview.Get());
+        }
     }
     return true;
 }
@@ -134,7 +155,7 @@ bool FCourseLoadingWidgetTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The course name shows"), TextOf(Screen, TEXT("CourseLoadingName")), FString(TEXT("Test Links")));
     TestEqual(TEXT("The round's facts show"), TextOf(Screen, TEXT("CourseLoadingDetail")), FString(TEXT("18 holes  ·  Par 72  ·  6,512 yd")));
     TestEqual(TEXT("The status names the stage"), TextOf(Screen, TEXT("CourseLoadingStatus")), FString(TEXT("Drawing the hole map…")));
-    TestEqual(TEXT("The step counts the stages"), Screen->GetStep().ToString(), FString(TEXT("6 of 6")));
+    TestEqual(TEXT("The step counts the stages"), Screen->GetStep().ToString(), FString(TEXT("7 of 7")));
     TestEqual(TEXT("The launch monitor line shows"), TextOf(Screen, TEXT("CourseLoadingMonitor")), FString(TEXT("Launch monitor ready")));
     TestEqual(TEXT("The screen takes the published opacity"), Screen->GetRenderOpacity(), 0.4f);
     const TSharedPtr<SWidget> Card = RenderedPlay::WithTag(Screen, TEXT("CourseLoadingCard"));
@@ -172,20 +193,20 @@ bool FCourseLoadingWidgetTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The first stage is the level"), Loading->GetStatus().ToString(), FString(TEXT("Loading the course…")));
     TestEqual(TEXT("No monitor says so"), Loading->GetMonitor().ToString(), FString(TEXT("Launch monitor not connected")));
     Loading->Tick(FGeometry(), 102.0, 0.016f);
-    TestEqual(TEXT("Short loads omit the timer"), Loading->GetStep().ToString(), FString(TEXT("1 of 6")));
+    TestEqual(TEXT("Short loads omit the timer"), Loading->GetStep().ToString(), FString(TEXT("1 of 7")));
     TestEqual(TEXT("Sweep starts at the left"), Loading->GetSweepPosition(), 0.0f, 1e-4f);
     Loading->Tick(FGeometry(), 103.0, 0.016f);
-    TestEqual(TEXT("Slate time advances without game updates"), Loading->GetStep().ToString(), FString(TEXT("1 of 6 · 3s")));
+    TestEqual(TEXT("Slate time advances without game updates"), Loading->GetStep().ToString(), FString(TEXT("1 of 7 · 3s")));
     TestEqual(TEXT("Only normal motion moves the segment"), Loading->GetSweepPosition(), GolfSettings::Get().ReducedMotion ? 0.0f : 1.0f, 1e-4f);
     Map.MapStatus = FText::FromString(TEXT("Preparing course objects…"));
     MapState->Set(Map);
     Loading->Tick(FGeometry(), 108.9, 0.016f);
     TestEqual(TEXT("Map milestones update the status"), Loading->GetStatus().ToString(), Map.MapStatus.ToString());
-    TestEqual(TEXT("Milestones preserve elapsed time"), Loading->GetStep().ToString(), FString(TEXT("1 of 6 · 8s")));
+    TestEqual(TEXT("Milestones preserve elapsed time"), Loading->GetStep().ToString(), FString(TEXT("1 of 7 · 8s")));
     Map.Stage = ECourseLoadStage::Hole;
     MapState->Set(Map);
     Loading->Tick(FGeometry(), 109.0, 0.016f);
-    TestEqual(TEXT("The next stage drops the timer"), Loading->GetStep().ToString(), FString(TEXT("2 of 6")));
+    TestEqual(TEXT("The next stage drops the timer"), Loading->GetStep().ToString(), FString(TEXT("2 of 7")));
     TestEqual(TEXT("The next stage drops the milestone"), Loading->GetStatus().ToString(), FString(TEXT("Setting up hole 10…")));
     TestEqual(TEXT("The sweep gives way to measured progress"), Loading->GetPercent().Get(0.0f), CourseLoad::FractionBefore(ECourseLoadStage::Hole));
     const TSharedRef<FCourseLoadState> After = StateAt(ECourseLoadStage::Hole, ELaunchMonitorConnectionState::Disconnected);

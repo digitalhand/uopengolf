@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/AllOf.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfTerrainBuilder.h"
 #include "OpenGolfTerrainTiles.h"
 
 namespace TerrainTileTestDetail
@@ -116,6 +119,53 @@ bool FTerrainTileTest::RunTest(const FString& Parameters)
 
     OpenGolfTerrainTiles::FTile Outside;
     TestFalse(TEXT("A square outside the elevation grid is refused"), OpenGolfTerrainTiles::Triangulate(*D, {5, 5}, Outside, Error));
+    return true;
+}
+
+// A square's folder is named by its content: a build that changes nothing finds every square's meshes where it left them,
+// and a moved outline or a new material renames only the squares it reaches.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainTileKeyTest, "UOpenGolf.Course.Terrain.TileKey",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerrainTileKeyTest::RunTest(const FString& Parameters)
+{
+    namespace Detail = TerrainTileTestDetail;
+    UOpenGolfSurfacePreset* Green = nullptr;
+    auto* D = Detail::Course(Green);
+    auto* Grey = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/DefaultMaterial.DefaultMaterial"));
+    auto* Grid = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial"));
+    if (!TestNotNull(TEXT("The engine's default material loads"), Grey) || !TestNotNull(TEXT("The world grid material loads"), Grid))
+        return false;
+    D->DefaultSurface->Material = Grey;
+    for (FOpenGolfTerrainRegion& Region : D->Regions)
+        Region.Surface->Material = Grey;
+    auto Key = [&](FIntPoint Tile)
+    {
+        FString Result, Error;
+        if (!UOpenGolfTerrainBuilder::CourseTileKey(*D, Tile, Result, Error))
+            AddError(FString::Printf(TEXT("Square %d,%d has no key: %s"), Tile.X, Tile.Y, *Error));
+        return Result;
+    };
+    const FString West = Key({-1, -1}), East = Key({0, -1}), Far = Key({1, 0});
+    TestEqual(TEXT("A key has 32 digits, as a generated folder name"), West.Len(), 32);
+    TestTrue(TEXT("A key is upper-case hex"), !West.IsEmpty() && Algo::AllOf(West, [](TCHAR C) { return FChar::IsDigit(C) || (C >= 'A' && C <= 'F'); }));
+    TestEqual(TEXT("The same square of the same course has the same key"), Key({-1, -1}), West);
+    TestNotEqual(TEXT("Two squares have different keys"), West, East);
+
+    TArray<FVector2D>& Ring = D->Regions[1].OutlineM;
+    const int32 Point = Ring.IndexOfByPredicate([](const FVector2D& P) { return P.X < -8; });
+    if (!TestTrue(TEXT("The green has a point in the west square"), Point != INDEX_NONE))
+        return false;
+    const FVector2D Before = Ring[Point];
+    Ring[Point] += FVector2D(-0.4, 0.3);
+    TestNotEqual(TEXT("A moved outline point changes its square's key"), Key({-1, -1}), West);
+    TestEqual(TEXT("A square the outline does not reach keeps its key"), Key({1, 0}), Far);
+    Ring[Point] = Before;
+    TestEqual(TEXT("Moving the point back restores the key"), Key({-1, -1}), West);
+
+    Green->Material = Grid;
+    TestNotEqual(TEXT("A new material on a surface changes the key"), Key({-1, -1}), West);
+    TestEqual(TEXT("A square without that surface keeps its key"), Key({1, 0}), Far);
     return true;
 }
 

@@ -3,22 +3,16 @@
 
 namespace OpenFairway::Polygon
 {
-    namespace
+    double EdgeDistance(FVector2D A, FVector2D B, FVector2D Point)
     {
-        double EdgeDistance(FVector2D A, FVector2D B, FVector2D Point)
-        {
-            const FVector2D Edge = B - A;
-            const double T = Edge.SizeSquared() > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, Edge) / Edge.SizeSquared(), 0.0, 1.0) : 0;
-            return (Point - A - Edge * T).Size();
-        }
+        const FVector2D Edge = B - A;
+        const double T = Edge.SizeSquared() > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, Edge) / Edge.SizeSquared(), 0.0, 1.0) : 0;
+        return (Point - A - Edge * T).Size();
+    }
 
-        /** The even-odd crossing test for the edge from A to B. */
-        bool Crosses(FVector2D A, FVector2D B, FVector2D Point)
-        {
-            return (A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < (B.X - A.X) * (Point.Y - A.Y) / (B.Y - A.Y) + A.X;
-        }
-
-        constexpr double OnEdge = 0.00001;
+    bool Crosses(FVector2D A, FVector2D B, FVector2D Point)
+    {
+        return (A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < (B.X - A.X) * (Point.Y - A.Y) / (B.Y - A.Y) + A.X;
     }
 
     double DistanceToOutline(const TArray<FVector2D>& Outline, FVector2D Point)
