@@ -2,12 +2,12 @@
 // The course library recovers from a missing drive or a damaged record, finishes a move after the library changed
 // between starts, never lets a player's file block a cancel or a cleanup, and refuses links into the library.
 #include "Course/CourseLibraryStorage.h"
-#include "GameUpdateHash.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "OpenHash/Sha256.h"
 #if PLATFORM_LINUX
 #include <unistd.h>
 #endif
@@ -34,7 +34,7 @@ namespace CourseLibraryRecoveryTestDetail
     }
     CourseLibrary::FManifestEntry Recorded(const FString& Path)
     {
-        return {IFileManager::Get().FileSize(*Path), GameUpdate::Sha256OfFile(Path)};
+        return {IFileManager::Get().FileSize(*Path), OpenHash::Sha256OfFile(Path)};
     }
 }
 

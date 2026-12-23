@@ -147,17 +147,42 @@ public:
     /** The hole is a par 4. */
     static constexpr int32 Par = 4;
 
-    /** The flag at the green; its cloth flies in the ball's wind. */
-    UOpenGolfFlagstickComponent* GetFlagstick() const { return Flagstick; }
+    /** The flag at the green, or a game's target flag while one stands; its cloth flies in the ball's wind. */
+    UOpenGolfFlagstickComponent* GetFlagstick() const { return TargetFlagstick ? TargetFlagstick.Get() : Flagstick.Get(); }
 
-    /** The cup at the flag's foot, placed there when Play starts; it lifts the flag for a nearby ball. */
-    UOpenGolfCupComponent* GetCup() const { return Cup; }
+    /** The cup at GetFlagstick's foot, placed there when Play starts; it lifts the flag for a nearby ball. */
+    UOpenGolfCupComponent* GetCup() const { return TargetCup ? TargetCup.Get() : Cup.Get(); }
 
-    /** The cup on the green's surface; the flag's foot before Play, the tee when there is no flag. */
+    /** Lifts each flag from its cup while a ball at BallLocation is near it (UOpenGolfCupComponent::UpdatePinLift). */
+    void UpdatePinLift(const FVector& BallLocation, float DeltaSeconds);
+
+    /** That cup on the ground's surface; the flag's foot before Play, the tee when there is no flag. */
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Range")
     FVector GetCupLocation() const;
 
     const FOpenFairwayCup& GetOriginalCup() const { return OriginalCup; }
+
+    /**
+     * Length of a practice range's target line, down world +X from the tee; 0 on a map whose flag ends its hole. A
+     * practice range's own flag and cup stand on its putting green, and the range has no flag until a game places one.
+     */
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "UOpenGolf|Range", meta = (ClampMin = "0", Units = "m"))
+    float TargetLineM = 0.0f;
+
+    /** Where the line shots are aimed down from the tee ends: at the hole's own cup, or a practice range's far end. */
+    FVector GetTargetLineEnd() const;
+
+    /**
+     * The cup a shot from Location plays to: a game's target, or the hole's cup. On a practice range without a game it
+     * is the putting green's, for a ball within the short game of it and off the tee; null out on the open range.
+     */
+    const UOpenGolfCupComponent* GetCupInPlay(const FVector& Location) const;
+
+    /** Stands a game's flag and cup at Surface: the hole's own, or on a practice range a pair that lasts until ClearTarget. */
+    void PlaceTarget(const FOpenFairwayCup& Surface);
+
+    /** Ends PlaceTarget: the hole's flag goes back to its cup, or a practice range's target flag goes away. */
+    void ClearTarget();
 
     /** Saved wind at 10 m for the ball, flag and vegetation. Zero is calm. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UOpenGolf|Wind", meta = (DisplayName = "Wind Speed (mph)", ClampMin = "0", UIMax = "40"))
@@ -206,6 +231,12 @@ private:
 
     /** The terrain definition's ground height (cm) over Frame, or traces of the ground without a definition. */
     FHoleMapField SampleHoleMapHeights(const FHoleMapFrame& Frame) const;
+
+    /** A practice range in play as one, not with a course hole set on it (TargetLineM). */
+    bool IsPracticeRange() const { return TargetLineM > 0.0f && !CourseTee.IsSet(); }
+
+    /** Location is on a tee pad: the ground that plays as fairway and keeps blades off. */
+    bool IsOnTeePad(const FVector& Location) const;
 
     /** Creates the capture component and its target on first use. */
     void EnsureHoleMapCapture();
@@ -273,6 +304,13 @@ private:
     TObjectPtr<UOpenGolfCupComponent> Cup;
 
     FOpenFairwayCup OriginalCup;
+
+    /** A practice range's flag and cup for a running game, on an actor of their own; null without one. */
+    UPROPERTY(Transient)
+    TObjectPtr<UOpenGolfFlagstickComponent> TargetFlagstick;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UOpenGolfCupComponent> TargetCup;
 
     bool bFlagWindApplied = false;
     float AppliedWindVarMph = 0.0f;

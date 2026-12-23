@@ -6,10 +6,12 @@
 #include "OpenGolfSettings.h"
 #include "Interfaces/IPluginManager.h"
 #include "Algo/Sort.h"
+#include "AssetRegistry/AssetData.h"
 #include "Engine/AssetManager.h"
 #include "Engine/Texture2D.h"
 #include "Engine/StreamableManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Subsystems/SubsystemCollection.h"
 
 void UGolfCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -22,12 +24,7 @@ void UGolfCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
         HandleLoaded();
         return;
     }
-    const FPrimaryAssetTypeInfo CourseInfo(UGolfCourseDefinition::AssetType, UGolfCourseDefinition::StaticClass(), false, false);
-    for (const auto& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
-    {
-        if (Plugin->GetDescriptor().Category == TEXT("Golf courses"))
-            Manager->ScanPathsForPrimaryAssets(UGolfCourseDefinition::AssetType, {Plugin->GetMountedAssetPath()}, &CourseInfo);
-    }
+    ScanCoursePlugins(*Manager);
     TSet<FSoftObjectPath> PreviewPaths;
     if (Downloads)
         for (const auto& Pair : Downloads->Local())
@@ -53,6 +50,14 @@ void UGolfCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     HandleLoaded();
 }
 
+void UGolfCourseSubsystem::ScanCoursePlugins(UAssetManager& Manager)
+{
+    const FPrimaryAssetTypeInfo CourseInfo(UGolfCourseDefinition::AssetType, UGolfCourseDefinition::StaticClass(), false, false);
+    for (const auto& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
+        if (Plugin->GetDescriptor().Category == TEXT("Golf courses"))
+            Manager.ScanPathsForPrimaryAssets(UGolfCourseDefinition::AssetType, {Plugin->GetMountedAssetPath()}, &CourseInfo);
+}
+
 void UGolfCourseSubsystem::Deinitialize()
 {
     if (Handle.IsValid())
@@ -61,6 +66,10 @@ void UGolfCourseSubsystem::Deinitialize()
     if (PreviewHandle)
         PreviewHandle->CancelHandle();
     PreviewHandle.Reset();
+    for (const auto& Pair : PreviewLoads)
+        if (Pair.Value)
+            Pair.Value->CancelHandle();
+    PreviewLoads.Empty();
     Courses.Empty();
     InstalledPreviews.Empty();
     Super::Deinitialize();
@@ -103,13 +112,42 @@ void UGolfCourseSubsystem::RegisterDownloadedCourse(UGolfCourseDefinition& Cours
 void UGolfCourseSubsystem::AddCourse(UGolfCourseDefinition& Course)
 {
     RegisterDownloadedCourse(Course);
-    InstalledPreviews.Add(FSoftObjectPath(&Course), Course.Preview.LoadSynchronous());
+    RetainPreview(Course);
     Courses.AddUnique(&Course);
     SortCourses();
 }
 
+void UGolfCourseSubsystem::RetainPreview(UGolfCourseDefinition& Course)
+{
+    const FSoftObjectPath Definition(&Course);
+    if (TSharedPtr<FStreamableHandle> Earlier = PreviewLoads.FindRef(Definition))
+        Earlier->CancelHandle();
+    PreviewLoads.Remove(Definition);
+    // A preview still in memory (a course reinstalled before the next garbage collection) is kept at once.
+    InstalledPreviews.Add(Definition, Course.Preview.Get());
+    UAssetManager* Manager = UAssetManager::GetIfInitialized();
+    if (Course.Preview.IsNull() || Course.Preview.IsValid() || !Manager)
+        return;
+    TSharedPtr<FStreamableHandle> Load = Manager->GetStreamableManager().RequestAsyncLoad(Course.Preview.ToSoftObjectPath(),
+        FStreamableDelegate::CreateWeakLambda(this, [this, Definition, Wanted = TWeakObjectPtr<UGolfCourseDefinition>(&Course)]
+        {
+            PreviewLoads.Remove(Definition);
+            TObjectPtr<UTexture2D>* Kept = InstalledPreviews.Find(Definition);
+            if (!Kept || !Wanted.IsValid())
+                return;
+            *Kept = Wanted->Preview.Get();
+            OnPreviewLoaded.Broadcast();
+        }));
+    // A load that finished at once has already called back.
+    if (Load && !Load->HasLoadCompleted())
+        PreviewLoads.Add(Definition, Load);
+}
+
 void UGolfCourseSubsystem::RemoveCourse(const FSoftObjectPath& Definition)
 {
+    if (TSharedPtr<FStreamableHandle> Load = PreviewLoads.FindRef(Definition))
+        Load->CancelHandle();
+    PreviewLoads.Remove(Definition);
     InstalledPreviews.Remove(Definition);
     Courses.RemoveAll([&](const TObjectPtr<UGolfCourseDefinition>& Course) { return !Course || FSoftObjectPath(Course) == Definition; });
 }

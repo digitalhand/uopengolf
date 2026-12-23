@@ -5,7 +5,7 @@
 #include "Tests/RenderedPlay.h"
 #include "Training/DistanceLadder.h"
 #include "Training/DistancePractice.h"
-#include "Tests/BundledCourse.h"
+#include "Tests/TestCourses.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Editor.h"
 #include "FileHelpers.h"
@@ -486,15 +486,13 @@ private:
             Stage = 146;
             return Wait(0.5);
         case 146:
-            FirstPreview = FlagDistanceLabel();
-            Test->TestFalse(TEXT("Valid ground shows a flag preview"), FirstPreview.IsEmpty());
+            Test->TestTrue(TEXT("Out on the open range there is no flag to measure to"), FlagDistanceLabel().IsEmpty());
             MovePointer(FVector2D(0.55, 0.72));
             Stage = 143;
             return Wait(0.5);
         case 143:
             CheckBallPointer(TEXT("The ball pointer is drawn over the ground"));
-            PlacementPreview = FlagDistanceLabel();
-            Test->TestTrue(TEXT("Moving the pointer over ground changes the distance"), !PlacementPreview.IsEmpty() && PlacementPreview != FirstPreview);
+            Test->TestTrue(TEXT("...wherever the pointer goes"), FlagDistanceLabel().IsEmpty());
             Test->TestEqual(TEXT("Preview leaves the ball in place"), Mode->GetBall()->GetActorLocation(), BallBeforePreview);
             return Capture(TEXT("placing-on-ground"));
         case 144:
@@ -514,14 +512,13 @@ private:
             Test->TestTrue(TEXT("The ball lands under the pointer centre"), Mode->IsPractice() && Mode->GetBall() &&
                 FVector::Dist2D(Mode->GetBall()->GetActorLocation(), PlacementTarget) < 2.0);
             Test->TestEqual(TEXT("The ground returns to its usual cursor"), CursorAtPointer(), EMouseCursor::Default);
-            Test->TestEqual(TEXT("Placement keeps the distance shown in the preview"), FlagDistanceLabel(), PlacementPreview);
-            Test->TestEqual(TEXT("Training shows the placed ball distance"), FlagDistanceLabel(), GolfSettings::RoundDistance(Mode->GetDistanceToCupM()));
-            Mode->SetPlayMode(EOpenGolfPlayMode::Hole, BundledCourse::Load());
+            Test->TestTrue(TEXT("A ball placed out there has no flag distance"), FlagDistanceLabel().IsEmpty());
+            Mode->SetPlayMode(EOpenGolfPlayMode::Hole, CourseHere());
             Stage = 15;
             return Wait(1.0);
         case 15:
             Test->TestEqual(TEXT("Course shows the ball distance"), FlagDistanceLabel(), GolfSettings::RoundDistance(Mode->GetDistanceToCupM()));
-            Test->TestTrue(TEXT("Course HUD names the course"), ShowsText(Window.ToSharedRef(), TEXT("Savanna Range")));
+            Test->TestTrue(TEXT("Course HUD names the course"), ShowsText(Window.ToSharedRef(), TestCourses::RangeHole()->DisplayName.ToString()));
             Test->TestTrue(TEXT("Course header shows the hole"), ShowsText(Window.ToSharedRef(), TEXT("Hole 1")));
             Test->TestTrue(TEXT("Course header shows par and length on their own line"), ShowsText(Window.ToSharedRef(), TEXT("Par 4  ·  400 yd")));
             {
@@ -573,7 +570,7 @@ private:
                 FVector Ground;
                 FVector Normal;
                 const bool bGround = Mode->GetRange() && Mode->GetRange()->Terrain &&
-                    Mode->GetRange()->Terrain->GroundAt(Mode->GetCupLocation() - FVector(300, 0, 0), Ground, Normal);
+                    Mode->GetRange()->Terrain->GroundAt(Mode->GetRange()->GetCupLocation() - FVector(300, 0, 0), Ground, Normal);
                 Test->TestTrue(TEXT("A ball is placed on the green"), bGround && Mode->PlaceBallAt(Ground));
             }
             Stage = 16;
@@ -586,19 +583,20 @@ private:
             Test->TestFalse(TEXT("No glow on a practice hole"), IsShown(Window.ToSharedRef(), TEXT("BallReadyGlow")));
             Test->TestTrue(TEXT("Training recording is available"), IsShown(Window.ToSharedRef(), TEXT("RecordToggle")));
             {
-                FVector Ground, Normal;
-                FVector2D Screen = FVector2D::ZeroVector;
-                const FVector Spot = Mode->GetCupLocation() - FVector(150, 0, 0);
-                if (!Test->TestTrue(TEXT("The nearby green is in view"), Mode->GetRange()->Terrain->GroundAt(Spot, Ground, Normal) &&
-                    Player->ProjectWorldLocationToScreen(Ground, Screen)))
+                if (!Test->TestTrue(TEXT("The nearby green is in view"), PointAtGreen(150)))
                     return true;
                 Player->SetPlacingBall(true);
-                Player->SetMouseLocation(FMath::RoundToInt(Screen.X), FMath::RoundToInt(Screen.Y));
                 Stage = 160;
                 return Wait(0.5);
             }
         case 160:
             Test->TestEqual(TEXT("A green preview uses putting units before placement"), FlagDistanceLabel(), GolfSettings::RoundDistance(1.5f, true));
+            if (!Test->TestTrue(TEXT("The green nearer the ball is in view"), PointAtGreen(240)))
+                return true;
+            Stage = 161;
+            return Wait(0.5);
+        case 161:
+            Test->TestEqual(TEXT("Moving the pointer over the green changes the distance"), FlagDistanceLabel(), GolfSettings::RoundDistance(2.4f, true));
             Player->CancelPlacingBall();
             Test->TestEqual(TEXT("Cancel restores the placed ball distance"), FlagDistanceLabel(), GolfSettings::RoundDistance(Mode->GetDistanceToCupM(), true));
             Stage = 16;
@@ -651,6 +649,32 @@ private:
     }
 
     UWorld* PlayWorld() const { return GEditor->PlayWorld; }
+
+    /** The test hole as one hole of this map, from its tee to the cup on its green: a course plays its own map's holes. */
+    const UGolfCourseDefinition* CourseHere() const
+    {
+        auto* Course = DuplicateObject(TestCourses::RangeHole(), GetTransientPackage());
+        FGolfCourseHole& Hole = Course->Layout.AddDefaulted_GetRef();
+        Hole.Par = Course->Par;
+        Hole.CupCm = Mode->GetRange()->GetCupLocation();
+        FGolfCourseTee& Tee = Hole.Tees.AddDefaulted_GetRef();
+        Tee.PositionCm = Mode->GetRange()->GetTeeLocation();
+        Tee.PublishedYards = 400;
+        return Course;
+    }
+
+    /** Points at the green DistanceCm short of its cup; false when that spot is off the screen. */
+    bool PointAtGreen(double DistanceCm) const
+    {
+        const AUOpenGolfRange& Range = *Mode->GetRange();
+        FVector Ground, Normal;
+        FVector2D Screen = FVector2D::ZeroVector;
+        if (!Range.Terrain->GroundAt(Range.GetCupLocation() - FVector(DistanceCm, 0, 0), Ground, Normal) ||
+            !Player->ProjectWorldLocationToScreen(Ground, Screen))
+            return false;
+        Player->SetMouseLocation(FMath::RoundToInt(Screen.X), FMath::RoundToInt(Screen.Y));
+        return true;
+    }
 
     FString FlagDistanceLabel() const
     {
@@ -776,8 +800,6 @@ private:
     FVector2D ClubButtonSize = FVector2D::ZeroVector;
     FVector PlacementTarget = FVector::ZeroVector;
     FVector BallBeforePreview = FVector::ZeroVector;
-    FString FirstPreview;
-    FString PlacementPreview;
     ELaunchMonitorClub StartClub = ELaunchMonitorClub::Driver;
     TSharedPtr<SBallReadyGlow> ReadyGlow;
 };

@@ -51,7 +51,7 @@ HoleMapOverlay::FChipLayout HoleMapOverlay::LayOutChip(const FChip& Chip)
     return Layout;
 }
 
-FVector2f HoleMapOverlay::PlaceChip(FVector2f Anchor, float Gap, FVector2f ChipSize, FVector2f MapSize)
+FVector2f HoleMapOverlay::PlaceChip(FVector2f Anchor, float Gap, FVector2f ChipSize, FVector2f MapSize, FVector2f Tools)
 {
     using HoleMapOverlayDetail::EdgeInset;
     float X = Anchor.X + Gap;
@@ -59,7 +59,10 @@ FVector2f HoleMapOverlay::PlaceChip(FVector2f Anchor, float Gap, FVector2f ChipS
         X = Anchor.X - Gap - ChipSize.X;
     const float MaxX = FMath::Max(EdgeInset, MapSize.X - ChipSize.X - EdgeInset);
     const float MaxY = FMath::Max(EdgeInset, MapSize.Y - ChipSize.Y - EdgeInset);
-    return FVector2f(FMath::Clamp(X, EdgeInset, MaxX), FMath::Clamp(Anchor.Y - ChipSize.Y * 0.5f, EdgeInset, MaxY));
+    const FVector2f Beside(FMath::Clamp(X, EdgeInset, MaxX), FMath::Clamp(Anchor.Y - ChipSize.Y * 0.5f, EdgeInset, MaxY));
+    if (Beside.X >= Tools.X || Beside.Y >= Tools.Y)
+        return Beside;
+    return FVector2f(FMath::Min(FMath::Max(Anchor.X - ChipSize.X * 0.5f, Tools.X + EdgeInset), MaxX), FMath::Clamp(Anchor.Y + Gap, EdgeInset, MaxY));
 }
 
 void HoleMapOverlay::DrawChip(FSlateWindowElementList& Out, const FGeometry& Geometry, int32 Layer, const FSlateBrush& Brush, FVector2f TopLeft,

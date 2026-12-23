@@ -9,16 +9,16 @@ import vegetation_wind as w
 
 MPS_PER_MPH = 0.44704
 DT = 0.05
-# The jacaranda at scale 1 (SM_Jacaranda bounds), Grass Medium and the Nature Essentials tufts.
+# Sample plants with real mesh sizes: a big broadleaf tree at scale 1, a light tall grass and seeded tufts.
 TREE_HEIGHT_CM, TREE_CROWN_CM = 1960.0, 1474.0
 GRASS_HEIGHT_CM, GRASS_CROWN_CM = 36.0, 66.0
 UNDERSTORY_HEIGHT_CM, UNDERSTORY_CROWN_CM = 70.0, 24.0
-# The jacaranda as the range places it (about 9 m), the size its profile describes.
+# The tree scaled to about 9 m, the size its profile describes.
 TREE_SCALE = w.BROADLEAF_TREE.size_cm / TREE_HEIGHT_CM
 # Largest instance scales the bounds are tested at: the trees' layout, the presets' default range and the
 # understory layout (vegetation_wind_assignments.py keeps the real ones).
 TREE_MAX_SCALE, GRASS_MAX_SCALE, UNDERSTORY_MAX_SCALE = 0.62, 1.3, 1.5
-# A world position about 280 m from the origin, like the range's trees.
+# A world position about 280 m from the origin, like trees along a hole.
 BASE = (-14250.0, 23880.0, 400.0)
 
 

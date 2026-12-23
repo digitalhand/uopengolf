@@ -5,6 +5,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "GolfCourseSubsystem.generated.h"
 
+class UAssetManager;
 class UGolfCourseDefinition;
 class UTexture2D;
 struct FStreamableHandle;
@@ -31,6 +32,8 @@ public:
     DECLARE_MULTICAST_DELEGATE(FOnCoursesLoaded);
     /** Fires once, when the list and its previews have loaded. */
     FOnCoursesLoaded OnCoursesLoaded;
+    /** Fires when the preview of a course added after startup (AddCourse) has loaded. */
+    FSimpleMulticastDelegate OnPreviewLoaded;
 
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
@@ -44,6 +47,9 @@ public:
 
     /** The URL options that start a round of Course. */
     static FString TravelOptions(const UGolfCourseDefinition& Course);
+
+    /** Registers the courses of the enabled course plugins (category "Golf courses"), which only the editor has. */
+    static void ScanCoursePlugins(UAssetManager& Manager);
 
     /** Registers a downloaded course and retains its menu preview. */
     void AddCourse(UGolfCourseDefinition& Course);
@@ -61,7 +67,13 @@ public:
     TArray<OpenGolfPlay::FOpenGolfRoundPlayer> TravelRoster;
 
 private:
+    friend class FCoursePreviewLoadTest;
     void RegisterDownloadedCourse(UGolfCourseDefinition& Course);
+    /**
+     * Keeps Course's menu preview for as long as the course is installed. One not in memory yet loads in the
+     * background, and OnPreviewLoaded fires when it arrives.
+     */
+    void RetainPreview(UGolfCourseDefinition& Course);
     void HandleLoaded();
     void SortCourses();
 
@@ -72,6 +84,8 @@ private:
     TMap<FSoftObjectPath, TObjectPtr<UTexture2D>> InstalledPreviews;
     TSharedPtr<FStreamableHandle> Handle;
     TSharedPtr<FStreamableHandle> PreviewHandle;
+    /** Previews of courses added after startup that are still loading, by definition; see RetainPreview. */
+    TMap<FSoftObjectPath, TSharedPtr<FStreamableHandle>> PreviewLoads;
     bool bStartupRequestsIssued = false;
     bool bLoaded = false;
     struct FRememberedSetup

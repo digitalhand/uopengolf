@@ -105,7 +105,7 @@ bool FCampestreRoundTest::RunTest(const FString&)
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<CampestreRoundTest::FTravel>(*this));
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<CampestreRoundTest::FCheckSand>(*this));
     FAutomationTestFramework::Get().EnqueueLatentCommand(
-        MakeShared<CourseRoundChecks::FPlayRound>(*this, CampestreRoundTest::CoursePath, 5, false, 300));
+        MakeShared<CourseRoundChecks::FPlayRound>(*this, CampestreRoundTest::CoursePath, 4, false, 300));
     ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
     return true;
 }

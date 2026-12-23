@@ -35,19 +35,20 @@ public:
 };
 
 /**
- * Keeps Training's turf in step with its spline boundaries (AOpenGolfSurfaceBoundary) and the lake beds its water bodies
+ * Keeps the open level's turf in step with its spline boundaries (AOpenGolfSurfaceBoundary) and the lake beds its water bodies
  * (AOpenGolfWaterBody) carve into the ground. Every finished edit (a moved,
  * turned or scaled boundary, a changed point, tangent or setting, a duplicate, paste or delete, an undo or redo, and
  * opening the map) asks for a check. Once no edit or transaction is under way, Play has stopped and the delay has
  * passed, the check compares the boundaries' state (AOpenGolfSurfaceBoundary::StateFingerprint) with the one the turf was
- * drawn from, and when they differ runs TrainingSplines.py --auto, which reports back through RegenerationStarted and
- * RegenerationFinished. A failed regeneration is not retried until the boundaries change again.
+ * drawn from, and when they differ runs the regeneration script (RegenerationScript) with --auto, which reports back
+ * through RegenerationStarted and RegenerationFinished. A failed regeneration is not retried until the boundaries change
+ * again. Rebuild Training Surfaces on a boundary runs the script with no arguments, a full rebuild.
  *
  * A regeneration saves the ground meshes, terrain definition and turf textures it makes, and leaves the map for you to
  * save; the definition remembers which boundaries it was drawn from, so a map closed unsaved regenerates on opening.
- * Saving the map then runs TrainingSplines.py --saved, which removes generated folders nothing uses.
+ * Saving the map then runs the script with --saved, which removes generated folders nothing uses.
  */
-UCLASS()
+UCLASS(Config = Editor)
 class OPENGOLFCOURSEEDITOR_API UOpenGolfBoundaryEditorSubsystem : public UEditorSubsystem, public FEditorUndoClient
 {
     GENERATED_BODY()
@@ -87,12 +88,25 @@ public:
     UFUNCTION(BlueprintPure, Category = "OpenGolf|Boundaries")
     bool IsTurfStale() const;
 
+    /** The full path of the regeneration script (RegenerationScript); empty when the project names none. */
+    FString GetRegenerationScript() const;
+
     // FEditorUndoClient
     virtual void PostUndo(bool bSuccess) override;
     virtual void PostRedo(bool bSuccess) override;
 
 private:
+    /**
+     * The Python script that redraws the turf from the boundaries, relative to the project's Plugins folder. This
+     * plugin is shared by every course, so the project names it: DefaultEditor.ini, section
+     * [/Script/OpenGolfCourseEditor.OpenGolfBoundaryEditorSubsystem].
+     */
+    UPROPERTY(Config)
+    FString RegenerationScript;
+
     void OnBoundaryEdited(AOpenGolfSurfaceBoundary* Boundary);
+    /** Rebuild Training Surfaces on a boundary in the editor's world: a full rebuild after the delay. */
+    void OnRebuildRequested(AOpenGolfSurfaceBoundary* Boundary);
     void OnWaterEdited(AOpenGolfWaterBody* Water);
     /** Any finished edit of an actor the turf is drawn from: a check after the delay. */
     void OnTurfSourceEdited(const AActor* Actor);
@@ -106,7 +120,7 @@ private:
     void Notify(const FText& Text, int32 State, bool bDone);
 
     FTSTicker::FDelegateHandle TickHandle;
-    FDelegateHandle EditedHandle, WaterHandle, AddedHandle, DeletedHandle, PropertyHandle, MapOpenedHandle, SavedHandle;
+    FDelegateHandle EditedHandle, RebuildHandle, WaterHandle, AddedHandle, DeletedHandle, PropertyHandle, MapOpenedHandle, SavedHandle;
     double DueTime = 0;
     bool bPending = false;
     bool bFullPending = false;

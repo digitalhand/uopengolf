@@ -37,16 +37,35 @@ bool FDisplayResolutionsTest::RunTest(const FString&)
 
     // Linux, 3440x1440 with a panel: Fullscreen renders at aspect-matched sizes up to the desktop.
     Same(this,TEXT("Linux fullscreen"),Resolutions(Fullscreen,Linux,SavedByV006),{{2560,1080},{3440,1440}});
-    TestEqual(TEXT("Saved work-area size snaps to the desktop"),Choose(Resolutions(Fullscreen,Linux,SavedByV006),SavedByV006),FIntPoint(3440,1440));
+    TestEqual(TEXT("Saved work-area size snaps to the desktop"),Choose(Resolutions(Fullscreen,Linux,SavedByV006),SavedByV006,Linux.Desktop),FIntPoint(3440,1440));
     const TArray<FIntPoint> Windowed=Resolutions(DisplayOptions::Windowed,Linux,SavedByV006);
     Same(this,TEXT("Linux windowed"),Windowed,{{1280,720},{1280,800},{1366,768},{1440,900},{1600,900},{1680,1050},{1920,1080},{1920,1200},{2560,1080}});
     for(const FIntPoint& P:Windowed) TestTrue(TEXT("Window fits inside the work area"),P.X<3440 && P.Y<1394);
 
     // Windows, 2560x1440: exclusive fullscreen keeps the display's modes; Borderless renders at aspect-matched sizes.
-    Same(this,TEXT("Windows fullscreen keeps a current size that fits"),Resolutions(Fullscreen,Windows,{1600,900}),{{1280,720},{1600,900},{1920,1080},{2560,1440}});
+    Same(this,TEXT("Windows fullscreen offers only the display's modes"),Resolutions(Fullscreen,Windows,{1600,900}),{{1280,720},{1920,1080},{2560,1440}});
     Same(this,TEXT("Windows fullscreen drops a current size above the desktop"),Resolutions(Fullscreen,Windows,{3840,2160}),{{1280,720},{1920,1080},{2560,1440}});
     Same(this,TEXT("Windows borderless"),Resolutions(Borderless,Windows,{2560,1440}),{{1280,720},{1366,768},{1600,900},{1920,1080},{2560,1440}});
     Same(this,TEXT("Windows windowed"),Resolutions(DisplayOptions::Windowed,Windows,{2560,1440}),{{1280,720},{1280,800},{1366,768},{1440,900},{1600,900},{1680,1050},{1920,1080},{1920,1200}});
+    // A virtual mode above the desktop stays selectable, but is not what an unsupported window size turns into.
+    FFacts Ultrawide=Windows; Ultrawide.RhiModes={{1280,720},{3440,1440},{3840,2160}}; Ultrawide.Desktop={3440,1440}; Ultrawide.WorkArea={3440,1392};
+    TestEqual(TEXT("An unreported window size becomes the desktop size in fullscreen"),
+        Choose(Resolutions(Fullscreen,Ultrawide,{2560,1080}),{2560,1080},Ultrawide.Desktop),FIntPoint(3440,1440));
+
+    // Exclusive fullscreen at 1440x900 makes the system report that mode as the desktop.
+    FFacts Lowered=Ultrawide; Lowered.Desktop={1440,900}; Lowered.WorkArea={1440,852};
+    SetDesktop(Lowered,{3440,1440});
+    TestEqual(TEXT("The desktop's own size is put back"),Lowered.Desktop,FIntPoint(3440,1440));
+    TestEqual(TEXT("The work area keeps the same panels"),Lowered.WorkArea,FIntPoint(3440,1392));
+    TestEqual(TEXT("Leaving a lowered fullscreen for borderless asks for the desktop's size"),
+        Choose(Resolutions(Borderless,Lowered,{1440,900}),{1440,900},Lowered.Desktop),FIntPoint(3440,1440));
+    TestTrue(TEXT("Leaving a lowered fullscreen for a window keeps its size"),Resolutions(DisplayOptions::Windowed,Lowered,{1440,900}).Contains(FIntPoint(1440,900)));
+
+    // A scale derived in a desktop-sized mode belongs to that mode's resolution.
+    TestEqual(TEXT("Borderless to fullscreen renders at full size"),OutputScale(Borderless,Fullscreen,75,Windows),100);
+    TestEqual(TEXT("Borderless to windowed renders at full size"),OutputScale(Borderless,DisplayOptions::Windowed,51,Windows),100);
+    TestEqual(TEXT("A chosen scale is kept between fullscreen and windowed"),OutputScale(DisplayOptions::Windowed,Fullscreen,85,Windows),85);
+    TestEqual(TEXT("A chosen scale is kept within a mode"),OutputScale(Fullscreen,Fullscreen,75,Windows),75);
     FFacts Small=Windows; Small.WorkArea={1024,768};
     TestEqual(TEXT("No window fits a small work area"),Resolutions(DisplayOptions::Windowed,Small,{1024,768}).Num(),0);
 
@@ -88,9 +107,9 @@ bool FDisplayResolutionsTest::RunTest(const FString&)
     TestTrue(TEXT("Borderless renders at the choice"),R.RenderResolution.IsSet() && R.RenderResolution.GetValue()==FIntPoint(1920,1080));
 
     // Choosing within a list.
-    TestEqual(TEXT("Offered size is kept"),Choose({{1280,720},{1920,1080}},{1280,720}),FIntPoint(1280,720));
-    TestEqual(TEXT("Unoffered size becomes the largest"),Choose({{1920,1080},{1280,720}},{1600,900}),FIntPoint(1920,1080));
-    TestEqual(TEXT("Empty list keeps the current size"),Choose({},{1600,900}),FIntPoint(1600,900));
+    TestEqual(TEXT("Offered size is kept"),Choose({{1280,720},{1920,1080}},{1280,720},{1920,1080}),FIntPoint(1280,720));
+    TestEqual(TEXT("Unoffered size becomes the largest that fits"),Choose({{1920,1080},{1280,720}},{1600,900},{1920,1080}),FIntPoint(1920,1080));
+    TestEqual(TEXT("Empty list keeps the current size"),Choose({},{1600,900},{1920,1080}),FIntPoint(1600,900));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRenderResolutionTest,"UOpenGolf.Menu.RenderResolution",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)

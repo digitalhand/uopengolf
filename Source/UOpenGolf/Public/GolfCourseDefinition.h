@@ -60,9 +60,9 @@ struct UOPENGOLF_API FGolfCourseHole
 };
 
 /**
- * One installed course: what the Courses browser shows and what a course round plays. The Asset Manager finds every
- * definition under /Game/UOpenGolf/Courses (primary asset type GolfCourse, see Config/DefaultGame.ini), so a course
- * is added with an asset, not code. The preview loads with the "Menu" bundle; the map loads only when the round starts.
+ * One installed course: what the Courses browser shows and what a course round plays. The Asset Manager lists them
+ * (primary asset type GolfCourse, see Config/DefaultGame.ini): the editor finds the course plugins' definitions, and a
+ * downloaded course registers its own (UGolfCourseSubsystem), so a course is added with an asset, not code. The preview loads with the "Menu" bundle; the map loads only when the round starts.
  */
 UCLASS(BlueprintType)
 class UOPENGOLF_API UGolfCourseDefinition : public UPrimaryDataAsset

@@ -5,7 +5,8 @@ Rules (Docs/ContentNaming.md): [Prefix]_[AssetName]_[Descriptor]_[Variant]. Segm
 digits, variants are two digits (_01), a texture ends with its role suffix (_D, _N, _R, ...). A placed actor is
 labelled like the asset it shows (SM_, BP_) or, for an actor with no asset, by its kind (Landscape_West).
 
-This module imports nothing from Unreal, so it runs in plain Python tests and in the editor alike.
+This module imports nothing from Unreal, so it runs in plain Python tests and in the editor alike. The C++ builders
+follow the same rules (OpenGolfAssetNames.h); naming_cases.json lists the names both must give.
 """
 import re
 
@@ -68,7 +69,7 @@ _SOURCE_ROLES = {
 }
 
 SEGMENT = re.compile(r"[A-Z0-9][A-Za-z0-9]*")
-# Tile grid coordinates are the one place a segment may be negative.
+# Grid coordinates (a ground tile, a square of the backdrop) are the one place a segment may be negative.
 COORDINATE = re.compile(r"-?\d+")
 GUID = re.compile(r"[0-9A-F]{32}")
 # Download details that say nothing about the asset: 2K, 8bit, JPG, LOD0.
@@ -78,6 +79,7 @@ FORBIDDEN_WORDS = ("draft", "coastal")
 # Generated content of a downloadable course sits under its course folder, apart from the authored assets.
 GENERATED = "Generated"
 TILE_FOLDER = "Tile"
+BACKDROP = "Backdrop"
 WATER_FOLDER = "Water"
 
 
@@ -138,6 +140,9 @@ def texture(name, role, *descriptors):
 # Source material and file names (Poly Haven, Blender exports) -> asset name and part. The longest match wins, so
 # island_tree_02_leaves is the leaves and island_tree_02 alone is the trunk.
 SOURCE_ASSETS = {
+    "mojavedesertplum": "MojaveDesertPlum",
+    "mexicanfanpalmv2": "MexicanFanPalmV2",
+    "blueoak01": "BlueOak01",
     "jacaranda_tree_trunk": "Jacaranda_Trunk",
     "jacaranda_tree_branches": "Jacaranda_Branches",
     "jacaranda_tree_leaves": "Jacaranda_Leaves",
@@ -213,7 +218,7 @@ def generated_tiles(root):
 
 def generated_backdrop(root):
     """Where a course's backdrop meshes are built, one Backdrop_<GUID> folder per build."""
-    return f"{root}/{GENERATED}/Backdrop"
+    return f"{root}/{GENERATED}/{BACKDROP}"
 
 
 def generated_water(root):
@@ -271,8 +276,9 @@ def problems(name, prefixes=PREFIXES):
         found.append("has no name after its prefix")
         return found
     for index, part in enumerate(parts):
-        # The two segments after "Tile" are grid coordinates: any width, and negative west or south of the origin.
-        coordinate = TILE_FOLDER in parts[max(0, index - 2):index]
+        # The two segments after "Tile", or after a backdrop mesh's ring (SM_Backdrop_Skirt_-2_0), are grid coordinates:
+        # any width, and negative west or south of the origin.
+        coordinate = TILE_FOLDER in parts[max(0, index - 2):index] or (parts[0] == BACKDROP and index in (2, 3))
         if GUID.fullmatch(part) or (coordinate and COORDINATE.fullmatch(part)):
             continue
         if not SEGMENT.fullmatch(part):

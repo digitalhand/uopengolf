@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT
 #include "Course/CourseLibraryMove.h"
 #include "FileCommit.h"
-#include "GameUpdateHash.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "OpenHash/Sha256.h"
 
 namespace CourseLibraryMoveDetail
 {
     using namespace CourseLibrary;
     auto& Files() { return IFileManager::Get(); }
-    FString Hash(const FString& Path) { return GameUpdate::Sha256OfFile(Path); }
+    FString Hash(const FString& Path) { return OpenHash::Sha256OfFile(Path); }
 
     bool Has(const TArray<FString>& Paths, const FString& Path)
     {

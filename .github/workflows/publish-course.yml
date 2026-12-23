@@ -46,7 +46,7 @@ jobs:
     strategy:
       matrix:
         platform: [Linux, Windows]
-    runs-on: [self-hosted, "${{ matrix.platform }}", X64, ue-5.9]
+    runs-on: [self-hosted, "${{ matrix.platform }}", X64]
     concurrency:
       group: package-${{ matrix.platform }}
       cancel-in-progress: false

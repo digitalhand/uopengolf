@@ -6,7 +6,6 @@ import unittest
 import savanna_hole as sh
 from outline_smoothing import crossing_outlines
 from savanna_hole import hole
-from savanna_layout import tree_patches
 
 
 def float32(value):
@@ -104,13 +103,6 @@ class SavannaHoleTests(unittest.TestCase):
         for name, outline in regions.items():
             for a, b in zip(outline, self.regions[name]):
                 self.assertLess(math.dist(a, b), 1e-3)
-
-    def test_trees_stay_off_the_green(self):
-        # Trees keep 8 m from every play outline (TREE_SETTINGS); no patch reaches the green complex at all.
-        for name, kind, outline, _ in tree_patches():
-            if kind == "Near":
-                for feature in (self.regions["Fringe"], self.regions[sh.GREENSIDE_BUNKER_NAME]):
-                    self.assertGreater(hole.outline_distance(outline, feature), 0.0, name)
 
 
 if __name__ == "__main__":

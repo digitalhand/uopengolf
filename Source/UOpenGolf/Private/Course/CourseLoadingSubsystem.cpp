@@ -12,11 +12,15 @@
 #include "Kismet/GameplayStatics.h"
 #include "MoviePlayer.h"
 #include "OpenGolfSettings.h"
+#include "OpenGolfSharedAssets.h"
 #include "OpenLaunchMonitorSubsystem.h"
+#include "OpenGolfTurfStreamer.h"
 #include "PipelineStateCache.h"
 #include "ShaderPipelineCache.h"
 #include "UI/Menu/CourseLoadingScreen.h"
+#include "UOpenGolfAssetPaths.h"
 #include "UOpenGolfGameMode.h"
+#include "UOpenGolfHUD.h"
 #include "UOpenGolfRange.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -31,6 +35,9 @@ namespace
 void UCourseLoadingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
+    // What every round shows besides its course, read in the background while the menu is up and kept across travel.
+    Collection.InitializeDependency<UOpenGolfSharedAssets>()->Preload({FSoftObjectPath(AUOpenGolfHUD::WindWidgetPath),
+        FSoftObjectPath(UOpenGolfAssetPaths::ShotTrailMaterial), FSoftObjectPath(UOpenGolfAssetPaths::TargetRingLineMaterial)});
     // The engine's text in the top-left corner (asset preparation, map warnings, Blueprint print lines such as the Water
     // plugin's ripple sim) is hidden while the game runs; the loading screen's status line says what is being prepared.
     // The 'EnableAllScreenMessages' console command brings it back.
@@ -87,7 +94,9 @@ FCourseLoadInfo UCourseLoadingSubsystem::MakeInfo(const UGolfCourseDefinition& C
     Result.Name = Course.DisplayName;
     Result.Detail = FText::FromString(Detail);
     Result.FirstHole = Course.ScorecardNumber(Holes.IsEmpty() ? 0 : Holes[0] - 1);
-    Result.Preview = Course.Preview.Get();
+    // A course installed a moment ago may still be loading its preview in the background: the screen is about to load
+    // the whole course, so the small texture is loaded here rather than shown missing.
+    Result.Preview = Course.Preview.IsNull() ? nullptr : Course.Preview.LoadSynchronous();
     return Result;
 }
 
@@ -236,6 +245,12 @@ bool UCourseLoadingSubsystem::IsStageDone(ECourseLoadStage Which, UWorld& World)
         return World.HasBegunPlay() && Mode && Mode->GetBall();
     case ECourseLoadStage::Assets:
         return !IsAsyncLoading();
+    case ECourseLoadStage::Turf:
+    {
+        // A course with baked blades, or none, streams nothing.
+        const UOpenGolfTurfStreamerSubsystem* Turf = World.GetSubsystem<UOpenGolfTurfStreamerSubsystem>();
+        return !Turf || !Turf->GetStreamer() || Turf->GetStreamer()->IsSettled();
+    }
     case ECourseLoadStage::Shaders:
         // Editor builds compile shaders and assets after travel; packaged builds precompile pipelines.
         return AUOpenGolfRange::IsSceneReadyForHoleMap() && FShaderPipelineCache::NumPrecompilesRemaining() == 0

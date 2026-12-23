@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: MIT
+import json
+from pathlib import Path
 import unittest
 
 import asset_naming as n
+
+# The rules the C++ (OpenGolfAssetNames.h) follows too; UOpenGolf.Course.AssetNames checks it against the same rows.
+SHARED_CASES = Path(__file__).resolve().with_name("naming_cases.json")
 
 
 class BuildNameTests(unittest.TestCase):
@@ -130,12 +135,37 @@ class ProblemTests(unittest.TestCase):
         for name in ("T_Avatar_Eagle", "T_SavannaRange_Preview", "T_WhiteMask", "T_CourseSurfaceField"):
             self.assertEqual(n.problems(name), [], name)
 
-    def test_coordinates_only_follow_tile(self):
+    def test_coordinates_only_follow_a_tile_or_a_backdrop_ring(self):
         self.assertTrue(n.problems("SM_Rough_-1"))
         self.assertEqual(n.problems("SM_Rough_Tile_-1_-1"), [])
+        self.assertEqual(n.problems("SM_Backdrop_Skirt_-2_1"), [])
+        self.assertTrue(n.problems("SM_Backdrop_-2_1"))
 
     def test_generated_guid_segments_are_allowed(self):
         self.assertEqual(n.problems("SM_Rough_Tile_1_1_01A20F3A24AE785298BF8625BD59E809"), [])
+
+
+class SharedRuleTests(unittest.TestCase):
+    """Each row of naming_cases.json: the arguments, then the name."""
+    RULES = {"variant": n.variant, "segment": n.segment, "without_prefix": n.without_prefix, "kind_label": n.kind_label,
+             "tile_tag": n.tile_tag, "tile_mesh": n.tile_mesh, "water_body": n.water_body}
+    CONSTANTS = {"generated_folder": "GENERATED", "water_body_folder": "WATER_BODY_FOLDER"}
+
+    def setUp(self):
+        self.assertTrue(SHARED_CASES.is_file(), "naming_cases.json lists the rules C++ and Python share")
+        self.cases = json.loads(SHARED_CASES.read_text(encoding="utf-8"))
+
+    def test_every_shared_rule_has_cases(self):
+        self.assertEqual(sorted(k for k in self.cases if k not in ("about", "constants")), sorted(self.RULES))
+
+    def test_each_rule_gives_the_shared_names(self):
+        for rule, make in self.RULES.items():
+            for *args, name in self.cases[rule]:
+                self.assertEqual(make(*args), name, f"{rule}{tuple(args)}")
+
+    def test_the_shared_folders(self):
+        for key, attribute in self.CONSTANTS.items():
+            self.assertEqual(getattr(n, attribute), self.cases["constants"][key], key)
 
 
 if __name__ == "__main__":

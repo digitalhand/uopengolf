@@ -39,12 +39,12 @@
   <url type="vcs-browser">https://github.com/digitalhand/uopengolf</url>
   <screenshots>
     <screenshot type="default">
-      <caption>The savanna driving range</caption>
-      <image>https://raw.githubusercontent.com/digitalhand/uopengolf/main/Assets/Images/public_range.png</image>
+      <caption>A seaside hole at Club Campestre San José</caption>
+      <image>https://raw.githubusercontent.com/digitalhand/uopengolf/main/Assets/Images/campestre_san_jose.png</image>
     </screenshot>
     <screenshot>
-      <caption>Shot data from a launch monitor</caption>
-      <image>https://raw.githubusercontent.com/digitalhand/uopengolf/main/Assets/Images/linux_square_shot.png</image>
+      <caption>A target game on the Training range</caption>
+      <image>https://raw.githubusercontent.com/digitalhand/uopengolf/main/Assets/Images/training_range.png</image>
     </screenshot>
   </screenshots>
   <!-- The game checks GitHub for updates and offers an optional online account. -->

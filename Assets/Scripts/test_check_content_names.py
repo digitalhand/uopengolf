@@ -14,13 +14,14 @@ def touch(path):
 class NameTests(unittest.TestCase):
     def test_assets(self):
         self.assertEqual(check.asset_problems("SM_Rough_Tile_0_-10"), [])
-        self.assertEqual(check.asset_problems("L_SavannaRange_BuiltData"), [])
+        self.assertEqual(check.asset_problems("L_TrainingRange_BuiltData"), [])
         self.assertTrue(check.asset_problems("UOpenGolf_BuiltData"))
         self.assertTrue(check.asset_problems("driver_club_face"))
 
     def test_folders(self):
         for name in ("CutTurf", "Generated", "Tile_-1_-10_01A213E8D4DD7013B322BC3AE7CF7245",
-                     "Build_F1319D95477D0A86D393EBB11B847BC8", "Water_01A211295E90702DBBA6FF667E4D34D1", "Developers"):
+                     "Build_F1319D95477D0A86D393EBB11B847BC8", "Water_01A211295E90702DBBA6FF667E4D34D1",
+                     "Backdrop_01A211295E90702DBBA6FF667E4D34D1", "Developers"):
             self.assertEqual(check.folder_problems(name), [], name)
         for name in ("Draft", "materials", "Coastal", "Tile_1_01A213E8D4DD7013B322BC3AE7CF7245", "My Folder"):
             self.assertTrue(check.folder_problems(name), name)

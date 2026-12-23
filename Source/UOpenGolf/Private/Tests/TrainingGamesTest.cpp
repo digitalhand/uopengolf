@@ -155,7 +155,8 @@ namespace TrainingGamesTestDetail
             switch (Step)
             {
             case 0:
-                OriginalPin = Mode->GetCupLocation();
+                OriginalTarget = Mode->GetCupLocation();
+                OriginalCup = Range->GetCupLocation();
                 Test.TestTrue(TEXT("Free Training permits a practice lie"), Mode->PlaceBallAt(Tee + FVector(500, 0, 0)));
                 Test.TestTrue(TEXT("Hit a free-practice shot"), Ball->Launch(Chip));
                 break;
@@ -179,7 +180,7 @@ namespace TrainingGamesTestDetail
                     const FVector Pin = Mode->GetCupLocation();
                     Test.TestEqual(TEXT("Horizontal distance to the tee"), FVector::Dist2D(Tee, Pin), Yards * 91.44, .1);
                     Test.TestTrue(TEXT("The displayed flag and physics cup agree"), Range->GetFlagstick()->GetComponentLocation().Equals(Pin, .1) && Ball->GetCupLocations().Num() == 1 && Ball->GetCupLocations()[0].Equals(Pin, .1));
-                    Test.TestTrue(TEXT("The overhead image keeps its original anchor"), OriginalPin.Equals(Range->GetOriginalCup().Position, .1));
+                    Test.TestTrue(TEXT("The range's own cup stays put"), OriginalCup.Equals(Range->GetOriginalCup().Position, .1));
                     CheckTarget(Test, *Drill, *Range, Tee, Pin);
                 }
                 Test.TestTrue(TEXT("The drill starts aimed at the pin"), FMath::IsNearlyEqual(Player->GetAimTargetDistanceCm(), 25 * 91.44, .1));
@@ -203,7 +204,7 @@ namespace TrainingGamesTestDetail
                     Test.TestTrue(TEXT("The pin moves to the new yardage"), FMath::IsNearlyEqual(FVector::Dist2D(Tee, Mode->GetCupLocation()), 30 * CmPerYard, .1));
                 }
                 Session->ExitDrill();
-                Test.TestTrue(TEXT("Exit restores the original pin"), OriginalPin.Equals(Mode->GetCupLocation(), .1));
+                Test.TestTrue(TEXT("Exit restores the original target and cup"), OriginalTarget.Equals(Mode->GetCupLocation(), .1) && OriginalCup.Equals(Range->GetCupLocation(), .1));
                 CheckSwitchGames(Test, *Session, *Mode, *Player, Tee);
                 if (!Test.TestNotNull(TEXT("A second Distance Practice run"), Cast<UDistancePractice>(Session->Active())))
                     return true;
@@ -262,7 +263,7 @@ namespace TrainingGamesTestDetail
     private:
         FAutomationTestBase& Test;
         int32 Step = 0;
-        FVector OriginalPin;
+        FVector OriginalTarget, OriginalCup;
         TOptional<double> RestAt;
         TOptional<GolfSettings::FPreferences> SavedPreferences;
     };
@@ -461,7 +462,7 @@ namespace TrainingGamesTestDetail
             Test.TestTrue(TEXT("Play Again starts at 15 yd"), !Ladder->IsComplete() && Ladder->GetState().TotalShots == 0);
             Test.TestEqual(TEXT("The pin returns to 15 yd"), PinYards(*Mode, Tee), 15., .01);
             Session->ExitDrill();
-            Test.TestTrue(TEXT("Exit restores the range's pin"), Mode->GetCupLocation().Equals(Mode->GetRange()->GetOriginalCup().Position, .1));
+            Test.TestTrue(TEXT("Exit restores the range's cup"), Mode->GetRange()->GetCupLocation().Equals(Mode->GetRange()->GetOriginalCup().Position, .1));
             return true;
         }
 

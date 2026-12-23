@@ -9,6 +9,7 @@
 #include "OpenGolfSettings.h"
 #include "OpenLaunchMonitorSubsystem.h"
 #include "Styling/StyleDefaults.h"
+#include "UI/Common/HeldText.h"
 #include "UI/Common/HudScale.h"
 #include "UI/Common/HudSlider.h"
 #include "UI/Common/HudStatusGlyph.h"
@@ -249,10 +250,10 @@ TSharedRef<SWidget> SReplayShotPanel::MakePanel()
         [
             SNew(STextBlock).Font(ButtonFont).ColorAndOpacity(HudStyle::LabelColor()).AutoWrapText(true)
             .Visibility_Lambda([this] { return IsCustom() ? EVisibility::Collapsed : EVisibility::Visible; })
-            .Text_Lambda([this] { FString Description = Controller.IsValid() ? UOpenLaunchMonitorSubsystem::GetReplayShotDescription(Controller->GetSelectedReplayShot()) : FString();
+            .Text_Lambda([this, Held = FHeldText()]() mutable { FString Description = Controller.IsValid() ? UOpenLaunchMonitorSubsystem::GetReplayShotDescription(Controller->GetSelectedReplayShot()) : FString();
                 int32 SpeedEnd; if (Description.FindChar(TCHAR('|'), SpeedEnd))
                     Description = GolfSettings::Speed(FCString::Atof(*Description) * OpenFairway::MpsPerMph) + TEXT("   ") + Description.Mid(SpeedEnd);
-                return FText::FromString(Description); })
+                return Held.Get(Description); })
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)
         [
@@ -264,7 +265,11 @@ TSharedRef<SWidget> SReplayShotPanel::MakePanel()
             SNew(SButton).ButtonStyle(&HitButton).IsFocusable(true).OnClicked(this, &SReplayShotPanel::HitShot)
             [
                 SNew(STextBlock).Font(HudStyle::Font("Bold", 10)).ColorAndOpacity(HitLabelColor)
-                .Text_Lambda([this] { return FText::FromString(IsCustom() ? TEXT("Hit custom shot [H]") : TEXT("Hit selected shot [H]")); })
+                .Text_Lambda([this]
+                {
+                    static const FText Custom = FText::FromString(TEXT("Hit custom shot [H]")), Selected = FText::FromString(TEXT("Hit selected shot [H]"));
+                    return IsCustom() ? Custom : Selected;
+                })
             ]
         ];
     // clang-format on
@@ -327,7 +332,7 @@ TSharedRef<SWidget> SReplayShotPanel::MakeFieldRow(int32 Field)
             SNew(SBox).WidthOverride(UnitWidth)
             [
                 SNew(STextBlock).Font(HudStyle::Font("Regular", 9)).ColorAndOpacity(HudStyle::LabelColor())
-                .Text_Lambda([Field] { return FText::FromString(Field == 0 ? GolfSettings::SpeedUnit() : Field == 3 ? FString(TEXT("rpm")) : FString(TEXT("°"))); })
+                .Text_Lambda([Field, Unit = FHeldText()]() mutable { return Unit.Get(Field == 0 ? GolfSettings::SpeedUnit() : Field == 3 ? FString(TEXT("rpm")) : FString(TEXT("°"))); })
             ]
         ];
     // clang-format on

@@ -67,6 +67,8 @@ public:
     float GetMaxStretch() const;
     /** Angle of the middle row below horizontal, from hoist to fly end: 0 is straight out (or above), 90 hangs. */
     float GetDroopDeg() const;
+    /** True once the flag hangs still in calm air; Advance then leaves it as it is until the wind rises or the pole moves. */
+    bool IsResting() const { return bResting; }
 
 private:
     struct FConstraint
@@ -90,7 +92,11 @@ private:
     float RowCm = 0.0f;
     double TimeSeconds = 0.0;
     float Pending = 0.0f;
+    /** While resting, the pole top it rests at: a pole that drifts from it, however slowly, wakes the flag. */
     FVector LastPoleTop = FVector::ZeroVector;
+    /** How long every particle has moved slower than the rest speed in calm air; see IsResting. */
+    float StillSeconds = 0.0f;
+    bool bResting = false;
     TArray<FVector> Positions;
     TArray<FVector> Previous;
     TArray<FVector> Velocities;

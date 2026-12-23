@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The bundled course's definition: found by the Asset Manager, travelled to by name, and in step with the range.
+// A course plugin's definition: found by the Asset Manager, in step with its own card, and travelled to by name.
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Course/GolfCourseSubsystem.h"
 #include "Engine/AssetManager.h"
@@ -7,24 +7,25 @@
 #include "GolfCourseDefinition.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
-#include "Tests/BundledCourse.h"
-#include "UOpenGolfRange.h"
+#include "Tests/TestCourses.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCourseCatalogTest, "UOpenGolf.Course.Catalog",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCourseCatalogTest::RunTest(const FString&)
 {
-    const FPrimaryAssetId Id(UGolfCourseDefinition::AssetType, TEXT("DA_SavannaRange"));
+    const FPrimaryAssetId Id(UGolfCourseDefinition::AssetType, TEXT("DA_HunterRanch"));
     UAssetManager* Manager = UAssetManager::GetIfInitialized();
     if (!TestNotNull(TEXT("The Asset Manager is running"), Manager))
         return false;
+    // The game instance does this at startup; the editor has none until Play.
+    UGolfCourseSubsystem::ScanCoursePlugins(*Manager);
     TArray<FPrimaryAssetId> Ids;
     Manager->GetPrimaryAssetIdList(UGolfCourseDefinition::AssetType, Ids);
-    TestTrue(TEXT("The Asset Manager lists the bundled course"), Ids.Contains(Id));
+    TestTrue(TEXT("The Asset Manager lists the course plugin's course"), Ids.Contains(Id));
 
-    const UGolfCourseDefinition* Course = BundledCourse::Load();
-    if (!TestNotNull(TEXT("The bundled course loads (run uopengolf.CreateCourseAssets if missing)"), Course))
+    const UGolfCourseDefinition* Course = TestCourses::LoadHunter();
+    if (!TestNotNull(TEXT("Hunter Ranch's course loads"), Course))
         return false;
     TestTrue(TEXT("Its primary asset id is its asset name"), Course->GetPrimaryAssetId() == Id);
     TestFalse(TEXT("It has a name for the browser"), Course->DisplayName.IsEmpty());
@@ -41,14 +42,17 @@ bool FCourseCatalogTest::RunTest(const FString&)
 #endif
     }
 
-    // The scorecard and HUD describe the hole the range builds.
-    TestEqual(TEXT("Par matches the range's hole"), Course->Par, AUOpenGolfRange::Par);
-    TestEqual(TEXT("Length matches the range's hole"), Course->LengthM, AUOpenGolfRange::HoleDistanceM);
-    TestEqual(TEXT("A single hole"), Course->Holes, 1);
+    // The card's totals are the holes the course plays.
+    int32 Par = 0;
+    for (const FGolfCourseHole& Hole : Course->Layout)
+        Par += Hole.Par;
+    TestEqual(TEXT("The card counts the course's holes"), Course->Holes, Course->Layout.Num());
+    TestEqual(TEXT("Par adds up over the holes"), Course->Par, Par);
+    TestTrue(TEXT("It has a length"), Course->LengthM > 0);
 
     // The next level's game mode finds the course from the travel URL alone.
     const FString Options = UGolfCourseSubsystem::TravelOptions(*Course);
-    TestEqual(TEXT("Travel names the course"), Options, FString(TEXT("Course=DA_SavannaRange")));
+    TestEqual(TEXT("Travel names the course"), Options, FString(TEXT("Course=DA_HunterRanch")));
     TestTrue(TEXT("The URL finds the course"), UGolfCourseSubsystem::FindCourse(TEXT("?") + Options) == Course);
     TestNull(TEXT("An unknown course is Training"), UGolfCourseSubsystem::FindCourse(TEXT("?Course=DA_NoSuchCourse")));
     TestNull(TEXT("No course option is Training"), UGolfCourseSubsystem::FindCourse(TEXT("?MainMenu")));

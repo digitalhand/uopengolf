@@ -67,8 +67,11 @@ void UOpenGolfFlagstickComponent::TickComponent(float DeltaTime, ELevelTick Tick
     const UWorld* World = GetWorld();
     if (!bSimulateWhenHidden && World && World->IsGameWorld() && FlagCloth && !FlagCloth->WasRecentlyRendered(HiddenSeconds))
         return;
+    const bool bWasResting = Cloth.IsResting();
     Cloth.Advance(DeltaTime, GetPoleTop(), [this](const FOpenGolfFlagCloth& Advanced, float Seconds) { Motion.Sample(Advanced, Seconds); });
-    UpdateFlagMesh(false);
+    // A flag at rest has not moved since the mesh was last uploaded.
+    if (!bWasResting || !Cloth.IsResting())
+        UpdateFlagMesh(false);
 }
 
 void UOpenGolfFlagstickComponent::SetWind(const FVector& WindVelocityMps, float AirDensityKgM3)

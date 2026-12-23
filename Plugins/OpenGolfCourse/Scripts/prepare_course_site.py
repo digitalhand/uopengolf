@@ -6,7 +6,10 @@
 Downloads are cached in the source folder, so a second run works offline. The recipe names the
 elevation tile, the OpenStreetMap extract, the course boundary way, the scorecard and optionally an
 aerial image service, an author corrections file and a folder of local map edits (osm_edits: iD osmChange files,
-hole_01.osc, ..., applied in name order over the cached extract), both relative to the recipe.
+hole_01.osc, ..., applied in name order over the cached extract; a list of folders is applied in its order), both
+relative to the recipe. A recipe that "extends" another one beside it takes every setting it does not have itself, and
+drops one it sets to null. One with a "practice_ground" block has a mapped practice range, whose green and tee are
+levelled; a "practice_range" block makes a map of that range, not of a course (practice_range.py).
 """
 import argparse
 from collections import defaultdict
@@ -25,11 +28,15 @@ from osgeo import gdal
 
 import apply_osm_changes
 from course_coordinates import GRID_FILE
+from course_bounds import contains
 import course_corrections
+import course_validate
 from prepare_course_elevation import prepare
 import prepare_course_backdrop as backdrop
 from course_layout import WATER_KINDS, make_layout, rings_from_ways
 from ground_grid import GroundGrid
+from ground_levelling import ground_levelled
+import practice_range
 
 WATER_TAGS = {"natural": ("water",), "water": ("pond", "lake", "reservoir"), "golf": WATER_KINDS}
 AERIAL_MAX_PIXELS = 4000
@@ -58,9 +65,10 @@ def feature_kind(tags):
     return None
 
 
-def _feature(fid, kind, tags, coords, closed):
+def _feature(fid, kind, tags, coords, closed, holes=()):
+    rings = [ring + ring[:1] for ring in (coords, *holes)]
     return {"type": "Feature", "id": fid, "properties": {"kind": kind, **tags},
-            "geometry": {"type": "Polygon" if closed else "LineString", "coordinates": [coords + coords[:1]] if closed else coords}}
+            "geometry": {"type": "Polygon" if closed else "LineString", "coordinates": rings if closed else coords}}
 
 
 def layout(xml, config):
@@ -85,12 +93,15 @@ def layout(xml, config):
         kind = feature_kind(tags)
         if tags.get("type") != "multipolygon" or not kind:
             continue
-        outer = [[nodes[n.get("ref")] for n in ways[m.get("ref")].findall("nd") if n.get("ref") in nodes]
-                 for m in relation.findall("member")
-                 if m.get("type") == "way" and m.get("role") == "outer" and m.get("ref") in ways]
-        for index, ring in enumerate(rings_from_ways(outer)):
+        outer, inner = (rings_from_ways([[nodes[n.get("ref")] for n in ways[m.get("ref")].findall("nd") if n.get("ref") in nodes]
+                                         for m in relation.findall("member")
+                                         if m.get("type") == "way" and m.get("role") == role and m.get("ref") in ways])
+                        for role in ("outer", "inner"))
+        for index, ring in enumerate(outer):
             suffix = "" if index == 0 else f"#{index + 1}"
-            features.append(_feature(f"relation/{relation.get('id')}{suffix}", kind, tags, ring, True))
+            # An inner ring may touch the outer one, so most of its points decide where it lies.
+            holes = [hole for hole in inner if sum(contains(ring, p) for p in hole) * 2 > len(hole)]
+            features.append(_feature(f"relation/{relation.get('id')}{suffix}", kind, tags, ring, True, holes))
     # An author's route is the whole route of its hole: the map's ways for that hole would be joined to it.
     authored = config.get("author_routes_lonlat", {})
     features = [feature for feature in features if feature["properties"]["kind"] != "hole"
@@ -178,12 +189,33 @@ def hole_heights(layout, ground, origin):
              "cup_m": above_sea(h["cup_m"])} for h in layout["holes"] if "cup_m" in h]
 
 
+def load_recipe(site_path):
+    """The site recipe, with the settings of the one it extends where it has none; null drops one."""
+    recipe = course_corrections.load_json(site_path)
+    base = recipe.pop("extends", None)
+    if base:
+        recipe = {**load_recipe(site_path.parent / base), **recipe}
+    return {key: value for key, value in recipe.items() if value is not None}
+
+
 def recipe_record(site_path, config):
     """The recipe as used, with the corrections file resolved, for tools that only see the source folder."""
     record = dict(config)
     if config.get("corrections"):
         record["corrections"] = str((site_path.parent / config["corrections"]).resolve())
     return record
+
+
+def edit_files(site_path, config):
+    """The recipe's local map edits (osm_edits, one folder or a list), in the order they are applied."""
+    folders = config.get("osm_edits") or []
+    edits = []
+    for edits_folder in (site_path.parent / name for name in ([folders] if isinstance(folders, str) else folders)):
+        found = sorted(edits_folder.glob("*.osc"))
+        if not found:
+            raise ValueError(f"The recipe's osm_edits folder {edits_folder} holds no .osc files.")
+        edits += found
+    return edits
 
 
 def map_data(site_path, config, folder):
@@ -193,18 +225,17 @@ def map_data(site_path, config, folder):
     fetch the map again (after the edits are uploaded, drop osm_edits from the recipe)."""
     xml = folder / "source.osm"
     cache(config["osm_url"], xml)
-    if not config.get("osm_edits"):
-        return xml, []
-    edits_folder = site_path.parent / config["osm_edits"]
-    edits = sorted(edits_folder.glob("*.osc"))
+    edits = edit_files(site_path, config)
     if not edits:
-        raise ValueError(f"The recipe's osm_edits folder {edits_folder} holds no .osc files.")
+        return xml, []
     edited = folder / "source-edited.osm"
     apply_osm_changes.write(xml, edits, edited)
     return edited, [path.name for path in edits]
 
 
 def build(site_path, config, folder):
+    course_validate.require_valid(course_validate.recipe_problems(config),
+                                  course_validate.edit_problems(edit_files(site_path, config)))
     folder.mkdir(parents=True, exist_ok=True)
     dem_urls = config.get("elevation_urls") or [config["elevation_url"]]
     terrain_sources = []
@@ -229,6 +260,7 @@ def build(site_path, config, folder):
         cache(url, folder / "aerial.jpg")
         (folder / "aerial.json").write_text(json.dumps(georeference, indent=2), encoding="utf-8")
     features, review = layout(xml, config)
+    course_validate.require_valid(course_validate.map_problems(features))
     # The joined tiles get their own scratch folder: everything left in stage moves into the source folder.
     with TemporaryDirectory(dir=folder) as workspace, TemporaryDirectory(dir=folder) as scratch:
         stage = Path(workspace)
@@ -249,10 +281,15 @@ def build(site_path, config, folder):
         if config.get("ocean"):
             # The sea's bed, before anything reads the survey: the grid, the layout's slopes and the backdrop.
             checks["survey"]["sea"] = backdrop.carve_survey(stage / "ground.tif", config["ocean"])
+        if config.get("practice_ground"):
+            # The practice green and tee, levelled before anything reads their heights or slopes.
+            levelled = ground_levelled(stage / "ground.tif", config["origin_m"], practice_range.levelled_ground(config, features))
+            (stage / "levelled.json").write_text(json.dumps(levelled, indent=2), encoding="utf-8")
         prepare(stage / "ground.tif", stage / GRID_FILE, config["origin_m"])
         ground = GroundGrid.open(stage / "ground.tif", config["origin_m"])
         recipe = recipe_record(site_path, config)
-        result = make_layout(config, features, ground.slope, course_corrections.read(recipe))
+        result = (practice_range.make_layout(config, features, ground.slope) if config.get("practice_range") else
+                  make_layout(config, features, ground.slope, course_corrections.read(recipe)))
         # Information for the round setup's Course information: the median ground inside the boundary.
         result["elevation_m"] = ground.elevation_inside(result["boundary_m"], config["origin_m"]) if result["boundary_m"] else None
         if surroundings:
@@ -279,4 +316,5 @@ if __name__ == "__main__":
     parser.add_argument("cache", type=Path, help="Dedicated source folder for this site")
     args = parser.parse_args()
     gdal.UseExceptions()
-    build(args.site.resolve(), course_corrections.load_json(args.site), args.cache)
+    site = args.site.resolve()
+    build(site, load_recipe(site), args.cache)

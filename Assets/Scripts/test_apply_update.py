@@ -18,6 +18,7 @@ SHELLS = [shell for shell in (shutil.which("dash"), shutil.which("bash")) if she
 GAME = "UOpenGolf/Binaries/Linux/UOpenGolf"
 
 
+@unittest.skipUnless(os.name == "posix", "apply-update.sh is Linux's helper: it needs POSIX paths, modes and process ids")
 class ApplyUpdateTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix="apply update ")

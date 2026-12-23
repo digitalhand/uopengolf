@@ -3,9 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "IndexTypes.h"
-
-class UOpenGolfSurfacePreset;
-class UOpenGolfTerrainDefinition;
+#include "OpenGolfTerrain.h"
 
 /**
  * The ground of an imported course is built in 64 m squares so one edit rebuilds only the squares it touches.
@@ -17,8 +15,12 @@ class UOpenGolfTerrainDefinition;
  */
 namespace OpenGolfTerrainTiles
 {
-    constexpr double TileM = 64.0;
-    /** Spacing of the vertices along every square's edge; outline crossings snap to it when closer than SnapM. */
+    /** The course grid's squares (UOpenGolfTerrainDefinition::SquareM), which the turf streams in at run time too. */
+    constexpr double TileM = UOpenGolfTerrainDefinition::SquareM;
+    /**
+     * Spacing of the vertices along every square's edge; an outline crossing closer than SnapM to one snaps to it, unless
+     * that would carry one outline over another.
+     */
     constexpr double EdgeSpacingM = 0.5;
     constexpr double SnapM = 0.1;
 

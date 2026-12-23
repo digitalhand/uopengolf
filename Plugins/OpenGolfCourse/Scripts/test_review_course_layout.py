@@ -11,7 +11,7 @@ if ogr:
     import numpy as np
 
     from ground_grid import GroundGrid
-    from review_course_layout import Picture, hillshade, hole_checks
+    from review_course_layout import Picture, hillshade, hole_checks, range_checks
 
 
 def box(x0, y0, x1, y1):
@@ -54,6 +54,39 @@ class HoleCheckTests(unittest.TestCase):
         mapped = {**self.LAYOUT, "regions": self.LAYOUT["regions"] + [
             {"id": "way/7", "surface": "tee", "outline_m": box(22, 25, 28, 35)}]}
         self.assertEqual(hole_checks(mapped, self.hole({"Blue": [0, 0], "Red": [25, 30]}), FlatGround), [])
+
+
+@unittest.skipUnless(ogr, "GDAL Python bindings and Pillow are not installed")
+class RangeCheckTests(unittest.TestCase):
+    """A practice range is checked as a hole is: where its tee and cup stand, and that a putt can stop on its green."""
+
+    class Ground:
+        def __init__(self, green_slope=0.0175, tee_slope=0.01):
+            self.green_slope, self.tee_slope = green_slope, tee_slope
+
+        def slope(self, _x, y):
+            return self.green_slope if y < -45 else self.tee_slope
+
+    def layout(self, **changes):
+        return {"boundary_m": box(-100, -100, 400, 100), "water": [], "holes": [], "regions": [
+            {"id": "way/1", "surface": "fairway", "outline_m": box(-20, -40, 240, 40)},
+            {"id": "way/2", "surface": "tee", "outline_m": box(-12, -30, 12, 30)},
+            {"id": "way/3", "surface": "green", "outline_m": box(-20, -68, 10, -50)}],
+            "practice_range": {"tee_m": [0, 0], "target_m": [240, 0], "cup_m": [-12, -58], "review": [],
+                               "parts": {"tee": "way/2", "fairway": "way/1", "green": "way/3"}, **changes}}
+
+    def test_a_tee_on_its_turf_and_a_cup_on_a_gentle_green_pass(self):
+        self.assertEqual(range_checks(self.layout(), self.Ground()), [])
+
+    def test_a_tee_off_the_tee_turf_is_reported(self):
+        self.assertEqual(range_checks(self.layout(tee_m=[20, 0]), self.Ground()), ["the tee is on fairway, not the range tee"])
+
+    def test_a_cup_off_the_green_is_reported(self):
+        self.assertEqual(range_checks(self.layout(cup_m=[0, -45]), self.Ground()), ["the cup is not on the practice green"])
+
+    def test_a_green_too_steep_to_putt_on_is_reported(self):
+        self.assertEqual(range_checks(self.layout(), self.Ground(green_slope=0.12)),
+                         ["the practice green slopes 12.0 %: a putt does not stop"])
 
 
 @unittest.skipUnless(ogr, "GDAL Python bindings and Pillow are not installed")

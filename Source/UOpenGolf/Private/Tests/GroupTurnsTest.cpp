@@ -17,7 +17,7 @@
 #include "Play/OpenGolfRoundSetup.h"
 #include "TestMaps.h"
 #include "Tests/AutomationEditorCommon.h"
-#include "Tests/BundledCourse.h"
+#include "Tests/TestCourses.h"
 #include "Tests/PermissionTestAccess.h"
 #include "Tests/RenderedPlay.h"
 #include "UOpenGolfGameMode.h"
@@ -96,8 +96,8 @@ public:
         case 0:
         {
             PlayersClub = Monitor->GetClub();
-            const UGolfCourseDefinition* Course = BundledCourse::Load();
-            if (!Test->TestNotNull(TEXT("The bundled course loads"), Course))
+            const UGolfCourseDefinition* Course = TestCourses::RangeHole();
+            if (!Test->TestNotNull(TEXT("The test hole is made"), Course))
                 return true;
             OpenGolfPlay::FOpenGolfRoundSetup Round = RoundConditions::Defaults(*Course, GolfSettings::FPreferences{});
             Round.WindSpeedMph = 0;

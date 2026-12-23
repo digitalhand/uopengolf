@@ -43,6 +43,12 @@ class ChecklistTests(unittest.TestCase):
         self.assertIn("Review notes now: cup slope 4.0 %", text)
         self.assertIn("map=20.00/0.0/0.55&background=EsriWorldImagery", text)
 
+    def test_the_tags_follow_the_project_standard(self):
+        text = checklist("Club Course", LAYOUT, {}, PROJECT / "helpers.geojson", lonlat)
+        for tag in ("tee=black", "tee=blue", "tee=white", "tee=red", "surface=sand", "bunker_type=fairway_bunker"):
+            self.assertIn(tag, text)
+        self.assertNotIn("gold", text.lower())
+
     def test_a_path_outside_the_project_stays_whole(self):
         self.assertTrue(shown_path(PROJECT.parent / "elsewhere.geojson").endswith("elsewhere.geojson"))
 

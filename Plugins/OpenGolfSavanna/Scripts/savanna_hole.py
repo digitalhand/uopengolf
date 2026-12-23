@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""The savanna range as a par-4 hole: the green 400 yards out with a gently contoured surface, the fairway bunker on the
-left of the landing area and a greenside bunker right of the green.
+"""The model par-4 hole the map building standard takes its sizes from (Docs/CourseDesign/map_building_standard.md):
+the green 400 yards out with a gently contoured surface, the fairway bunker on the left of the landing area and a
+greenside bunker right of the green.
 
 Terrain-local metres (X downrange, Y right). apply_layout is pure, so the layout is tested under plain Python;
-BuildSavannaRange.py applies it to DA_SavannaRange_Terrain. Running it again leaves an applied layout unchanged.
+test_map_building_standard.py checks the standard and course_layout.py against it.
 """
 from pathlib import Path
 import sys

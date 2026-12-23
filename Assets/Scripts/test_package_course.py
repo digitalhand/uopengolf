@@ -149,6 +149,13 @@ class CookCommandTests(unittest.TestCase):
         self.assertIn(f"-createreleaseversionroot={self.WORK / 'Releases'}", base)
         self.assertIn("-basedonreleaseversion=Courses-0.2.4", dlc)
 
+    def test_its_own_base_has_the_maps_the_game_ships(self):
+        base, _ = self.commands(release="Courses-0.2.4")
+        ini = (package_course.ROOT / "Config/DefaultGame.ini").read_text(encoding="utf-8")
+        shipped = re.findall(r'^\+MapsToCook=\(FilePath="([^"]+)"\)', ini, re.MULTILINE)
+        self.assertIn("/TrainingRange/Course/L_TrainingRange", shipped)
+        self.assertIn("-map=" + "+".join(shipped), base)
+
     def test_a_base_release_cooks_only_the_course(self):
         commands = self.commands(release="Courses-0.2.4", base_release=True)
         self.assertEqual(len(commands), 1)
@@ -202,6 +209,14 @@ class BaseContentTests(unittest.TestCase):
 
     def test_the_course_kit_is_always_cooked(self):
         self.assertIn("/OpenGolfCourse", self.always_cooked())
+
+    def test_shared_content_only_the_course_packs_use_is_always_cooked(self):
+        # Hunter Ranch places the oak, the red marker and the pond water, and every course's turf materials are
+        # instances of the shared ones. Training, the base game's own map, uses only some of them.
+        for folder in ("/OpenGolfSavanna/Trees/BlueOak01", "/OpenGolfSavanna/Props/TeeMarker",
+                       "/OpenGolfSavanna/CutTurf/Materials", "/OpenGolfSavanna/Water"):
+            self.assertIn(folder, self.always_cooked())
+            self.assertTrue((ROOT / "Plugins" / folder.lstrip("/").replace("/", "/Content/", 1)).is_dir(), folder)
 
     def test_the_kit_holds_build_courses_presets_and_water(self):
         # build_course.py imports unreal, so its kit folders are read as text.

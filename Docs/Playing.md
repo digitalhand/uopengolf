@@ -1,6 +1,16 @@
 # Playing UOpenGolf
 
-Choose **Training** to practise from the tee or a selected lie. For a scored round, open **Courses**, select **Savanna Range** to view its scorecard, then choose **Play**. Click the viewport once to focus the gameplay keys.
+Choose **Training** to practise from the tee or a selected lie. For a scored round, open **Courses**, [download a course](#downloaded-courses-and-18-hole-rounds) if you have none, select it, then choose **Play**. Click the viewport once to focus the gameplay keys.
+
+### The Training range
+
+Training is the practice range of Club Campestre San José. The range itself has no flag: you aim straight down it from
+the tee, and a [training game](#training-games) adds a flag at its target. The putting green to the right of the tee
+has a flag of its own. To putt, press **B**, click the green on the ground or the hole map, and play: within 30 yards of
+that flag the aim, distance and green grid use its cup.
+
+The range is the real ground: it falls about 8 m from the tee, so long shots carry a little farther than on level
+ground (a 250-yard drive gains about 10 yards). The shot tiles report what the ball did on this ground.
 
 ### Training games
 
@@ -25,8 +35,8 @@ Choose **Exit Drill** to switch or press **Esc** to keep playing the current dri
 
 Finished balls stay where they stopped throughout Training. Press **Esc** or click **X** for
 **Restart Drill** or **Exit Drill**. Restart (**Play Again** once the ladder is finished) keeps your
-choices, clears the balls hit during this run and starts a new count; the ladder starts again at 15 yd. Exit restores
-the original flag and keeps your finished balls. Press Esc again to return to the game. Leaving
+choices, clears the balls hit during this run and starts a new count; the ladder starts again at 15 yd. Exit takes the
+game's flag off the range and keeps your finished balls. Press Esc again to return to the game. Leaving
 Training clears the range.
 
 ### Installing and updating
@@ -115,8 +125,8 @@ checked.
   while you place a ball and on a practice hole (a placed ball).
 - **Top right.** The cog opens Settings directly. The heading reads **Training**,
   or **Training · Ball Placement** while placing or playing a placed ball. In Courses it
-  shows **Savanna Range**, and the tile grows to twice its height for two large lines below it:
-  the hole (**Hole 1**), then its par and length (**Par 4 · 400 yd**). The shot tiles below
+  shows the course's name, such as **Hunter Ranch**, and the tile grows to twice its height for two large lines below it:
+  the hole (**Hole 1**), then its par and length (**Par 4 · 405 yd**). The shot tiles below
   show game results, club data, and raw launch-monitor values. `…` means a value is pending,
   `—` means it is missing, `*` means it is derived, and `L`/`R` indicate direction.
 - **Top left.** The club button shows the selected club's short label beside its icon, at the size of the
@@ -137,7 +147,8 @@ checked.
 
     The hole and par are in the top-right heading. While the ball is in the air the header keeps the lie and penalties
     you hit with; once the ball lands it names the surface the ball is on.
-  - **Flag:** the distance to the pin.
+  - **Flag:** the distance to the pin. On the Training range the putting green's flag shows its distance only while it is
+    the one you are playing to.
   - **At address:** your aim runs to a target ring that shows its own distance and height change. A thin line
     continues from the ring to the flag. Click anywhere on the map to aim at that point and put the target there. A
     and D, or the Left and Right arrows, turn the aim and keep the target's distance.
@@ -192,10 +203,8 @@ the tee. The tiles keep the last shot until the next one.
 
 ### Playing the hole
 
-Open **Courses**, select **Savanna Range**, and choose **Play**, then **Start round** in the [Club House](#club-house). Its wind
-starts at 3 mph from right to left. The pin is 400 yards
-out on a gently contoured green, with a fairway bunker on the left of the landing area and a
-bunker right of the green.
+Open **Courses**, select a course, and choose **Play**, then **Start round** in the [Club House](#club-house). Each round
+gets its own wind.
 
 - The ball is played as it lies. Each shot that stops is a stroke; a shot hit from the green
   is also a putt. Two seconds after it stops, the ball turns to the cup and the camera moves
@@ -295,11 +304,18 @@ not listed and the setting says so:
 
 **Reset All** in Settings also returns the library to the standard folder.
 
-Hunter Ranch (Paso Robles, California) is the first downloadable course: 18 holes, par 72, from the club's published
-scorecard. Its tees and cups are placed from map data (see [Course Designer](CourseDesign/course_designer.md#limits)).
+Two courses are built as downloads. Which ones **Courses** offers depends on what is published for your version.
 
-- Select the card and choose **Play**. In the [Club House](#club-house), pick the tees (Blue, White, Combo, Silver or
-  Red), the green speed, the Gimmie and the holes, then **Start round**.
+| Course | Where | Card |
+| --- | --- | --- |
+| Hunter Ranch | Paso Robles, California | 18 holes, par 72, 6,751 yd from the Black tees |
+| Club Campestre San Jose | San José del Cabo, Mexico | 18 holes, par 71, 6,966 yd from the Black tees |
+
+Pars and yardages come from each club's published scorecard. Tees and cups are placed from map data (see
+[Course Designer](CourseDesign/course_designer.md#limits)).
+
+- Select the card and choose **Play**. In the [Club House](#club-house), pick the tees (Black, Blue, White or
+  Red, longest first), the green speed, the Gimmie and the holes, then **Start round**.
 - Each hole opens along its line of play, so the first aim follows a dogleg. After everyone holes out the score is kept
   and the next picked hole starts; after the last one the scorecard shows each nine played and the total.
 - A ball that comes to rest in a lake or out of bounds costs one penalty stroke and is replayed from where it was

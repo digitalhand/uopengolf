@@ -34,15 +34,23 @@ namespace OpenGolfPlay
         }
     }
 
+    FScoredHole* FCourseCard::FindActiveHole(int32 Number)
+    {
+        return Players.IsValidIndex(Active) ? Players[Active].Holes.Find(Number) : nullptr;
+    }
+
     void FCourseCard::RecordLie(int32 Number, FVector Start, FVector End, FVector Cup, EOpenFairwaySurface Surface,
         bool bFromGreen, bool bHoled, bool bPenalty, bool bMeasured)
     {
-        FScoredHole& Hole = Players[Active].Holes.FindChecked(Number);
+        FScoredHole* Found = FindActiveHole(Number);
+        if (!Found)
+            return;
+        FScoredHole& Hole = *Found;
         Hole.Lie = bPenalty ? Start : End;
         // A penalty puts the ball back where it was hit: still on the green when it was putted from there.
         if (!bPenalty || !bFromGreen)
             Hole.bOnGreen = !bPenalty && Surface == EOpenFairwaySurface::Green;
-        if (Hole.Score.Strokes == 1 && (Hole.Score.Par == 4 || Hole.Score.Par == 5))
+        if (Hole.Score.Strokes == 1 && IsDrivingHole(Hole.Score.Par))
         {
             Hole.bDriveAttempt = true;
             Hole.bFairway = !bPenalty && bMeasured && Surface == EOpenFairwaySurface::Fairway;
@@ -60,9 +68,10 @@ namespace OpenGolfPlay
         double Farthest = -1;
         for (int32 I = 0; I < Players.Num(); ++I)
         {
-            const FScoredHole& Hole = Players[I].Holes.FindChecked(Number);
-            if (Hole.Score.bHoled)
+            const FScoredHole* Found = Players[I].Holes.Find(Number);
+            if (!Found || Found->Score.bHoled)
                 continue;
+            const FScoredHole& Hole = *Found;
             if (!Hole.Score.Strokes)
                 return I;
             // Any ball off the green outranks every ball on it; within either, the farther ball plays.

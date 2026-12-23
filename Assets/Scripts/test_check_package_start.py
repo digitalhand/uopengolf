@@ -8,7 +8,7 @@ from Assets.Scripts.check_package_start import validate_start_log
 
 
 INIT = "LogInit: Display: Starting Game.\n"
-LOADED = "[2026.10.17-12.00.00:000][  0]LogLoad: Took 0.41 seconds to LoadMap(/Game/UOpenGolf/Maps/L_SavannaRange)\n"
+LOADED = "[2026.10.17-12.00.00:000][  0]LogLoad: Took 0.41 seconds to LoadMap(/TrainingRange/Course/L_TrainingRange)\n"
 
 
 class PackageStartLogTests(unittest.TestCase):
@@ -65,6 +65,13 @@ class PackageStartLogTests(unittest.TestCase):
                 self.write(INIT + LOADED + line + "\n")
                 with self.assertRaisesRegex(ValueError, "uncooked content"):
                     validate_start_log(self.path)
+
+    def test_rejects_an_uncooked_shared_asset(self):
+        """UOpenGolfSharedAssets preloads the target rings' and green grid's materials, which warn nowhere else."""
+        self.write(INIT + LOADED + "LogOpenGolfSharedAssets: Warning: Shared asset /Game/UOpenGolf/Effects/M_TargetRingLine."
+                   "M_TargetRingLine did not load: it is missing, or the cook left it out.\n")
+        with self.assertRaisesRegex(ValueError, "uncooked content"):
+            validate_start_log(self.path)
 
     def test_rejects_other_map(self):
         self.write(INIT + "LogLoad: Took 0.41 seconds to LoadMap(/Game/Other)\n")

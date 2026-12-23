@@ -117,7 +117,7 @@ def boundaries(data):
     for name in REQUIRED:
         if not result.get(name):
             label = {'Bunker': 'FairwayBunker'}.get(name, name)
-            raise ValueError(f'Training needs at least one {label} boundary; duplicate one or undo the delete')
+            raise ValueError(f'The level needs at least one {label} boundary; duplicate one or undo the delete')
     return result
 
 

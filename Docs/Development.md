@@ -77,19 +77,20 @@ Build the editor target **before** running the editor, game-mode preview, or smo
 The game-target command compiles native code; it does not cook or package a standalone
 game. To build a standalone game, see [Package (Windows and Linux)](#package-windows-and-linux).
 
-Unreal's command-line equivalents to Godot console/headless workflows are
+The scripts wrap Unreal's own command-line tools:
 `Build.bat` / `Build.sh` (UnrealBuildTool), `UnrealEditor-Cmd.exe` on Windows or
 `UnrealEditor` on Linux with unattended options, the Automation Framework, and
 `RunUAT.bat` / `RunUAT.sh` with `BuildCookRun` for packaging.
 
 The `UOpenGolf.Smoke.UOpenGolf` startup test (named after the project) checks that the configured startup map is
-`L_SavannaRange`, loads it, starts Play In Editor, and verifies the game mode, HUD, range, and a ball
+`L_TrainingRange`, loads it, starts Play In Editor, and verifies the game mode, HUD, range, and a ball
 resting on the tee. It does not verify pixels; check the range visually with
 rendering enabled as well.
 
 `Test` runs every automation test whose name starts with `-Filter` (default
 `UOpenGolf`, which includes the smoke test) and fails unless at least one matching
-test ran and every test passed. See [Testing](Testing.md) for headless, rendered and hardware checks.
+test ran and every test passed. On Windows, `-Rendered` runs it with a real renderer, which the
+`UOpenGolf.Visual` tests need; without it, and always on Linux, it uses NullRHI. See [Testing](Testing.md) for headless, rendered and hardware checks.
 
 Each smoke or test run writes logs and an `index.json` report to a fresh directory under
 `Saved/Automation/`. The runner checks the exit code and report, and fails on timeout or a missing or
@@ -102,25 +103,23 @@ Build logs are under `Saved/Logs/`. Generated outputs are ignored by Git.
 The engine-free script checks run from the repository root with
 `python -m unittest discover -s Assets/Scripts -p "test_*.py"` (`python3` on Linux); see [Testing](Testing.md).
 
-The public range map, `/Game/UOpenGolf/Maps/L_SavannaRange`, is the base game's map and is
-committed with its terrain, vegetation and range actors. Downloadable courses keep their maps in their own content
-plugins, such as `L_HunterRanch` in `Plugins/HunterRanch`, and ship as course packs (see
-[Course packs](Releases.md#course-packs)).
+The Training map, `/TrainingRange/Course/L_TrainingRange`, belongs to the base game and is committed with its terrain,
+vegetation and range actors in `Plugins/TrainingRange` (see [Training range](CourseDesign/training_range.md)). The base
+game bundles no course. Courses keep their maps in their own content plugins, `L_HunterRanch` in `Plugins/HunterRanch` and
+`L_CampestreSanJose` in `Plugins/CampestreSanJose`, and ship as course packs (see [Course packs](Releases.md#course-packs)).
 
 ### Adding a course
 
-Courses are data, not code. The Courses browser lists every `UGolfCourseDefinition` the Asset Manager finds in
-`/Game/UOpenGolf/Courses` (see [Courses and rounds](Architecture.md#courses-and-rounds)):
+Courses are data, not code. Each one is a content-only plugin of category **Golf courses** whose `Course/` folder holds
+its map and a **Golf Course Definition** named `DA_<Course>` (see [Courses and rounds](Architecture.md#courses-and-rounds)).
+The Courses browser lists every definition in an enabled course plugin.
 
-1. Create a Data Asset of class **Golf Course Definition** in `/Game/UOpenGolf/Courses`, named `DA_<Course>`.
-2. Set its **Display Name**, **Map** (a map with a range controller), **Holes**, **Par**, **Length** and the round's
-   **Wind** (mph, and degrees it comes from against the target line: 90 is from the right).
-3. Import a card preview at a 5:3 aspect into the same folder and set it as **Preview**, with texture group **UI**,
-   compression **UserInterface2D** and no mipmaps; keep the source image in `Assets/Images/Courses`.
-4. Add the map to `+MapsToCook` in `Config/DefaultGame.ini`, so packages that cook only listed maps include it.
+The [Course Designer](CourseDesign/course_designer.md) builds all of it from a site recipe in `Assets/Data/CourseDesign`:
+the plugin, terrain, tees, cups, map, definition and scorecard. Follow the
+[map building standard](CourseDesign/map_building_standard.md) for what a finished map needs. Course maps are cooked into
+their packs by `package_course.py`, so they are not added to `+MapsToCook`.
 
-The bundled course is created by the editor command `uopengolf.CreateCourseAssets`, which leaves existing assets
-alone. Run `UOpenGolf.Course.Catalog` after changing a definition; it checks the bundled course against the range.
+Run `UOpenGolf.Course` after changing a definition.
 
 ### Physics accuracy scripts
 
@@ -152,7 +151,7 @@ without the editor. Close the Unreal Editor first, then run from the repository 
 | Output | `Packaged/Windows/` | `Packaged/Linux/` |
 | Run the game | `Packaged/Windows/UOpenGolf.exe` | `Packaged/Linux/UOpenGolf.sh` |
 | Game logs | `Packaged/Windows/UOpenGolf/Saved/Logs/` | `Packaged/Linux/UOpenGolf/Saved/Logs/` |
-| Verified | Manual `RunUAT` package, 2026-10-15 (about 1 GB); `Package` action not yet run | `package`, 2026-10-18 (1.1 GB, about 2 minutes with a warm cache) |
+| Verified | `Package`, 2026-12-17 (1.8 GB with DLSS, about 6 minutes; starts on the Training range) | `package`, 2026-10-18 (1.1 GB, about 2 minutes with a warm cache) |
 
 The action deletes the previous `Packaged/<platform>/` folder, runs `RunUAT BuildCookRun`
 for a Development package (log: `Saved/Logs/Package.log`), then starts the packaged game
@@ -174,19 +173,24 @@ The underlying command, if you need different options (Windows shown; on Linux u
 ```powershell
 $ue = & ./Assets/Scripts/resolve_engine.ps1
 & "$ue\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=$PWD\UOpenGolf.uproject" `
-  -platform=Win64 -clientconfig=Development -build -cook -stage -pak -archive `
+  -platform=Win64 -clientconfig=Development -build -cook -stage -prereqs -pak -archive `
   "-archivedirectory=$PWD\Packaged" -nop4 -utf8output -unattended
 ```
+
+`-prereqs` stages the Windows runtime installer; leave it out on Linux. `ue.ps1 Package -ReleaseVersion <name>` and
+`ue.sh package --release-version <name>` also record the cook as a release that course packs can be cooked against (see
+[Course packs](Releases.md#course-packs)).
 
 From the editor: **Platforms > Windows** (or **Linux**) **> Package Project**, then
 choose the `Packaged` folder.
 
 | Setting | Where | Purpose |
 | --- | --- | --- |
-| Map to cook | `Config/DefaultGame.ini`, `[/Script/UnrealEd.ProjectPackagingSettings]` `+MapsToCook` | Cooks `/Game/UOpenGolf/Maps/L_SavannaRange` |
+| Maps to cook | `Config/DefaultGame.ini`, `[/Script/UnrealEd.ProjectPackagingSettings]` `+MapsToCook` | Cooks `/TrainingRange/Course/L_TrainingRange`; course maps go into their own packs |
 | Startup map and game mode | `Config/DefaultEngine.ini`, `[/Script/EngineSettings.GameMapsSettings]` | `GameDefaultMap` and `GlobalDefaultGameMode` used by the packaged game |
 | Project name and version | `Config/DefaultGame.ini`, `[/Script/EngineSettings.GeneralProjectSettings]` | Package metadata and the HUD version label (`ProjectVersion`, shown with a leading **v**); CI release builds stamp it from the tag ([Versioning](Releases.md#versioning)) |
 | Game target | `Source/UOpenGolf.Target.cs` | The `UOpenGolf` game target that `-build` compiles |
+| Editor target | `Source/UOpenGolfEditor.Target.cs` | The editor: the game module plus `UOpenGolfEditor`, the game's editor tools, which the game target leaves out |
 | Build configuration | `-clientconfig=` | `Development` is verified; `Shipping` has not been tried |
 | Cook order logs | `Build/<platform>/FileOpenOrder/` | Written by packaging; ignored by Git |
 

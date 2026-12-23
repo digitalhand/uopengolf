@@ -14,8 +14,9 @@ the same:
    taller than its face is graded down to it at 1 in 2 (FOpenGolfWaterBed::GradeReachM), and the report lists any
    play surface or placed tree the slope lowers;
 4. bakes the course's own shore field into /<Course>/Turf/Textures (training_shore.configure_course) for its rough;
-5. saves the terrain definition and the map, then places the course's blades again (ApplyCourseTurf.py --blades),
-   which a square rebuild leaves out.
+5. saves the terrain definition and the map, then gives the course its blades again as its recipe says
+   (ApplyCourseTurf.py --blades): baked ones, which a square rebuild leaves out, are baked again; a course whose
+   blades are placed while playing needs no bake.
 
 Run it headless with the editor closed (the map is otherwise open and locked):
 
@@ -180,8 +181,7 @@ def apply(course, lines):
         raise RuntimeError(f'Could not save {map_path}')
     lines.append(f'Saved {map_path} and {area.definition.get_name()}.')
 
-    count, placed = course_turf_apply.blades(course)
-    lines.append(f'Blades placed again: {count} instances in {placed} actors (map saved).')
+    lines.append(course_turf_apply.place_blades(course))
     standing = trees_in_water(bodies)
     lines.append('Trees now standing in water (move them by hand): ' + ('; '.join(standing) if standing else 'none') + '.')
     lines.append(f'Run MigrateCourseWater.py --saved --map {map_path} in a fresh editor to delete the unused generated folders.')

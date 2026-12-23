@@ -1,15 +1,21 @@
 # Turf boundaries
 
-Training's turf is drawn by spline boundaries. Each boundary is a closed spline actor
-(`AOpenGolfSurfaceBoundary`) in the Training map, `L_SavannaRange`. The ground inside it becomes its own mesh, with the
-turf material, blades and physical surface of its kind.
+A level can draw its turf with spline boundaries. Each boundary is a closed spline actor (`AOpenGolfSurfaceBoundary`)
+in the map. The ground inside it becomes its own mesh, with the turf material, blades and physical surface of its kind.
+
+No shipped map uses boundaries today: courses and the [Training range](CourseDesign/training_range.md) are built from
+map data. Use this tool to draw a level by hand.
 
 When you edit a boundary, the turf follows within a few seconds. This page explains how to create, resize, stretch,
 duplicate and regenerate boundaries. For the turf's look, see the [course turf recipe](CourseTurf.md).
 
 ## Before you start
 
-- Open `L_SavannaRange` and stop Play. The boundaries are in the Outliner folder `Terrain/Boundaries`.
+- Open the level and stop Play. It needs one terrain area (`AOpenGolfTerrainArea`) with a terrain definition; save the
+  map first. The boundaries are in the Outliner folder `Terrain/Boundaries`.
+- Generated ground and grass go to `Generated/TrainingSplines`, beside the map.
+- **One level at a time.** The turf field and its materials are the shared ones in `/OpenGolfSavanna/CutTurf`, so
+  regenerating one level redraws the field any other boundary level uses. Courses built from map data have their own.
 - Regeneration runs a system Python with NumPy and Shapely. On a fresh Windows checkout, install them from the project
   root:
 
@@ -18,8 +24,8 @@ duplicate and regenerate boundaries. For the turf's look, see the [course turf r
   ```
 
   To use another Python environment that has both libraries, set `OPEN_GOLF_NUMPY_PYTHON` to its `python`.
-- **First time only.** The Training blade instances and presets for the fairway, tee box and collar must exist. Run
-  these in the editor's Python console, in this order:
+- **If the turf assets are missing.** The blade instances and presets for the fairway, tee box and collar come with the
+  project. To build them again, run these in the editor's Python console, in this order:
 
   ```
   py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyTrainingTurf.py" --materials
@@ -87,6 +93,10 @@ regeneration isn't retried until you change a boundary again.
 
 - **Auto Regenerate** turns automatic regeneration off. Rebuild Training Surfaces still works.
 - **Delay Seconds** sets how long to wait after an edit.
+
+**Which script.** The boundaries belong to the shared course plugin, so the project names the script that redraws the
+turf: `RegenerationScript` under `[/Script/OpenGolfCourseEditor.OpenGolfBoundaryEditorSubsystem]` in
+`Config/DefaultEditor.ini`, relative to `Plugins`. It is Training's `OpenGolfSavanna/Scripts/TrainingSplines.py`.
 
 ## Create a boundary
 
@@ -178,7 +188,8 @@ step.
 
 ## Rebuild Training Surfaces
 
-**Rebuild Training Surfaces** is in the Details panel of any boundary. It runs a full rebuild:
+**Rebuild Training Surfaces** is in the Details panel of any boundary. Once no edit is under way and the delay has
+passed, it runs a full rebuild:
 
 1. It backs up the map and terrain definition to `Saved/TerrainBackups`.
 2. It adds a tee box on the level tee if the map has none.
@@ -198,7 +209,7 @@ py "<project>/Plugins/OpenGolfSavanna/Scripts/TrainingSplines.py" --auto    # wh
 
 ## Tee box
 
-- **Ground.** A tee box is ground of its own: tag `teebox`, drawn in the tee colour, with Training's fairway blades. It
+- **Ground.** A tee box is ground of its own: tag `teebox`, drawn in the tee colour, with fairway blades. It
   plays as fairway.
 - **Collar.** The collar keeps 1.5 m clear of every tee box.
 - **Levelled ground.** The levelled ground under the tee is set by **Level Tee Center M** and **Level Tee Half Size M**
@@ -208,7 +219,7 @@ py "<project>/Plugins/OpenGolfSavanna/Scripts/TrainingSplines.py" --auto    # wh
 ## Water bodies
 
 A pond is a water body (`AOpenGolfWaterBody`): a closed spline like a boundary, in the Outliner folder `Water`,
-labelled `Water_<Descriptor>`. Training's is `Water_TrainingPond`. A water body is not a kind. The ground under it keeps
+labelled `Water_<Descriptor>`. A water body is not a kind. The ground under it keeps
 its kind, and the body carves its bed into it.
 
 - **Create.** Place an `OpenGolfWaterBody` and shape its outline as you would a boundary's. Then press **Fit Level To
@@ -238,7 +249,7 @@ its kind, and the body carves its bed into it.
 - **Keep the outline simple.** An outline that crosses itself logs a warning and fills wrongly; untangle its points.
 - **The bank.** Enable **Natural Bank** on a water body to carry the adjacent turf to the water. The turf treats
   that water as play, so rough grass and its blades surround it, and the blades by the edge grow a little longer.
-  Training generates a 1.5 m first-cut ring around ponds with this setting off.
+  A boundary level draws a 1.5 m first-cut ring around ponds with this setting off.
   - **Bank face.** **Bank Slope Width Cm** (Details > Water > Shore) gives a natural bank a bare face, as round a
     maintained course pond. The turf rolls over a short lip and the face falls from it, curving inward: steepest just
     under the lip, easing out where it meets the water. The width is the face's run from the waterline to the turf
@@ -257,27 +268,24 @@ its kind, and the body carves its bed into it.
   - **Look.** The soil is a plain colour broken up by noise, with no texture to repeat. It is dry above the water,
     wet, dark and glossy within a few centimetres of it, stained green-grey at the waterline, and turns to dark silt
     with depth under it. Tune it on `MI_TurfRough`, parameter group Shore.
-  - **Natural bank profile.** `Water_TrainingPond` uses a 16 cm freeboard, a 1.95 m deep bed and a 17 cm face, about
-    52° under the lip and 32° at the water, standing 2–7 cm over the water at the outline, with its soil edge wandering
-    by up to 4 cm (`training_shore.NATURAL_BANK`), and its own water, `MI_TrainingPond`. To reuse them, call
-    `training_shore.apply_natural_bank(body)` on the chosen water body and rebuild its terrain and water. Each pond
-    keeps its own settings.
-  - **Setup.** Run `py ".../ApplyTrainingShore.py" --materials` once in the editor. Then
-    `py ".../ApplyTrainingShore.py"` sets the pond's bank and water, fits its level and rebuilds the turf;
-    `--preview` does the same and leaves the map unsaved for review. See `training_shore.py`.
+  - **Natural bank profile.** Courses' lakes use `training_shore.NATURAL_BANK`: a 16 cm freeboard, a 1.95 m deep bed
+    and a 17 cm face, about 52° under the lip and 32° at the water, standing 2–7 cm over the water at the outline, with
+    its soil edge wandering by up to 4 cm. Their water is `MI_TrainingPond`.
+  - **Setup.** `py ".../ApplyTrainingShore.py"` builds the shared shore material and the pond water; run it again after
+    changing either in `training_shore.py`. For a course, `ApplyCourseWater.py --course <Course>` gives its lakes the
+    bank and the water. On a boundary level, call `training_shore.apply_natural_bank(body)` on a water body, then
+    rebuild its terrain and water.
 
 A full rebuild (`TrainingSplines.py`) carves the beds before it fills the water. On a course map, which has no
 boundaries to regenerate, run `Plugins/OpenGolfCourse/Scripts/RebuildWater.py --map <map>` after changing the ground: it
 refills every body, fits its lakes and zone, and saves the map. The plugin builds lake meshes only in the editor, so a
-map whose water was never rebuilt there plays its water's physics but draws none, and warns at play. Training's first pond was a plain
-spline actor, `S_Water`; `Plugins/OpenGolfSavanna/Scripts/MigrateTrainingWater.py` replaced it with
-`Water_TrainingPond`.
+map whose water was never rebuilt there plays its water's physics but draws none, and warns at play.
 
 ## Troubleshooting
 
 | Message or symptom | What to do |
 | --- | --- |
-| `Training needs at least one ... boundary` | Undo the delete, or duplicate a boundary of that kind. |
+| `The level needs at least one ... boundary` | Undo the delete, or duplicate a boundary of that kind. |
 | `Boundary_...: invalid outline (Self-intersection ...)` | The outline crosses itself. Move the points apart until it doesn't. |
 | `...: its boundary crosses ...; keep it inside or apart` | Two regions partly overlap. For example, a green poking out of its hand-drawn collar. Keep one inside the other, or apart. |
 | `...: the other boundaries cover it completely` | A higher kind hides this one entirely. Move one of them. |

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // A Hunter Ranch round from its setup: the picked holes play in order and end the round, the green speed and Gimmie
 // chosen before play are the ones the round plays, the wind is fixed in the world, and the round is played in daylight.
+// A hole whose data lacks tees is still played and scored.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Course/RoundConditions.h"
+#include "TestCourses.h"
 #include "TestMaps.h"
 #include "Editor.h"
 #include "Engine/World.h"
@@ -16,11 +18,13 @@
 #include "Tests/AutomationEditorCommon.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfRange.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace RoundSelectionTestDetail
 {
     using namespace OpenGolfPlay;
-    const TCHAR* const CoursePath = TEXT("/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch");
+    const TCHAR* const CoursePath = TestCourses::HunterPath;
     const TCHAR* const MapPath = TestMaps::HunterRanch;
 
     AUOpenGolfGameMode* PlayingMode()
@@ -64,8 +68,9 @@ namespace RoundSelectionTestDetail
     class FPlayPickedHoles : public IAutomationLatentCommand
     {
     public:
-        FPlayPickedHoles(FAutomationTestBase* InTest, FOpenGolfRoundSetup InSetup, TFunction<void(AUOpenGolfGameMode&)> InCheckConditions)
-            : Test(InTest), Setup(MoveTemp(InSetup)), CheckConditions(MoveTemp(InCheckConditions))
+        FPlayPickedHoles(FAutomationTestBase* InTest, FOpenGolfRoundSetup InSetup, TFunction<void(AUOpenGolfGameMode&)> InCheckConditions,
+            const UGolfCourseDefinition* InCourse)
+            : Test(InTest), Setup(MoveTemp(InSetup)), CheckConditions(MoveTemp(InCheckConditions)), OwnCourse(InCourse)
         {
         }
 
@@ -81,7 +86,7 @@ namespace RoundSelectionTestDetail
                 return false;
             if (!bStarted)
             {
-                const auto* Course = LoadObject<UGolfCourseDefinition>(nullptr, CoursePath);
+                const auto* Course = OwnCourse ? OwnCourse.Get() : LoadObject<UGolfCourseDefinition>(nullptr, CoursePath);
                 if (!Test->TestNotNull(TEXT("Course loads"), Course))
                     return true;
                 bStarted = true;
@@ -122,14 +127,17 @@ namespace RoundSelectionTestDetail
         FAutomationTestBase* Test;
         FOpenGolfRoundSetup Setup;
         TFunction<void(AUOpenGolfGameMode&)> CheckConditions;
+        TStrongObjectPtr<const UGolfCourseDefinition> OwnCourse;
         bool bStarted = false;
         int32 Holed = 0;
     };
 
-    void Enqueue(FAutomationTestBase* Test, const FOpenGolfRoundSetup& Setup, TFunction<void(AUOpenGolfGameMode&)> CheckConditions)
+    /** Plays Course, or Hunter Ranch as shipped without one. */
+    void Enqueue(FAutomationTestBase* Test, const FOpenGolfRoundSetup& Setup, TFunction<void(AUOpenGolfGameMode&)> CheckConditions,
+        const UGolfCourseDefinition* Course = nullptr)
     {
         ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
-        FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FPlayPickedHoles>(Test, Setup, MoveTemp(CheckConditions)));
+        FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FPlayPickedHoles>(Test, Setup, MoveTemp(CheckConditions), Course));
         ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
     }
 } // namespace RoundSelectionTestDetail
@@ -159,6 +167,25 @@ bool FRoundSelectionBackNineTest::RunTest(const FString&)
         TestTrue(TEXT("A crosswind on hole 10 neither helps nor hurts its tee shot"), FMath::Abs(WindAlongTeeShot(Mode, 9)) < 0.1f);
         ExpectDaylight(*this, Mode);
     });
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoundSelectionNoTeesTest, "UOpenGolf.Course.HunterRanch.HoleWithoutTees",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRoundSelectionNoTeesTest::RunTest(const FString&)
+{
+    using namespace RoundSelectionTestDetail;
+    const UGolfCourseDefinition* Hunter = TestCourses::LoadHunter();
+    if (!TestNotNull(TEXT("Course loads"), Hunter) || !FEditorFileUtils::LoadMap(MapPath, false, true))
+        return false;
+    // Hole 2 has lost its tees. The round moves on to it, plays it from its first aim point, and goes on to hole 3.
+    UGolfCourseDefinition* Course = DuplicateObject(Hunter, GetTransientPackage());
+    Course->Layout[1].Tees.Reset();
+    AddExpectedError(TEXT("Hole 2 has no tees"), EAutomationExpectedErrorFlags::Contains, 1);
+    FOpenGolfRoundSetup Setup;
+    Setup.WindSpeedMph = 0;
+    Setup.Holes = {1, 2, 3};
+    Enqueue(this, Setup, [this](AUOpenGolfGameMode& Mode) { TestEqual(TEXT("The round starts at hole 1"), Mode.GetHoleNumber(), 1); }, Course);
     return true;
 }
 

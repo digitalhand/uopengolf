@@ -7,6 +7,15 @@
 
 namespace OpenFairway::Polygon
 {
+    /** Within this of an outline's edge, a point counts as on it, and so inside (Contains, DistanceFromOutline). */
+    inline constexpr double OnEdge = 0.00001;
+
+    /** Shortest distance from Point to the edge from A to B: DistanceToOutline is the least over an outline's edges. */
+    OPENFAIRWAYPHYSICS_API double EdgeDistance(FVector2D A, FVector2D B, FVector2D Point);
+
+    /** True when the edge from A to B crosses the ray from Point towards +X: Contains counts these, even-odd. */
+    OPENFAIRWAYPHYSICS_API bool Crosses(FVector2D A, FVector2D B, FVector2D Point);
+
     /** Shortest distance from Point to the outline's edge, inside or out. */
     OPENFAIRWAYPHYSICS_API double DistanceToOutline(const TArray<FVector2D>& Outline, FVector2D Point);
 

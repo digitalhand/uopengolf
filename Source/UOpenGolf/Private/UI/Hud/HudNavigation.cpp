@@ -3,6 +3,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "BallPlacementComponent.h"
 #include "UOpenGolfGameMode.h"
 #include "GameFramework/PlayerInput.h"
 #include "Widgets/SWindow.h"
@@ -94,7 +95,7 @@ bool FHudNavigation::HandleKeyDownEvent(FSlateApplication& App,const FKeyEvent& 
     if(Player->IsPlacingBall() && Key==EKeys::Gamepad_FaceButton_Bottom)
     {
         // As a left click would: over the hole map, at the point it shows.
-        Player->PlaceBallAtPointer();
+        Player->GetBallPlacement()->PlaceAtPointer();
         LeaveHud(App);return true;
     }
     if(!bFocused)return false;

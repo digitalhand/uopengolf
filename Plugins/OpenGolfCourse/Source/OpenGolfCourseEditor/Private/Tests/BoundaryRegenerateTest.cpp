@@ -3,12 +3,16 @@
 
 #include "Misc/AutomationTest.h"
 #include "Components/SplineComponent.h"
+#include "Editor.h"
 #include "Engine/World.h"
+#include "Misc/Paths.h"
 #include "OpenGolfBoundaryEditorSubsystem.h"
 #include "OpenGolfSurfaceBoundary.h"
 #include "OpenGolfTerrain.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBoundaryRegenerateTest, "UOpenGolf.Course.BoundaryRegenerate",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBoundaryRebuildButtonTest, "UOpenGolf.Course.BoundaryRebuildButton",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 namespace BoundaryRegenerateTestDetail
@@ -152,6 +156,35 @@ bool FBoundaryRegenerateTest::RunTest(const FString& Parameters)
     Bunker->GrowOutline();
     TestEqual(TEXT("A clockwise ring grows outwards"), MeanRadius(*Bunker, Center), 600.0, 1.0);
 
+    World->DestroyWorld(false);
+    return true;
+}
+
+bool FBoundaryRebuildButtonTest::RunTest(const FString& Parameters)
+{
+    // The course plugin is shared by every course, so the project names the script that redraws a level's turf.
+    const FString Script = GetDefault<UOpenGolfBoundaryEditorSubsystem>()->GetRegenerationScript();
+    TestEqual(TEXT("The project names Training's regeneration script"), FPaths::GetCleanFilename(Script), FString(TEXT("TrainingSplines.py")));
+    TestTrue(TEXT("and it exists"), FPaths::FileExists(Script));
+
+    // Rebuild Training Surfaces asks the editor; a boundary outside the editor's level starts no rebuild there.
+    const auto Settings = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, FName(TEXT("BoundaryRebuildButtonTest")), nullptr, true,
+        ERHIFeatureLevel::Num, &Settings);
+    auto* Boundary = World->SpawnActor<AOpenGolfSurfaceBoundary>();
+    int32 Requests = 0;
+    const AOpenGolfSurfaceBoundary* Asked = nullptr;
+    const FDelegateHandle Handle = AOpenGolfSurfaceBoundary::OnRebuildRequested.AddLambda(
+        [&](AOpenGolfSurfaceBoundary* From) { ++Requests; Asked = From; });
+    UOpenGolfBoundaryEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UOpenGolfBoundaryEditorSubsystem>() : nullptr;
+    const bool bWasPending = Subsystem && Subsystem->IsCheckPending();
+    Boundary->RebuildTrainingSurfaces();
+    AOpenGolfSurfaceBoundary::OnRebuildRequested.Remove(Handle);
+    TestEqual(TEXT("The button asks for one rebuild"), Requests, 1);
+    TestTrue(TEXT("for its boundary"), Asked == Boundary);
+    if (TestNotNull(TEXT("The editor has the boundary subsystem"), Subsystem))
+        TestEqual(TEXT("which ignores a level the editor has not open"), Subsystem->IsCheckPending(), bWasPending);
     World->DestroyWorld(false);
     return true;
 }

@@ -23,10 +23,7 @@ OUT = PROJECT / 'Saved/AssetImport/OpenGolfSavanna/CutTurf'
 
 
 SHAPES = ('square', 'circle', 'tuft')
-# Rooted families renamed on 2026-11-30 (the Training rough became the rough kit's RoughDeep and RoughDeepTuft, with
-# identical meshes). Their generated objects are removed when the rooted families are rebuilt and are never exported.
-RENAMED_FAMILIES = ('RoughTraining', 'RoughTuftTraining')
-# Export subfolder of the rooted families (both roughs of the rough kit, their tufts and the Training first cut).
+# Export subfolder of the rooted families (the rough kit, its tufts and the Training first cut).
 ROOTED_FOLDER = 'Rooted'
 # Unreal's FBX import flips V (v -> 1 - v); the root layers are written flipped so Unreal reads the offsets as stored.
 ROOT_LAYERS = ('BladeRoot', 'BladeRootHeight')
@@ -46,6 +43,11 @@ def _footprints(family, shapes):
         for diameter, label in TUFTS.get(family, ()):
             for variant in range(4):
                 yield circle_mesh_name(family, label, variant + 1), (diameter, diameter), 'tuft', 1731 + variant
+
+
+def _current_names():
+    """Every object this script still makes. An older source may hold pieces turf_rules.py has dropped."""
+    return {name for family in {**FOOTPRINTS, **CIRCLES, **TUFTS} for name, *_ in _footprints(family, SHAPES)}
 
 
 def _root_layers(mesh, family, size, seed, shape):
@@ -102,9 +104,7 @@ def build_source(path, families=None, shapes=SHAPES):
     if not shapes or any(shape not in SHAPES for shape in shapes):
         raise ValueError(f'Choose shapes from {SHAPES}, not {shapes}')
     for obj in list(bpy.context.scene.objects):
-        if obj.type == 'MESH' and obj.name.startswith('SM_Turf') and obj.get('family') in RENAMED_FAMILIES:
-            bpy.data.objects.remove(obj, do_unlink=True)
-        elif (obj.type == 'MESH' and obj.name.startswith('SM_Turf') and obj.get('family') in families and
+        if (obj.type == 'MESH' and obj.name.startswith('SM_Turf') and obj.get('family') in families and
                 obj.get('shape', 'square') in shapes):
             bpy.data.objects.remove(obj, do_unlink=True)
     for family in families:
@@ -135,8 +135,8 @@ def main():
     parser.add_argument('--regenerate', action='store_true')
     parser.add_argument('--current', action='store_true', help='Export the open scene through MCP')
     parser.add_argument('--rooted', action='store_true',
-                        help='The rooted families, with blade roots: the rough kit (primary and deep roughs and '
-                             'their tufts) and the Training first cut')
+                        help='The rooted families, with blade roots: the rough kit, its tufts and the Training '
+                             'first cut')
     parser.add_argument('--art-root', type=Path)
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
     root = args.art_root or art_root()
@@ -159,11 +159,12 @@ def main():
     output = OUT / (ROOTED_FOLDER if args.rooted else '')
     output.mkdir(parents=True, exist_ok=True)
     entries = []
+    current = _current_names()
     for obj in sorted(bpy.context.scene.objects, key=lambda o: o.name):
         if obj.type != 'MESH' or 'family' not in obj:
             continue
         # --rooted exports only the rooted families; a full export leaves them to --rooted.
-        if obj['family'] in RENAMED_FAMILIES or (obj['family'] in ROOTED_SURFACES) != args.rooted:
+        if obj.name not in current or (obj['family'] in ROOTED_SURFACES) != args.rooted:
             continue
         maximum_height = max(v.co.z for v in obj.data.vertices)
         colors = obj.data.color_attributes.get('BladeHeight')

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -27,6 +28,7 @@ class LayoutSnapshotTests(unittest.TestCase):
         for name in FILES:
             self.assertEqual((self.site / name).read_bytes(), (self.source / name).read_bytes())
 
+    @unittest.skipUnless(os.name == "posix", "Windows has no group or other permissions to keep")
     def test_snapshot_keeps_the_source_permissions(self):
         for name in FILES:
             (self.source / name).chmod(0o644)

@@ -33,9 +33,10 @@ namespace HoleMapOverlay
 
     /**
      * Top-left corner for a chip of ChipSize (its layout's Size) beside Anchor: Gap to its right and centred on it when it fits inside a map
-     * of MapSize, else Gap to its left; always kept inside the map.
+     * of MapSize, else Gap to its left; always kept inside the map. A chip that would lie on the map's tools, which cover
+     * Tools from its top left corner, goes Gap under Anchor instead, beside them.
      */
-    FVector2f PlaceChip(FVector2f Anchor, float Gap, FVector2f ChipSize, FVector2f MapSize);
+    FVector2f PlaceChip(FVector2f Anchor, float Gap, FVector2f ChipSize, FVector2f MapSize, FVector2f Tools = FVector2f::ZeroVector);
 
     /**
      * Draws Chip, laid out as Layout, with its top-left corner at TopLeft: Brush behind (on Layer) and the text above it

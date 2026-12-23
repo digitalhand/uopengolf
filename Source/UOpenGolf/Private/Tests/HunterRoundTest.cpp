@@ -5,6 +5,7 @@
 #include "CourseRoundChecks.h"
 #include "Editor.h"
 #include "OpenFairway/Polygon.h"
+#include "TestCourses.h"
 #include "TestMaps.h"
 #include "FileHelpers.h"
 #include "Engine/GameInstance.h"
@@ -24,7 +25,7 @@
 
 namespace HunterRoundTestDetail
 {
-    const TCHAR* const CoursePath = TEXT("/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch");
+    const TCHAR* const CoursePath = TestCourses::HunterPath;
     const TCHAR* const MapPath = TestMaps::HunterRanch;
 
     using CourseRoundChecks::PlayingMode;
@@ -129,7 +130,7 @@ bool FHunterRoundTest::RunTest(const FString&)
         return false;
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
     FAutomationTestFramework::Get().EnqueueLatentCommand(
-        MakeShared<CourseRoundChecks::FPlayRound>(*this, HunterRoundTestDetail::CoursePath, 5, true));
+        MakeShared<CourseRoundChecks::FPlayRound>(*this, HunterRoundTestDetail::CoursePath, 4, true));
     ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
     return true;
 }

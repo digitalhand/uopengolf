@@ -25,7 +25,7 @@
 #include "OpenGolfSettings.h"
 #include "Play/OpenGolfRoundSetup.h"
 #include "ShotTrailPath.h"
-#include "Tests/BundledCourse.h"
+#include "Tests/TestCourses.h"
 
 namespace ShotTrailTestDetail
 {
@@ -244,8 +244,8 @@ public:
         case 1:
         {
             Test->TestEqual(TEXT("A Training shot stays on as a history tracer"), Ball->GetHistoryTrailCount(), 1);
-            const UGolfCourseDefinition* Course = BundledCourse::Load();
-            if (!Test->TestNotNull(TEXT("The bundled course loads"), Course))
+            const UGolfCourseDefinition* Course = TestCourses::RangeHole();
+            if (!Test->TestNotNull(TEXT("The test hole is made"), Course))
                 return true;
             OpenGolfPlay::FOpenGolfRoundSetup Round = RoundConditions::Defaults(*Course, GolfSettings::Get());
             Round.WindSpeedMph = 0;

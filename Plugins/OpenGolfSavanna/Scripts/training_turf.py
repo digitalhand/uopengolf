@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The Training turf sample (2026-11-30): one-hue turf, a raised first cut and the rough kit's tufted rough.
 
-Pure Python, so it can be tested without Unreal. ApplyTrainingTurf.py applies it to /Game/UOpenGolf/Maps/L_SavannaRange.
+Pure Python, so it can be tested without Unreal. ApplyTrainingTurf.py applies it to the open level.
 
 What the owner's reference screenshot (an OpenTeeGolf tee view) shows, and how the sample does it:
 - Outside the putting green, cuts share one hue and differ mainly in lightness. Rough and fairway sit at about 83 degrees, the
@@ -72,7 +72,7 @@ def hls(name):
     return hue * 360, lightness, saturation
 
 
-# The rough Training places (turf_roughs.ROUGHS). Both roughs' assets are built and kept configured.
+# The rough the sample places (turf_roughs.ROUGHS).
 ROUGH = 'Primary'
 # Its rough band reaches this far from play.
 ROUGH_BAND_M = 12.0
@@ -131,7 +131,7 @@ PRESETS = {
         **_ROOTED, 'family': 'FirstCutTraining', 'surface': 'ROUGH', 'cull_distance_m': 16,
         'boundary_clearance_m': 0.0, 'use_distance_surface': True, 'distance_surface': 'FAIRWAY',
         'maximum_distance_from_play_m': FIRST_CUT_REACH_M, 'tile_sink_m': .002, 'maximum_tile_tilt_deg': 3},
-    # Both roughs, so either can be placed (sample_presets).
+    # Every rough of the kit, so any can be placed (sample_presets).
     **{name: settings for key in roughs.ROUGHS
        for name, settings in roughs.presets(key, FIRST_CUT_WIDTH_M, ROUGH_BAND_M).items()},
 }

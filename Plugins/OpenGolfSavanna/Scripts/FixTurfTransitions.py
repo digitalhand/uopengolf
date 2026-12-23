@@ -7,7 +7,7 @@
 
 The Training turf sample (first cut, the rough kit's tufted rough, crisp mowing edges) is applied by ApplyTrainingTurf.py.
 
-Open /Game/UOpenGolf/Maps/L_SavannaRange with Play stopped. First export and bake the course field:
+Open the level whose turf draws from the shared field, with Play stopped. First export and bake the course field:
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCutTurf.py" --export-mask
     python3 Plugins/OpenGolfSavanna/Scripts/turf_mask.py \\
         Saved/AssetImport/OpenGolfSavanna/CutTurf/course-field.json \\
@@ -32,6 +32,7 @@ PROJECT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(PROJECT / 'Plugins/OpenGolfCourse/Scripts'))
 import ApplyCourseGrass as course
+import backups
 import BuildCutTurf as turf
 import ApplyCutTurf as apply_turf
 import turf_field as field
@@ -46,8 +47,7 @@ MATERIALS = ['/OpenGolfSavanna/CutTurf/Materials/M_CutTurfSurface', '/OpenGolfSa
              '/OpenGolfSavanna/CutTurf/Materials/M_CutTurfRough', field.FIELD_PATH]
 INSTANCES = ['/OpenGolfSavanna/CutTurf/Materials/MI_Turf' + f for f in
              ('Fairway', 'Collar', 'Green', 'Rough', 'FairwayBlades', 'CollarBlades', 'RoughBlades')]
-ROUGH_PRESET = '/OpenGolfSavanna/CutTurf/Presets/DA_TurfRoughGrass'
-# The rough kit's blade presets (turf_roughs.py), either of which Training may place.
+# The rough kit's blade presets (turf_roughs.py), any of which a level may place.
 KIT_ROUGH_PRESETS = tuple('/OpenGolfSavanna/CutTurf/Presets/' + roughs.preset_names(key)[0] for key in roughs.ROUGHS)
 
 
@@ -58,13 +58,14 @@ def backup(copy_assets=True, assets=MATERIALS + INSTANCES):
         folder = PROJECT / 'Saved/Automation/CutTurf' / f'{stamp}-turf-field'
         folder.mkdir(parents=True, exist_ok=True)
         return folder
-    folder = PROJECT / 'Saved/TurfAssetBackups' / f'{stamp}-before-turf-field'
+    folder = backups.new_folder(PROJECT / 'Saved/TurfAssetBackups', 'before-turf-field')
     for path in assets:
         source = course.package_file(path, '.uasset')
         if source.exists():
             target = folder / (path.strip('/') + '.uasset')
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
+    backups.finish(folder, log=ue.log)
     return folder
 
 
@@ -81,12 +82,12 @@ def statistics(folder):
 
 
 def mowing(enabled):
-    area = course.terrain_area(apply_turf.MAP)
+    area = course.terrain_area(apply_turf.open_map())
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem).get_all_level_actors()
     settings = [actor for actor in actors if actor.get_actor_label() == 'RangeSettings']
     if len(settings) != 1:
-        raise RuntimeError('Expected one RangeSettings actor on the Training map')
-    map_backup = course.backup(apply_turf.MAP, area.definition)
+        raise RuntimeError('Expected one RangeSettings actor on the open level')
+    map_backup = course.backup(apply_turf.open_map(), area.definition)
     collection = None
     if enabled:
         folder = backup(assets=MATERIALS[:3])
@@ -113,11 +114,11 @@ def mowing(enabled):
 
 
 def rough_edge(width):
-    area = course.terrain_area(apply_turf.MAP)
+    area = course.terrain_area(apply_turf.open_map())
     presets = [preset.get_path_name().split('.')[0] for preset in area.course_grass_presets if preset]
-    path = next((kit for kit in KIT_ROUGH_PRESETS if kit in presets), ROUGH_PRESET)
-    if path not in presets:
-        raise RuntimeError('Expected the Training rough preset before applying the edge taper')
+    path = next((kit for kit in KIT_ROUGH_PRESETS if kit in presets), None)
+    if not path:
+        raise RuntimeError('Expected a rough preset on the level before applying the edge taper')
     boundary = area.boundary_grass_preset
     folder = backup(assets=[path])
     preset = s.required(path)
@@ -129,7 +130,8 @@ def rough_edge(width):
             turf.a.save(preset)
         ue.log(f'OPEN_GOLF_ROUGH_EDGE_COMPLETE width_m={width} backup={folder}')
 
-    course.apply(apply_turf.MAP, apply_turf.GENERATED, presets, boundary.get_path_name() if boundary else None,
+    map_path = apply_turf.open_map()
+    course.apply(map_path, apply_turf.generated_folder(map_path), presets, boundary.get_path_name() if boundary else None,
                  finished=finished, cleanup=[])
 
 
@@ -142,7 +144,7 @@ def fix(copy_assets=True):
     shading = importlib.reload(shading)
     turf = importlib.reload(turf)
     apply_turf = importlib.reload(apply_turf)
-    area = course.terrain_area(apply_turf.MAP)
+    area = course.terrain_area(apply_turf.open_map())
     if not hasattr(area.definition, 'level_tee_half_size_m'):
         raise RuntimeError('Rebuild and restart DebugGame with the square tee box before running this script')
     folder = backup(copy_assets)

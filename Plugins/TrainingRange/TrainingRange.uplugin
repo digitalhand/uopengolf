@@ -1,0 +1,15 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1",
+  "FriendlyName": "Training Range",
+  "Description": "The base game's Training map: the practice range of Club Campestre San Jose, San Jose del Cabo, Mexico.",
+  "Category": "UOpenGolf",
+  "CreatedBy": "uopengolf contributors",
+  "CanContainContent": true,
+  "Installed": false,
+  "Plugins": [
+    {"Name": "OpenGolfCourse", "Enabled": true},
+    {"Name": "OpenGolfSavanna", "Enabled": true}
+  ]
+}

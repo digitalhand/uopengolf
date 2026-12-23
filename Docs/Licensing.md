@@ -92,8 +92,8 @@ check their licenses before importing and record them in
 | Generated builds, caches and reports | Ignored `Binaries/`, `Intermediate/`, `DerivedDataCache/`, `Saved/` |
 
 Maps, code and configuration use only project, engine and open-licence content. The
-[asset licence roadmap](AssetLicenseRoadmap.md) lists the third-party art on the public map and
-the obligations each item carries.
+[asset licence roadmap](AssetLicenseRoadmap.md) and
+[third-party notices](../THIRD_PARTY_NOTICES.md) list the third-party art and the obligations each item carries.
 
 Do not force-add restricted files or upload them to public Git LFS. `.gitignore` is not a
 license scanner and cannot detect restricted files. Review every content import, and use the

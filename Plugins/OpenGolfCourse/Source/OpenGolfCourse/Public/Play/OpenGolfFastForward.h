@@ -45,7 +45,6 @@ namespace OpenGolfPlay
 
         /** How much faster than normal the world should run now. */
         float Rate(bool bRolling) const;
-        bool IsHeld() const { return bHeld; }
         /** A tap of the key skips this roll. */
         bool IsSkipping() const { return bSkipping; }
         /** The roll has lasted the player's delay off the green and skips on its own. */

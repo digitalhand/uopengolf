@@ -15,13 +15,14 @@ each action on the same ref; a dual-boot machine can do this at different times.
 | Job | Runs on | What it does |
 | --- | --- | --- |
 | Version | GitHub-hosted Ubuntu | Runs the release-script unit tests and works out the version from the ref; an invalid tag fails here |
-| Linux package | Self-hosted, labels `self-hosted, Linux, X64, ue-5.9` | Stamps the version, runs `Assets/Scripts/ue.sh package` (build, cook, stage, 60 s start check), builds the `.deb` and `.rpm` with `Assets/Installer/build_deb.py` and `build_rpm.py` and archives the result |
-| Windows package | Self-hosted, labels `self-hosted, Windows, X64, ue-5.9` | The same with `Assets/Scripts/ue.ps1 Package`, plus the installer from `Assets/Installer/build_installer.ps1` |
+| Linux package | Self-hosted, labels `self-hosted, Linux, X64` | Stamps the version, runs `Assets/Scripts/ue.sh package` (build, cook, stage, 60 s start check), builds the `.deb` and `.rpm` with `Assets/Installer/build_deb.py` and `build_rpm.py` and archives the result |
+| Windows package | Self-hosted, labels `self-hosted, Windows, X64` | The same with `Assets/Scripts/ue.ps1 Package`, plus the installer from `Assets/Installer/build_installer.ps1` |
 | Stage release (Linux, Windows) | GitHub-hosted Ubuntu | Tags only, one per platform, as soon as that platform's package succeeds: creates the tag's unpublished release if needed and uploads that platform's archives with `Assets/Scripts/stage_release.sh` |
 | Publish course pack (Linux, Windows) | GitHub-hosted Ubuntu, environment `course-publish` | Tags only: uploads the platform's [course pack](#course-packs) to the course host through GitHub OIDC and checks it through CloudFront |
 | Install course from the live host (Linux, Windows) | The platform's self-hosted runner | Tags only, after publishing: installs and plays the course with the packaged game, from the live host |
 
-The package jobs also cook the Hunter Ranch course pack against the shipped cook and check that it installs; see
+The package jobs also cook the Hunter Ranch course pack against the shipped cook and check that it installs. Club
+Campestre San José's pack is published on its own with **Publish course**; see
 [Course packs](#course-packs).
 
 Each platform allows one package job at a time, without cancelling an active build.
@@ -30,7 +31,7 @@ so they never write the course catalog at the same time.
 
 Each platform job makes a clean checkout in the runner's own work folder. It doesn't
 touch your working copy or its `Intermediate/`. The checkout downloads the Git LFS assets
-(about 340 MB at 2026-10-27), which counts against the account's GitHub LFS bandwidth. Archives are kept as workflow artifacts
+(about 2.6 GB at 2026-12-21), which counts against the account's GitHub LFS bandwidth. Archives are kept as workflow artifacts
 for 14 days. Only the Stage release jobs can write to the repository, and only the Publish course pack jobs can write
 to the course host.
 
@@ -39,7 +40,7 @@ to the course host.
 Register one runner per OS on this repository: Settings → Actions → Runners → **New
 self-hosted runner**. Follow GitHub's download and `config` steps, then:
 
-1. When `config` asks for extra labels, enter `ue-5.9`. GitHub adds `self-hosted`, the OS
+1. When `config` asks for extra labels, press Enter to skip. GitHub adds `self-hosted`, the OS
    and `X64` itself. Use a current runner release: the workflow's actions need Node 24.
 2. Create a `.env` file in the runner folder with the engine location, for example
    `UE_ROOT=/path/to/UE_5.9` on Linux. On Windows, `UE_ROOT` is optional when the
@@ -89,7 +90,7 @@ whatever its workflow asks, so:
 
 - Both package workflows start only from **Run workflow**, which needs write access. Never
   add `pull_request` or `pull_request_target` triggers to it, or to any workflow that uses
-  the `ue-5.9` runners: a fork could change the workflow in its pull request and run code
+  the self-hosted runners: a fork could change the workflow in its pull request and run code
   on your machine.
 - In both the organization and the repository settings, go to Settings → Actions →
   General. In the fork pull request approval setting, choose the option that requires
@@ -355,7 +356,7 @@ Downloadable courses ship as platform-specific content packs. Compatible game re
    `ue.ps1 Package -ReleaseVersion`.
 2. On release builds, check the live catalog with `publish_course.py label`. Reuse a compatible published pack
    unless the workflow requests a new revision. Branch builds use the local label `1`.
-3. When a cook is needed, cook Hunter Ranch with `package_course.py --base-release` and include the layout from
+3. When a cook is needed, cook Hunter Ranch (the scripts' default `--course`) with `package_course.py --base-release` and include the layout from
    `Assets/Data/CourseDesign/HunterRanch/`.
 4. Check the new pack with `check_course_install.py` against a local copy of the host and upload that folder as the
    `course-pack-<platform>` artifact.
@@ -404,15 +405,20 @@ courses/<id>/<label>/layout/                                 the OpenStreetMap-d
 
 - Each new course revision takes the next available number for that course. Compatible releases reuse the published
   pack and run the live install and offline play checks against the new game build.
-- For a course change, run [**Publish course**](../.github/workflows/publish-course.yml) from `main` and select a
-  published game release with `CourseBuild-<version>-<platform>.zip` and its checksum for both platforms. The
+- For a course change, or for any course other than Hunter Ranch, run
+  [**Publish course**](../.github/workflows/publish-course.yml) from `main` with the course's ID (`HunterRanch` or
+  `CampestreSanJose`) and select a published game release with `CourseBuild-<version>-<platform>.zip` and its checksum for both platforms. The
   packaging workflows attach these records to tagged releases. The course workflow uses the records to cook
   against the shipped game, runs the install checks with that game, then publishes the two packs together.
 
 **Course compatibility.** Each new catalog entry records its cook's `game_version` and the
 `[CourseDownloads] CompatibilityVersion` as `course_compatibility`. Keep the compatibility version stable for game
 updates that can open the same cooked assets. Bump it when a change to the engine, serialization, or shared base
-content requires recooking the courses. This triggers a new pack for each platform on the next release run.
+content requires recooking the courses. This triggers a new Hunter Ranch pack for each platform on the next release run;
+publish the other courses again with **Publish course** after that release.
+
+It went from 2 to 3 on 2026-12-21, when unused `OpenGolfSavanna` turf, grass and tree assets left the base game. Packs cooked
+before then may refer to them.
 
 For course packs published before this field existed, the client accepts its exact game version and previously
 verified versions in the comma-separated `LegacyGameVersions` setting. A platform-specific verification belongs
@@ -447,7 +453,8 @@ checks that the next offline start still plays the installed version, deleted th
 rejected. Then it runs uninstall and absent again. Pass `--game-version` for a stamped package. With an `https://`
 address it runs the live steps above instead.
 
-Not verified yet: a workflow run with the course steps, the first Windows pack, and the live host. See
+On 2026-12-21 the live catalog held Hunter Ranch for both platforms, up to game 0.2.4-rc.4 with course compatibility 1.
+Nothing is published yet for Club Campestre San José or for compatibility 3. See
 [Phase status](PhasesStatus.md) and [Course Designer](CourseDesign/course_designer.md).
 
 ### Limitations and troubleshooting
@@ -470,10 +477,8 @@ Not verified yet: a workflow run with the course steps, the first Windows pack, 
 - Shipping builds and code signing are not set up. Windows archives and the installer are
   unsigned, so SmartScreen may warn when one is downloaded in a browser. In-game updates
   are not affected.
-- Not yet verified: full runs of the separate workflows on GitHub, and `ue.ps1 Package`
-  itself. The installer's install, locked-game upgrade and uninstall were checked with a
-  stand-in package (2026-11-12); a full in-game update needs the first release that has a
-  Setup asset.
+- The installer's install, locked-game upgrade and uninstall were checked with a stand-in
+  package (2026-11-12). A full in-game update between two published releases has not been recorded.
 - Linux in-game updates (2026-11-24): the helper's archive swap, rollback and pkexec handling
   are unit-tested. `install-update` was checked as root in Ubuntu 24.04, Fedora 45 and openSUSE
   Leap 15.6 and Tumbleweed containers with signed fixture packages. It refused links, FIFOs,

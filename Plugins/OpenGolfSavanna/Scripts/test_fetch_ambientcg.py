@@ -11,7 +11,7 @@ import FetchAmbientCG as fetch
 
 class AmbientCGDownloadTests(unittest.TestCase):
     def test_every_asset_is_pinned(self):
-        self.assertEqual(set(fetch.ASSETS), {'Grass008', 'Ground093C', 'Ground079L', 'Rock029'})
+        self.assertEqual(set(fetch.ASSETS), {'Ground079L', 'Rock029'})
         for asset, sha256 in fetch.ASSETS.items():
             self.assertEqual(len(sha256), 64, asset)
             int(sha256, 16)
@@ -26,10 +26,10 @@ class AmbientCGDownloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / 'source.zip'
             with patch.object(fetch, 'urlopen', return_value=io.BytesIO(b'archive')) as request:
-                fetch.download('Ground093C', target)
+                fetch.download('Rock029', target)
             self.assertEqual(target.read_bytes(), b'archive')
             sent = request.call_args.args[0]
-            self.assertEqual(sent.full_url, 'https://ambientcg.com/get?file=Ground093C_2K-JPG.zip')
+            self.assertEqual(sent.full_url, 'https://ambientcg.com/get?file=Rock029_2K-JPG.zip')
             self.assertIn('UOpenGolf', sent.get_header('User-agent'))
             self.assertEqual(request.call_args.kwargs['timeout'], 90)
 
@@ -38,10 +38,10 @@ class AmbientCGDownloadTests(unittest.TestCase):
             root = Path(directory)
             archive = root / 'source.zip'
             archive.write_bytes(b'wrong archive')
-            existing = root / 'Ground093C_2K-JPG_Color.jpg'
+            existing = root / 'Rock029_2K-JPG_Color.jpg'
             existing.write_bytes(b'original')
             with self.assertRaisesRegex(ValueError, 'checksum'):
-                fetch.extract('Ground093C', archive, root)
+                fetch.extract('Rock029', archive, root)
             self.assertEqual(existing.read_bytes(), b'original')
 
     def test_a_verified_archive_yields_only_the_three_maps(self):

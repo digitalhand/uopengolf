@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfTerrain.h"
 #include "OpenGolfBoundaryIndex.h"
+#include "OpenGolfRegionIndex.h"
 #include "Async/ParallelFor.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
@@ -289,9 +290,9 @@ bool UOpenGolfTerrainDefinition::Validate(FString& Error) const
 double UOpenGolfTerrainDefinition::DistanceFromPlay(FVector2D PointM) const
 {
     double Distance = TNumericLimits<double>::Max();
-    for (const auto& Region : Regions)
-        if (Region.Surface && Region.Surface->Surface != EOpenFairwaySurface::Rough)
-            Distance = FMath::Min(Distance, DistanceFromOutline(Region.OutlineM, PointM));
+    for (int32 I = 0; I < Regions.Num(); ++I)
+        if (Regions[I].Surface && Regions[I].Surface->Surface != EOpenFairwaySurface::Rough)
+            Distance = FMath::Min(Distance, DistanceFromRegion(I, PointM));
     // Turf runs round a natural bank's water as round play, so the rough and its blades reach it from every side.
     for (const FOpenGolfWaterBed& Bed : WaterBeds)
         if (Bed.SurroundedByTurf())
@@ -302,12 +303,13 @@ double UOpenGolfTerrainDefinition::DistanceFromPlay(FVector2D PointM) const
 double UOpenGolfTerrainDefinition::PlayBandFill(FVector2D PointM) const
 {
     double Fill = TNumericLimits<double>::Lowest();
-    for (const auto& Region : Regions)
+    for (int32 I = 0; I < Regions.Num(); ++I)
     {
+        const FOpenGolfTerrainRegion& Region = Regions[I];
         if (Region.Surface && Region.Surface->bFillPlayBand && Region.OutlineM.Num() >= 3)
         {
-            const double Edge = DistanceToOutline(Region.OutlineM, PointM);
-            Fill = FMath::Max(Fill, Contains(Region.OutlineM, PointM) ? Edge : -Edge);
+            const double Edge = RegionDistanceTo(I, PointM);
+            Fill = FMath::Max(Fill, RegionContains(I, PointM) ? Edge : -Edge);
         }
     }
     return Fill;
@@ -339,7 +341,7 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
             if (OutPoints.Num() > MaxScatterPoints)
             {
                 OutPoints.Reset();
-                Error = TEXT("Vegetation exceeds 100,000 instances per preset.");
+                Error = FString::Printf(TEXT("Vegetation exceeds %s instances per preset."), *FString::FormatAsNumber(MaxScatterPoints));
                 return false;
             }
         }
@@ -435,7 +437,7 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
         const double Requested = FMath::CeilToDouble(Area / FMath::Square(Step));
         if (Requested > MaxScatterPoints)
         {
-            Error = TEXT("Vegetation exceeds 100,000 candidates per preset. Increase spacing.");
+            Error = FString::Printf(TEXT("Vegetation exceeds %s candidates per preset. Increase spacing."), *FString::FormatAsNumber(MaxScatterPoints));
             return false;
         }
         const int32 Target = static_cast<int32>(Requested);
@@ -453,7 +455,7 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
                 Place(FVector2D(X + Random.FRandRange(-0.4f, 0.4f) * Step, Y + Random.FRandRange(-0.4f, 0.4f) * Step));
                 if (OutPoints.Num() > MaxScatterPoints)
                 {
-                    Error = TEXT("Vegetation exceeds 100,000 instances per preset. Increase spacing.");
+                    Error = FString::Printf(TEXT("Vegetation exceeds %s instances per preset. Increase spacing."), *FString::FormatAsNumber(MaxScatterPoints));
                     OutPoints.Reset();
                     return false;
                 }
@@ -727,6 +729,10 @@ UOpenGolfTerrainDefinition* UOpenGolfTerrainDefinition::MakeWindow(const FBox2D&
     for (const FOpenGolfWaterBed& Bed : WaterBeds)
         if (Bed.OutlineM.Num() >= 3 && FBox2D(Bed.OutlineM).ExpandBy(Bed.ReachM()).Intersect(Reach))
             Window->WaterBeds.Add(Bed);
+    TArray<const TArray<FVector2D>*> Outlines;
+    for (const FOpenGolfTerrainRegion& Region : Window->Regions)
+        Outlines.Add(&Region.OutlineM);
+    Window->RegionIndex = MakeShared<const FOpenGolfRegionIndex>(Outlines, Reach);
     Window->ElevationSpacingM = ElevationSpacingM;
     if (ElevationSize.X >= 2 && ElevationSize.Y >= 2 && ElevationSpacingM > 0 && int64(ElevationSize.X) * ElevationSize.Y == ElevationM.Num())
     {
@@ -771,12 +777,13 @@ double UOpenGolfTerrainDefinition::TeeBoxDistance(FVector2D PointM) const
 double UOpenGolfTerrainDefinition::KeepOutDistance(FVector2D PointM, bool bWithNaturalBanks) const
 {
     double Distance = TeeBoxDistance(PointM);
-    for (const auto& Region : Regions)
+    for (int32 I = 0; I < Regions.Num(); ++I)
     {
+        const FOpenGolfTerrainRegion& Region = Regions[I];
         if (Region.Surface && Region.Surface->bKeepVegetationOff && Region.OutlineM.Num() >= 3)
         {
-            const double Edge = DistanceToOutline(Region.OutlineM, PointM);
-            Distance = FMath::Min(Distance, Contains(Region.OutlineM, PointM) ? -Edge : Edge);
+            const double Edge = RegionDistanceTo(I, PointM);
+            Distance = FMath::Min(Distance, RegionContains(I, PointM) ? -Edge : Edge);
         }
     }
     if (bWithNaturalBanks)
@@ -867,16 +874,53 @@ TArray<float> UOpenGolfTerrainDefinition::HeightsAt(const TArray<FVector2D>& Poi
 double UOpenGolfTerrainDefinition::DistanceFromSurface(FVector2D PointM, EOpenFairwaySurface Surface) const
 {
     double Distance = TNumericLimits<double>::Max();
-    for (const auto& Region : Regions)
-        if (Region.Surface && Region.Surface->Surface == Surface)
-            Distance = FMath::Min(Distance, Contains(Region.OutlineM, PointM) ? 0.0 : DistanceToOutline(Region.OutlineM, PointM));
+    for (int32 I = 0; I < Regions.Num(); ++I)
+        if (Regions[I].Surface && Regions[I].Surface->Surface == Surface)
+            Distance = FMath::Min(Distance, DistanceFromRegion(I, PointM));
     return Distance;
+}
+
+double UOpenGolfTerrainDefinition::RegionDistanceTo(int32 I, FVector2D PointM) const
+{
+    const TArray<FVector2D>& Outline = Regions[I].OutlineM;
+    return RegionIndex && RegionIndex->Covers(I, Outline) ? RegionIndex->DistanceTo(I, Outline, PointM) : DistanceToOutline(Outline, PointM);
+}
+
+bool UOpenGolfTerrainDefinition::RegionContains(int32 I, FVector2D PointM) const
+{
+    const TArray<FVector2D>& Outline = Regions[I].OutlineM;
+    return RegionIndex && RegionIndex->Covers(I, Outline) ? RegionIndex->Contains(I, Outline, PointM) : Contains(Outline, PointM);
+}
+
+double UOpenGolfTerrainDefinition::RegionDistanceFrom(int32 I, FVector2D PointM) const
+{
+    const TArray<FVector2D>& Outline = Regions[I].OutlineM;
+    return RegionIndex && RegionIndex->Covers(I, Outline) ? RegionIndex->DistanceFrom(I, Outline, PointM) : DistanceFromOutline(Outline, PointM);
+}
+
+double UOpenGolfTerrainDefinition::DistanceToRegions(FVector2D PointM) const
+{
+    double Distance = TNumericLimits<double>::Max();
+    for (int32 I = 0; I < Regions.Num(); ++I)
+        Distance = FMath::Min(Distance, RegionDistanceTo(I, PointM));
+    return Distance;
+}
+
+double UOpenGolfTerrainDefinition::DistanceFromRegion(int32 Index, FVector2D PointM) const
+{
+    const double Distance = RegionDistanceFrom(Index, PointM);
+    if (Distance > 0)
+        return Distance;
+    for (int32 I = Index + 1; I < Regions.Num(); ++I)
+        if (Regions[I].Surface && Regions[I].Surface->Surface == EOpenFairwaySurface::Rough && RegionContains(I, PointM))
+            return RegionDistanceTo(I, PointM);
+    return 0;
 }
 
 UOpenGolfSurfacePreset* UOpenGolfTerrainDefinition::SurfaceAt(FVector2D PointM) const
 {
     for (int32 I = Regions.Num() - 1; I >= 0; --I)
-        if (Contains(Regions[I].OutlineM, PointM))
+        if (RegionContains(I, PointM))
             return Regions[I].Surface;
     return DefaultSurface;
 }
@@ -899,19 +943,52 @@ bool AOpenGolfTerrainArea::GroundAt(FVector WorldPosition, FVector& GroundPositi
 
 bool AOpenGolfTerrainArea::GroundHitAt(FVector WorldPosition, FHitResult& Hit, TEnumAsByte<ECollisionChannel> Channel) const
 {
+    return TraceGround(WorldPosition, Hit, Channel, false);
+}
+
+TOptional<double> AOpenGolfTerrainArea::TerrainZAt(const FVector& WorldPosition) const
+{
+    FHitResult Hit;
+    if (TraceGround(WorldPosition, Hit, ECC_Visibility, true))
+        return Hit.ImpactPoint.Z;
+    if (!Definition)
+        return {};
+    const FTransform& ToWorld = GetActorTransform();
+    const FVector Local = ToWorld.InverseTransformPosition(WorldPosition);
+    return ToWorld.TransformPosition(FVector(Local.X, Local.Y, Definition->HeightAt(FVector2D(Local) / 100.0) * 100.0)).Z;
+}
+
+FVector AOpenGolfTerrainArea::KeepAbove(const FVector& WorldPosition, double ClearanceCm) const
+{
+    const TOptional<double> Ground = TerrainZAt(WorldPosition);
+    return Ground ? FVector(WorldPosition.X, WorldPosition.Y, FMath::Max(WorldPosition.Z, *Ground + ClearanceCm)) : WorldPosition;
+}
+
+bool AOpenGolfTerrainArea::TraceGround(const FVector& WorldPosition, FHitResult& Hit, ECollisionChannel Channel, bool bTerrainOnly) const
+{
     if (!GetWorld())
         return false;
     FCollisionQueryParams Params(SCENE_QUERY_STAT(OpenGolfTerrainGround), false);
     Params.bReturnPhysicalMaterial = true;
-    for (const AActor* Actor : GeneratedActors)
-        if (IsValid(Actor) && Actor->ActorHasTag(TreeCollidersTag))
-            Params.AddIgnoredActor(Actor);
+    if (!GetWorld()->IsGameWorld() || TreeCollidersFrom != GeneratedActors.Num())
+    {
+        TreeColliders.Reset();
+        for (const AActor* Actor : GeneratedActors)
+            if (IsValid(Actor) && Actor->ActorHasTag(TreeCollidersTag))
+                TreeColliders.Add(Actor);
+        TreeCollidersFrom = GeneratedActors.Num();
+    }
+    for (const TWeakObjectPtr<const AActor>& Actor : TreeColliders)
+        if (const AActor* Collider = Actor.Get())
+            Params.AddIgnoredActor(Collider);
     constexpr int32 MaxObstacles = 8;
     for (int32 Attempt = 0;; ++Attempt)
     {
         if (!GetWorld()->LineTraceSingleByChannel(Hit, WorldPosition + FVector(0, 0, 50000), WorldPosition - FVector(0, 0, 50000), Channel, Params))
             return false;
-        if (!AOpenFairwayBall::IsObstacle(Hit.GetComponent()))
+        const AActor* Actor = Hit.GetActor();
+        const bool bTerrain = !bTerrainOnly || (Actor && Actor->ActorHasTag(GeneratedTag));
+        if (bTerrain && !AOpenFairwayBall::IsObstacle(Hit.GetComponent()))
             return true;
         if (Attempt == MaxObstacles)
             return false;

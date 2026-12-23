@@ -6,6 +6,7 @@
 
 #include "Engine/TextureRenderTarget2D.h"
 #include "Misc/AutomationTest.h"
+#include "TextureResource.h"
 #include "UnrealClient.h"
 
 namespace HoleMapContent

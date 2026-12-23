@@ -6,6 +6,8 @@ its range and stored as 0.5 + d / (2 * range). Bilinear filtering of a distance 
 straight and curved edges smooth between texels. The ground and blade materials read the same
 field, so a seam between two ground materials shows no change of colour. A JSON sidecar
 carries the bounds and ranges, so Unreal's Python never needs NumPy.
+
+A spec's "cuts" are outlines that take their ground back from a channel: a rough drawn over a fairway.
 """
 import argparse
 import json
@@ -131,6 +133,10 @@ def field_channels(spec, bounds, width=SIZE[0], height=SIZE[1]):
         for region in spec['regions']:
             if region['surface'] in limits:
                 _measure(signed[region['surface']], region['outline'], xs, y, limits[region['surface']])
+        for cut in spec.get('cuts', ()):
+            taken = np.full((y.shape[0], width), np.inf)
+            _measure(taken, cut['outline'], xs, y, limits[cut['surface']])
+            np.maximum(signed[cut['surface']], -taken, out=signed[cut['surface']])
         for channel, (surface, limit) in enumerate(CHANNELS):
             result[start:start + TILE, :, channel] = np.rint(np.clip(.5 + signed[surface] / (2 * limit), 0, 1) * 255).astype(np.uint8)
     return result
@@ -159,7 +165,7 @@ def main(argv=None):
     parser.add_argument('definition', type=Path, help='Course outlines exported by ApplyCutTurf.py --export-mask')
     parser.add_argument('output', type=Path, help='Targa to write, for example T_CourseSurfaceField.tga')
     # Training's 4096 x 1024 field has 10 x 6.4 cm texels. A full course needs about 27 cm texels at 4096 x 4096
-    # (Docs/CourseDesign/hunter_ranch_turf.md).
+    # (Docs/CourseDesign/course_turf_hunter_ranch.md).
     parser.add_argument('--size', type=int, nargs=2, default=SIZE, metavar=('WIDTH', 'HEIGHT'))
     args = parser.parse_args(argv)
     write_field(json.loads(args.definition.read_text()), args.output, *args.size)

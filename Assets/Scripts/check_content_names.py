@@ -25,7 +25,7 @@ EXCEPTIONS = Path(__file__).with_name("content_name_exceptions.txt")
 PACKAGE_SUFFIXES = (".uasset", ".umap")
 GUID = "[0-9A-F]{32}"
 # Folders a generator creates for one build. Anything inside is named by the same generator.
-GENERATED_FOLDER = re.compile(rf"(?:Build|Vegetation|Water)_{GUID}|Tile_-?\d+_-?\d+_{GUID}")
+GENERATED_FOLDER = re.compile(rf"(?:Build|Vegetation|Water|Backdrop)_{GUID}|Tile_-?\d+_-?\d+_{GUID}")
 FOLDER = re.compile(r"[A-Z][A-Za-z0-9]*")
 # Folders the engine owns: never contain project assets, or have names fixed by the engine.
 ENGINE_FOLDERS = {"Collections", "Developers", "Splash", "__ExternalActors__", "__ExternalObjects__"}

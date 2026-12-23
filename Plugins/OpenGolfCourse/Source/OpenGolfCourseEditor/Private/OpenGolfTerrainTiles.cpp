@@ -11,6 +11,7 @@ namespace
     using UE::Geometry::FIndex3i;
     using OpenGolfTerrainTiles::EdgeSpacingM;
     using OpenGolfTerrainTiles::SnapM;
+    using OpenGolfTerrainTiles::TileM;
 
     /** One region as seen by a square: its outline pieces inside the square and its outline clipped to it. */
     struct FClipped
@@ -48,21 +49,103 @@ namespace
         return FMath::Abs(Regular - Value) < Within ? Regular : Value;
     }
 
-    /** The point where A-B enters or leaves Box through Side (0 west, 1 east, 2 south, 3 north). */
-    FVector2D OnSide(FVector2D A, FVector2D B, double T, int32 Side, const FBox2D& Box)
+    /** Whether A-B crosses a square's side line through the regular vertex V so close to V that the crossing moves onto it. */
+    bool SnapsTo(FVector2D A, FVector2D B, FVector2D V)
     {
+        return (FMath::Fmod(V.X, TileM) == 0 && (A.X < V.X) != (B.X < V.X) && FMath::Abs(CrossY(A, B, V.X) - V.Y) < SnapM) ||
+            (FMath::Fmod(V.Y, TileM) == 0 && (A.Y < V.Y) != (B.Y < V.Y) && FMath::Abs(CrossX(A, B, V.Y) - V.X) < SnapM);
+    }
+
+    bool SegmentsCross(FVector2D A, FVector2D B, FVector2D P, FVector2D Q)
+    {
+        auto Side = [](FVector2D From, FVector2D To, FVector2D Point) { return FVector2D::CrossProduct(To - From, Point - From); };
+        return Side(A, B, P) * Side(A, B, Q) < 0 && Side(P, Q, A) * Side(P, Q, B) < 0;
+    }
+
+    /** Every region's outline segments whose bounds meet Area. */
+    template <typename VisitType>
+    void ForEachSegment(const UOpenGolfTerrainDefinition& D, const FBox2D& Area, VisitType Visit)
+    {
+        for (const auto& Region : D.Regions)
+            for (int32 I = 0; I < Region.OutlineM.Num(); ++I)
+            {
+                const FVector2D A = Region.OutlineM[I], B = Region.OutlineM[(I + 1) % Region.OutlineM.Num()];
+                if (FBox2D(FVector2D::Min(A, B), FVector2D::Max(A, B)).Intersect(Area))
+                    Visit(A, B);
+            }
+    }
+
+    /**
+     * The regular vertices on Box's sides that no crossing moves onto, because one that did would carry its outline over
+     * another running beside it (a bunker's lip along the desert, a centimetre apart). Each is judged from the outlines
+     * alone, never from Box, so the squares sharing a side leave the same crossings where they are.
+     */
+    TSet<FVector2D> HeldVertices(const UOpenGolfTerrainDefinition& D, const FBox2D& Box)
+    {
+        TSet<FVector2D> Near;
+        ForEachSegment(D, Box, [&](FVector2D A, FVector2D B)
+        {
+            auto Add = [&](FVector2D V)
+            {
+                if (Box.IsInsideOrOn(V) && SnapsTo(A, B, V))
+                    Near.Add(V);
+            };
+            for (const double X : {Box.Min.X, Box.Max.X})
+                if ((A.X < X) != (B.X < X))
+                    Add(FVector2D(X, Snap(CrossY(A, B, X), Box.Min.Y)));
+            for (const double Y : {Box.Min.Y, Box.Max.Y})
+                if ((A.Y < Y) != (B.Y < Y))
+                    Add(FVector2D(Snap(CrossX(A, B, Y), Box.Min.X), Y));
+        });
+        TSet<FVector2D> Held;
+        for (const FVector2D& V : Near)
+        {
+            TArray<TPair<FVector2D, FVector2D>> Moved;
+            FBox2D Reach(V, V);
+            ForEachSegment(D, Reach.ExpandBy(SnapM), [&](FVector2D A, FVector2D B)
+            {
+                if (!SnapsTo(A, B, V))
+                    return;
+                Moved.Emplace(A, B);
+                Reach += A;
+                Reach += B;
+            });
+            ForEachSegment(D, Reach, [&](FVector2D P, FVector2D Q)
+            {
+                if (!SnapsTo(P, Q, V) && Moved.ContainsByPredicate([&](const auto& Segment)
+                        { return SegmentsCross(Segment.Key, V, P, Q) || SegmentsCross(V, Segment.Value, P, Q); }))
+                    Held.Add(V);
+            });
+        }
+        return Held;
+    }
+
+    /** The point where A-B enters or leaves Box through Side (0 west, 1 east, 2 south, 3 north). */
+    FVector2D OnSide(FVector2D A, FVector2D B, double T, int32 Side, const FBox2D& Box, const TSet<FVector2D>& Held)
+    {
+        auto Settle = [&Held](FVector2D Crossing, FVector2D Snapped) { return Held.Contains(Snapped) ? Crossing : Snapped; };
+        auto AtX = [&](double X)
+        {
+            const double Y = FMath::Clamp(CrossY(A, B, X), Box.Min.Y, Box.Max.Y);
+            return Settle(FVector2D(X, Y), FVector2D(X, Snap(Y, Box.Min.Y)));
+        };
+        auto AtY = [&](double Y)
+        {
+            const double X = FMath::Clamp(CrossX(A, B, Y), Box.Min.X, Box.Max.X);
+            return Settle(FVector2D(X, Y), FVector2D(Snap(X, Box.Min.X), Y));
+        };
         switch (Side)
         {
-        case 0: return FVector2D(Box.Min.X, Snap(FMath::Clamp(CrossY(A, B, Box.Min.X), Box.Min.Y, Box.Max.Y), Box.Min.Y));
-        case 1: return FVector2D(Box.Max.X, Snap(FMath::Clamp(CrossY(A, B, Box.Max.X), Box.Min.Y, Box.Max.Y), Box.Min.Y));
-        case 2: return FVector2D(Snap(FMath::Clamp(CrossX(A, B, Box.Min.Y), Box.Min.X, Box.Max.X), Box.Min.X), Box.Min.Y);
-        case 3: return FVector2D(Snap(FMath::Clamp(CrossX(A, B, Box.Max.Y), Box.Min.X, Box.Max.X), Box.Min.X), Box.Max.Y);
+        case 0: return AtX(Box.Min.X);
+        case 1: return AtX(Box.Max.X);
+        case 2: return AtY(Box.Min.Y);
+        case 3: return AtY(Box.Max.Y);
         default: return T <= 0 ? A : T >= 1 ? B : A + (B - A) * T;
         }
     }
 
     /** Liang-Barsky clipping of A-B to Box; crossings land exactly on the square's sides. */
-    bool ClipSegment(FVector2D A, FVector2D B, const FBox2D& Box, FVector2D& P, FVector2D& Q)
+    bool ClipSegment(FVector2D A, FVector2D B, const FBox2D& Box, const TSet<FVector2D>& Held, FVector2D& P, FVector2D& Q)
     {
         const FVector2D D = B - A;
         double T0 = 0, T1 = 1;
@@ -87,8 +170,8 @@ namespace
         if (!Clip(-D.X, A.X - Box.Min.X, 0) || !Clip(D.X, Box.Max.X - A.X, 1) || !Clip(-D.Y, A.Y - Box.Min.Y, 2) ||
             !Clip(D.Y, Box.Max.Y - A.Y, 3) || T0 >= T1)
             return false;
-        P = OnSide(A, B, T0, Side0, Box);
-        Q = OnSide(A, B, T1, Side1, Box);
+        P = OnSide(A, B, T0, Side0, Box, Held);
+        Q = OnSide(A, B, T1, Side1, Box, Held);
         const bool bAlongSide = (P.X == Q.X && (P.X == Box.Min.X || P.X == Box.Max.X)) ||
             (P.Y == Q.Y && (P.Y == Box.Min.Y || P.Y == Box.Max.Y));
         return P != Q && !bAlongSide;
@@ -153,6 +236,7 @@ namespace
     TArray<FClipped> ClipRegions(const UOpenGolfTerrainDefinition& D, const FBox2D& Box)
     {
         TArray<FClipped> Result;
+        const TSet<FVector2D> Held = HeldVertices(D, Box);
         for (int32 R = 0; R < D.Regions.Num(); ++R)
         {
             const auto& Region = D.Regions[R];
@@ -165,7 +249,7 @@ namespace
             for (int32 I = 0; I < Region.OutlineM.Num(); ++I)
             {
                 FVector2D P, Q;
-                if (ClipSegment(Region.OutlineM[I], Region.OutlineM[(I + 1) % Region.OutlineM.Num()], Box, P, Q))
+                if (ClipSegment(Region.OutlineM[I], Region.OutlineM[(I + 1) % Region.OutlineM.Num()], Box, Held, P, Q))
                     Clipped.Pieces.Emplace(P, Q);
             }
             Clipped.Polygon = ClipPolygon(Region.OutlineM, Box);

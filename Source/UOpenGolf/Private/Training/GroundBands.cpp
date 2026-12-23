@@ -34,7 +34,8 @@ bool GroundBands::Draw(UProceduralMeshComponent& Mesh, AOpenGolfTerrainArea& Ter
                 FVector Ground, Normal;
                 if (!Terrain.GroundAt(Center + FVector(Radial, 0) * Radius, Ground, Normal, Channel))
                     return false;
-                Section.Vertices.Add(Ground + Normal * LiftCm);
+                // Straight up: a lift along the normal would slide the ring down a slope, off the radius it marks.
+                Section.Vertices.Add(Ground + FVector::UpVector * LiftCm);
                 Section.Normals.Add(Normal);
                 Section.UV0.Emplace(.5f, .5f);
                 Section.UV1.Emplace(T, Width);

@@ -39,28 +39,24 @@ SURFACES = {
                   lean_range=(.08, .22)),
 }
 
-# The rough kit (2026-11-30, see turf_roughs.py): two reusable roughs for any course, each with scattered tufts. Both
-# are tufted rather than an even lawn: about 7,000 blades per square metre, about half of them in tufts about 5 cm
-# across with gaps between, standing upright and bending over only near the tip. Tufts and blade counts follow the
-# reference screenshot's rough (OpenTeeGolf, 7-16 cm blades, 55% in clumps); no OpenTeeGolf code or meshes are used.
-# - RoughDeep: the Training sample's rough the owner saved on 2026-11-30 (then RoughTraining), 82-150 mm (3.2-5.9 in),
-#   with 11-22 cm tufts. Its values must not change: test_turf_rules pins its meshes.
-# - RoughPrimary: PGA Tour primary rough, mown to 66-100 mm (2.6-3.9 in, median about 82 mm), with tufts at its
-#   mowing height (74-103 mm). Mown rough never shows taller tufts. Blades bend, so they stand a little lower than
-#   height x height_range; the bands here are measured tip heights (test_turf_rules).
+# The rough kit (2026-11-30, see turf_roughs.py): roughs for any course, each with scattered tufts. They are tufted
+# rather than an even lawn: about 7,000 blades per square metre, about half of them in tufts about 5 cm across with gaps
+# between, standing upright and bending over only near the tip. Tufts and blade counts follow the reference screenshot's
+# rough (OpenTeeGolf, 7-16 cm blades, 55% in clumps); no OpenTeeGolf code or meshes are used.
+# RoughPrimary is PGA Tour primary rough, mown to 66-100 mm (2.6-3.9 in, median about 82 mm), with tufts at its mowing
+# height (74-103 mm). Mown rough never shows taller tufts. Blades bend, so they stand a little lower than
+# height x height_range; the bands here are measured tip heights. Every course is built with these meshes, so
+# test_turf_rules pins them.
 # The even 115 mm carpet before them (20,000 thinner, drooping blades per square metre) read as a flat mat.
-ROUGH_DEEP = replace(SURFACES['Rough'], height=.115, width=.0052, clump_spacing=.12, clump_blades=(40, 72),
-                     filler_fraction=.8, droop=.35, height_range=(.71, 1.30), lean_range=(.08, .25),
-                     width_range=(.67, 1.44), clump_radius=.05)
-ROUGH_PRIMARY = replace(ROUGH_DEEP, height=.082, width=.0048, droop=.3, height_range=(.84, 1.16),
-                        lean_range=(.08, .22))
-ROUGHS = {'RoughPrimary': ROUGH_PRIMARY, 'RoughDeep': ROUGH_DEEP}
+ROUGHS = {
+    'RoughPrimary': replace(SURFACES['Rough'], height=.082, width=.0048, clump_spacing=.12, clump_blades=(40, 72),
+                            filler_fraction=.8, droop=.3, height_range=(.84, 1.16), lean_range=(.08, .22),
+                            width_range=(.67, 1.44), clump_radius=.05),
+}
 # Scattered tufts over each rough out to 150 m: they break up the far rough and its edge.
 ROUGH_TUFTS = {
     'RoughPrimaryTuft': Turf(.088, .0052, .09, '4F6525', (45, 80), 0, 3, droop=.4, height_range=(.86, 1.13),
                              lean_range=(.1, .3), width_range=(.7, 1.35)),
-    'RoughDeepTuft': Turf(.165, .0055, .09, '4F6525', (45, 80), 0, 3, droop=.5, height_range=(.7, 1.3),
-                          lean_range=(.1, .35), width_range=(.7, 1.35)),
 }
 # The Training sample's first cut: 34 mm, square tips.
 TRAINING_FIRST_CUT_FAMILY = 'FirstCutTraining'
@@ -71,17 +67,16 @@ ROOTED_SURFACES = {**ROUGHS, **ROUGH_TUFTS, TRAINING_FIRST_CUT_FAMILY: TRAINING_
 ROOTED_FAMILIES = tuple(ROOTED_SURFACES)
 
 _SQUARES = (((.5, .5), '50cm'), ((.25, .25), '25cm'), ((.125, .125), '125mm'), ((.0625, .0625), '625mm'))
+_ROUGH_SQUARES = (((1, 1), '1m'), ((.5, .5), '50cm'), ((.25, .25), '25cm'), ((.125, .125), '125mm'))
 # Exported tiles per family: (size in metres, label). Tiled placement halves a tile at each level, so the
-# squares must halve. Green is baked into a texture only.
+# squares must halve. The green, the first cut and the 50 mm rough of SURFACES are baked into textures only.
 FOOTPRINTS = {
-    'Fairway': _SQUARES + (((.5, .05), 'Edge'),),
-    'FirstCut': _SQUARES + (((.5, .05), 'Edge'),),
-    'Collar': _SQUARES + (((.5, .05), 'Edge'),),
-    'Rough': (((1, 1), '1m'), ((.5, .5), '50cm'), ((.25, .25), '25cm'), ((.125, .125), '125mm')),
+    'Fairway': _SQUARES,
+    'Collar': _SQUARES,
+    **{family: _ROUGH_SQUARES for family in ROUGHS},
+    # The first cut keeps the 6.25 cm square so its edge tiles reach the fairway line; the blade material cuts the line.
+    TRAINING_FIRST_CUT_FAMILY: _SQUARES,
 }
-FOOTPRINTS.update({family: FOOTPRINTS['Rough'] for family in ROUGHS})
-# The first cut keeps the 6.25 cm square so its edge tiles reach the fairway line; the blade material cuts the line.
-FOOTPRINTS[TRAINING_FIRST_CUT_FAMILY] = _SQUARES
 # Feathered round patches for Foliage Mode painting: (nominal diameter in metres, label). They are kept apart from
 # FOOTPRINTS, whose squares must halve for tiled placement. A round brush stroke with these leaves no square edges.
 CIRCLES = {

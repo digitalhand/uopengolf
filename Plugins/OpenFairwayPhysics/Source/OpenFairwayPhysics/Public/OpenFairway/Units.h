@@ -11,6 +11,8 @@ namespace OpenFairway
 {
     constexpr float MpsPerMph = 0.44704f;
     constexpr float YardsPerMeter = 1.09361f;
+    /** The yard by definition, for a card's yards; YardsPerMeter stays the rounded value the physics logs use. */
+    constexpr float MetersPerYard = 0.9144f;
     constexpr float FeetPerMeter = 3.28084f;
     constexpr float MetersPerFoot = 0.3048f;
     /** Unreal world units (cm) per meter. */

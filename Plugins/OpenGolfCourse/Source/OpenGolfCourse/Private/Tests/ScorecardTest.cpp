@@ -68,6 +68,14 @@ bool FOpenGolfScorecardTest::RunTest(const FString&)
     TestEqual(TEXT("A penalty from the green replays from it: still the farther putt"), Pair.NextPlayer(3, Cup), 0);
     TestTrue(TEXT("The penalty puts the ball back where it was putted from"), Pair.Players[0].Holes[3].Lie.Equals(Cup - FVector(1500, 0, 0)));
 
+    // A hole the card was never given: nobody is up, and a shot there is not recorded on another hole.
+    TestNull(TEXT("A hole that was not started is not on the card"), Pair.FindActiveHole(4));
+    TestEqual(TEXT("Nobody plays a hole that was not started"), Pair.NextPlayer(4, Cup), INDEX_NONE);
+    const FVector LieBefore = Pair.FindActiveHole(3)->Lie;
+    Pair.RecordLie(4, Tee, Cup, Cup, EOpenFairwaySurface::Green, false, false, false, true);
+    TestNull(TEXT("Recording a lie does not start the hole"), Pair.FindActiveHole(4));
+    TestTrue(TEXT("The other holes keep their lies"), Pair.FindActiveHole(3)->Lie.Equals(LieBefore));
+
     // Scorecard marks: a circle for a birdie, two for an eagle or better; a square for a bogey, two for a double bogey or worse.
     TestEqual(TEXT("Albatross"), ScoreMark(2, 5), EScoreMark::DoubleCircle);
     TestEqual(TEXT("Eagle"), ScoreMark(2, 4), EScoreMark::DoubleCircle);

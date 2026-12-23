@@ -2,6 +2,7 @@
 #include "OpenGolfOnlineSubsystem.h"
 #include "OnlineJson.h"
 #include "OnlineAtomicFile.h"
+#include "Async/Async.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
@@ -91,22 +92,80 @@ void UOpenGolfOnlineSubsystem::LoadLocal()
     const TSharedPtr<FJsonObject>* Cached = nullptr;
     if (Data->TryGetObjectField(TEXT("profile"),Cached)) Profile = *Cached;
 }
-bool UOpenGolfOnlineSubsystem::SaveLocal()
+namespace OnlinePlayerDataDetail
+{
+    /** Writes the local file at Path, making its folder (private to the user on Linux) first. Any thread. */
+    bool WriteLocalFile(const FString& Path, const FString& Contents)
+    {
+        IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path),true);
+#if PLATFORM_LINUX
+        const FTCHARToUTF8 Directory(*FPaths::GetPath(Path));
+        chmod(Directory.Get(),S_IRWXU);
+#endif
+        return WriteAtomically(Path,Contents);
+    }
+}
+FString UOpenGolfOnlineSubsystem::LocalContents() const
 {
     auto Data = MakeShared<FJsonObject>();
     Data->SetStringField(TEXT("account_key"),AccountKey);
     Data->SetArrayField(TEXT("shots"),Outbox);
     if (Profile) Data->SetObjectField(TEXT("profile"),Profile);
-    const FString Path = LocalPath();
-    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path),true);
-#if PLATFORM_LINUX
-    const FTCHARToUTF8 Directory(*FPaths::GetPath(Path));
-    chmod(Directory.Get(),S_IRWXU);
-#endif
-    const bool Ok = WriteAtomically(Path,Json(Data));
+    return Json(Data);
+}
+bool UOpenGolfOnlineSubsystem::NoteLocalWrite(bool Ok)
+{
     bLocalWriteFailed = !Ok;
     if (!Ok) { StorageWarning = TEXT("Could not save pending shots on this computer. Keep the game open and retry."); Touch(); }
     return Ok;
+}
+bool UOpenGolfOnlineSubsystem::SaveLocal()
+{
+    // A background write still running would land after this one: let it finish, and drop the one waiting, which is older.
+    if (LocalWrite.IsValid()) { LocalWrite.Wait(); LocalWrite = TFuture<bool>(); }
+    PendingLocalWrite.Reset();
+    return NoteLocalWrite(WriteLocalFile(LocalPath(),LocalContents()));
+}
+void UOpenGolfOnlineSubsystem::SaveLocalSoon()
+{
+    // The contents are made here, on the game thread, which owns the shots; only the disk work moves.
+    FString Contents = LocalContents();
+    if (LocalWrite.IsValid()) PendingLocalWrite = MoveTemp(Contents);
+    else StartLocalWrite(MoveTemp(Contents));
+}
+void UOpenGolfOnlineSubsystem::StartLocalWrite(FString Contents)
+{
+    TFunction<void()> Before;
+#if WITH_DEV_AUTOMATION_TESTS
+    Before = TestBeforeLocalWrite;
+#endif
+    LocalWrite = Async(EAsyncExecution::ThreadPool, [Path = LocalPath(), Contents = MoveTemp(Contents), Before = MoveTemp(Before)]
+    {
+        if (Before) Before();
+        return WriteLocalFile(Path,Contents);
+    });
+}
+void UOpenGolfOnlineSubsystem::PollLocalWrite()
+{
+    if (!LocalWrite.IsValid() || !LocalWrite.IsReady()) return;
+    const bool Ok = LocalWrite.Get();
+    LocalWrite = TFuture<bool>();
+    NoteLocalWrite(Ok);
+    if (PendingLocalWrite)
+    {
+        FString Next = MoveTemp(*PendingLocalWrite);
+        PendingLocalWrite.Reset();
+        StartLocalWrite(MoveTemp(Next));
+    }
+}
+bool UOpenGolfOnlineSubsystem::FinishLocalWrites()
+{
+    while (LocalWrite.IsValid())
+    {
+        LocalWrite.Wait();
+        PollLocalWrite();
+    }
+    return !bLocalWriteFailed;
 }
 bool UOpenGolfOnlineSubsystem::QueueShot(const TSharedPtr<FJsonObject>& Shot, const FString& Owner)
 {
@@ -118,7 +177,7 @@ bool UOpenGolfOnlineSubsystem::QueueShot(const TSharedPtr<FJsonObject>& Shot, co
     const FString Id = Text(Shot,TEXT("id"));
     for (const auto& Row : Outbox) if (Text(Row->AsObject(),TEXT("id")) == Id) return true;
     Outbox.Add(MakeShared<FJsonValueObject>(Shot));
-    SaveLocal(); UploadAt = FPlatformTime::Seconds() + 5; Touch();
+    SaveLocalSoon(); UploadAt = FPlatformTime::Seconds() + 5; Touch();
     return true;
 }
 void UOpenGolfOnlineSubsystem::Flush()
@@ -141,12 +200,12 @@ void UOpenGolfOnlineSubsystem::UploadBatch(int32 Count)
             && Number(Result,TEXT("duplicates"),-1) >= 0 && Number(Result,TEXT("accepted")) + Number(Result,TEXT("duplicates")) == Count;
         if (Accepted)
         {
-            Outbox.RemoveAt(0,Count); UploadLimit = 100; SaveLocal(); UploadAt = FPlatformTime::Seconds() + 0.1;
+            Outbox.RemoveAt(0,Count); UploadLimit = 100; SaveLocalSoon(); UploadAt = FPlatformTime::Seconds() + 0.1;
         }
         else if (Reply.Status == 400 || Reply.Status == 409 || Reply.Status == 413 || Reply.Status == 422)
         {
             if (Count > 1) UploadLimit = FMath::Max(1,Count/2);
-            else { Outbox.RemoveAt(0); ++RejectedCount; SaveLocal(); Status = TEXT("The server rejected a shot. It was removed from the upload queue."); }
+            else { Outbox.RemoveAt(0); SaveLocal(); Status = TEXT("The server rejected a shot. It was removed from the upload queue."); }
             UploadAt = FPlatformTime::Seconds() + 0.1;
         }
         else

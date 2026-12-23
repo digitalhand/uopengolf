@@ -8,6 +8,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "OpenGolfSharedAssets.h"
 #include "OpenGolfTerrain.h"
 #include "UOpenGolfAssetPaths.h"
 
@@ -150,8 +151,8 @@ void AGreenGrid::BeginPlay()
 {
     Super::BeginPlay();
     // Loaded in play, as the target rings load it: a constructor's FObjectFinder would root it in every editor session,
-    // and UpdateTrainingRings.py could then never rebuild it.
-    LineMaterial = LoadObject<UMaterialInterface>(nullptr, UOpenGolfAssetPaths::TargetRingLineMaterial);
+    // and UpdateTrainingRings.py could then never rebuild it. The game instance keeps it across travel.
+    LineMaterial = UOpenGolfSharedAssets::Get<UMaterialInterface>(this, FSoftObjectPath(UOpenGolfAssetPaths::TargetRingLineMaterial));
 }
 
 void AGreenGrid::Update(AOpenGolfTerrainArea* Terrain, const FVector& Cup, const FVector& Tee, const TOptional<FVector>& Address, bool bInShown)

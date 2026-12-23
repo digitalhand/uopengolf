@@ -853,11 +853,16 @@ def make_layout(config, collection, slope_at=None, corrections=None):
     (ESTIMATE_MAPPED_SHARE of it under a mapped surface of its kind) is left out and listed under "mapped_estimates",
     for the author to delete. Tee sets stand in the mapped tee boxes their tee=* tag names, or else that fit their
     yardage (box_tees); the others are placed along the route and kept TEE_WATER_CLEARANCE_M off the lakes
-    (level_tees).
+    (level_tees). A recipe with a "practice_ground" block has its practice range drawn too (practice_range.CourseRange).
     """
     slope_at = slope_at or (lambda _x, _y: 0.0)
     local = _local_transform(config)
     features = collection["features"]
+    practice = None
+    if config.get("practice_ground"):
+        import practice_range  # It is built on this module, so it cannot be imported above.
+        practice = practice_range.CourseRange(collection, local)
+    range_ids = practice.ids if practice else set()
     raw, water, boundary, boxes = [], [], [], []
     for feature in features:
         shape = feature["geometry"]
@@ -870,11 +875,11 @@ def make_layout(config, collection, slope_at=None, corrections=None):
             water.append({"id": feature["id"], "outline_m": outline})
         else:
             raw.append({"id": feature["id"], "surface": {"bunker": "bunker"}.get(kind, kind), "outline_m": outline})
-        if kind == "tee" and _polygon(outline).GetArea() <= TEE_BOX_MAX_AREA_M2:
+        if kind == "tee" and feature["id"] not in range_ids and _polygon(outline).GetArea() <= TEE_BOX_MAX_AREA_M2:
             boxes.append({"outline_m": outline, "sets": tee_colours(feature["properties"].get("tee"))})
     estimates, mapped_estimates = _estimates(raw, corrections)
     raw += estimates
-    greens = [r["outline_m"] for r in raw if r["surface"] == "green"]
+    greens = [r["outline_m"] for r in raw if r["surface"] == "green" and r["id"] not in range_ids]
     lakes = [_polygon(w["outline_m"]) for w in water]
     shores = [lake.Buffer(TEE_WATER_CLEARANCE_M, 4) for lake in lakes]
 
@@ -898,15 +903,20 @@ def make_layout(config, collection, slope_at=None, corrections=None):
         water = [w for w in water if _polygon(w["outline_m"]).Intersects(area)]
     water = [{"id": w["id"], "outline_m": _outline(_polygon(_smoothed(w["outline_m"], 1.0)))} for w in water]
     regions = clean_regions(raw + pads)
-    ground, outside = shape_with_rough(regions, [r for r in raw if r["surface"] == "rough"], holes,
-                                       [w["outline_m"] for w in water])
-    shaped = _rough_shaped_holes(ground, regions, holes)
+    roughs, lake_outlines = [r for r in raw if r["surface"] == "rough"], [w["outline_m"] for w in water]
+    if practice:
+        drawn, ground, outside = practice.draw(regions, roughs, holes, lake_outlines)
+        shaped = _rough_shaped_holes(ground, regions, holes + practice.lines) & set(numbers)
+    else:
+        ground, outside = shape_with_rough(regions, roughs, holes, lake_outlines)
+        drawn = ground + regions
+        shaped = _rough_shaped_holes(ground, regions, holes)
     for hole in holes:
         if hole["number"] in outside:
             hole["review"].append(f"outside the mapped rough, in bare desert: {', '.join(outside[hole['number']])}")
         if shaped and hole["number"] not in shaped:
             hole["review"].append(NO_ROUGH_NOTE)
-    regions = ground + regions
+    regions = drawn
     _check_separate(regions)
     layout = {"version": 2, "name": config["name"], "crs": config["crs"], "origin_m": config["origin_m"],
               "attribution": collection["attribution"], "license": collection["license"], "boundary_m": boundary,

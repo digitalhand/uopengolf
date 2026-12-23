@@ -1,7 +1,7 @@
 # Club Campestre San Jose: OpenStreetMap mapping checklist
 
-Made from the prepared layout (`Plugins/OpenGolfCourse/Scripts/mapping_kit.py`; the per-hole lists are written by
-hand). Map a hole in iD, save it as a local edit in `edits/` beside this file (below), then prepare the site again:
+Made from the prepared layout with `Plugins/OpenGolfCourse/Scripts/mapping_kit.py`. The list of shapes under each hole
+is written by hand. Map a hole in iD, save it as a local edit in `edits/` beside this file (below), then prepare the site again:
 the next build uses it. Tick each hole as you save it.
 
 ## Before you start
@@ -12,7 +12,7 @@ the next build uses it. Tick each hole as you save it.
    **Custom Map Data**, click its `…` button and choose
    `Assets/Data/CourseDesign/CampestreSanJose/mapping/helpers.geojson` in your checkout.
    It shows each hole's line of play, the tees where the game puts them now (`H8 White (now)`), the cups, and the
-   three estimates (outlined; marked "do not trace"). It is only there to help you find each hole. It is never
+   estimated surfaces (outlined; marked "do not trace"). It is only there to help you find each hole. It is never
    uploaded.
 3. **Trace from the Esri or Bing imagery only.** Never trace from Google Maps or your screenshots: their licence does
    not allow it.
@@ -24,16 +24,16 @@ Draw each shape as an area (keyboard `3`), click around its edge, and finish on 
 | Shape | iD preset | Tags it sets |
 | --- | --- | --- |
 | Green | Putting Green | `golf=green` (add `landuse=grass` if iD doesn't) |
-| Bunker | Sand Trap | `golf=bunker` + `surface=sand` (the game reads `golf=bunker`) |
+| Bunker | Sand Trap | `golf=bunker` + `surface=sand`, plus `bunker_type=fairway_bunker` or `greenside_bunker` (the game reads `golf=bunker`) |
 | Tee box | Tee Box | `golf=tee`, plus `tee=<colour>` (see below) |
 | Fairway | Fairway | `golf=fairway` |
 | Rough | Rough | `golf=rough` |
 | Lake fix | (drag the existing lake's points) | keep `golf=water_hazard` + `natural=water` |
 
-- **Tee boxes:** draw each separate box (each mown pad) as its own area. Add `tee=<colour>` when you can tell which
-  set plays from it (`tee=red`; `tee=gold;blue` for a box two sets share), as on hole 1. A tagged box holds its sets
-  even when it stands off the line of play; an untagged box gets the set whose yardage it fits. Colours here: black,
-  gold, blue, white, red. Every hole helps; the ones with review notes about tees matter most.
+- **Tee boxes:** draw each separate box (each mown pad) as its own area. Tag it with the game's tee colours, back to
+  front: `tee=black`, `tee=blue`, `tee=white`, `tee=red`, or `tee=blue;white` for a box two sets share, as on hole 1.
+  The card's Gold set is not used. A tagged box holds its sets even when it stands off the line of play; an untagged
+  box gets the set whose yardage it fits. Every hole helps; the ones with review notes about tees matter most.
 - **Rough (every hole):** draw one area round each hole's grass, along the line where the grass meets the desert, as
   on holes 2 and 3. The game makes it the hole's grass, with the desert right outside it and a crisp edge between them.
   A hole without one keeps the automatic 12 m band round every surface, which fades into the desert and looks soft
@@ -42,6 +42,7 @@ Draw each shape as an area (keyboard `3`), click around its edge, and finish on 
   bunker within 3 m of the rough's edge gets grass up to the sand on the hole's side and the desert right behind it.
   Grass you draw behind a bunker is kept when it is at least 0.5 m wide.
 - **Rough or grass inside a bunker:** leave it out. The game builds anything inside a bunker as sand.
+- **A fairway of several rings** (a multipolygon) keeps its tags on the relation, never on the outer way.
 - **Bunkers:** one area per bunker. A bunker with lobes is one area; two bunkers separated by grass are two.
 - **Don't draw** hole lines (`golf=hole`). The game uses its own lines of play.
 
@@ -96,13 +97,13 @@ again (move `Saved/CourseDesign/CampestreSanJose/source.osm` aside before prepar
 
 - [ ] Bunkers on the green's south side; tee boxes; the rough outline.
 - Open in iD: [whole hole](https://www.openstreetmap.org/edit?editor=id#map=19.00/23.0503885/-109.710698&background=EsriWorldImagery) · [tees](https://www.openstreetmap.org/edit?editor=id#map=20.00/23.050698/-109.711379&background=EsriWorldImagery) · [green](https://www.openstreetmap.org/edit?editor=id#map=20.00/23.0500959/-109.7100084&background=EsriWorldImagery)
-- Review notes now: Black tee has no level ground within 25 m; Gold tee has no level ground within 25 m; Black tee slope 23.4 %; Gold tee slope 11.2 %
+- Review notes now: Black tee has no level ground within 25 m; Black tee slope 23.4 %
 
 ### Hole 7 · par 5 · 541 yd
 
 - [ ] Greenside and fairway bunkers; tee boxes; check the lake in front of the green against the imagery; the rough outline.
 - Open in iD: [whole hole](https://www.openstreetmap.org/edit?editor=id#map=18.00/23.0483915/-109.710012&background=EsriWorldImagery) · [tees](https://www.openstreetmap.org/edit?editor=id#map=20.00/23.050094/-109.711208&background=EsriWorldImagery) · [green](https://www.openstreetmap.org/edit?editor=id#map=20.00/23.0466788/-109.7087909&background=EsriWorldImagery)
-- Review notes now: Gold tee has no level ground within 25 m; Blue tee has no level ground within 25 m; Gold tee slope 31.2 %; Blue tee slope 22.4 %; White tee 23 m off the line of play
+- Review notes now: Blue tee has no level ground within 25 m; Blue tee slope 22.4 %; White tee 23 m off the line of play
 
 ### Hole 8 · par 4 · 350 yd
 
@@ -168,4 +169,4 @@ again (move `Saved/CourseDesign/CampestreSanJose/source.osm` aside before prepar
 
 - [ ] Tee boxes; check the 2 mapped bunkers match; the rough outline.
 - Open in iD: [whole hole](https://www.openstreetmap.org/edit?editor=id#map=18.00/23.0412305/-109.716702&background=EsriWorldImagery) · [tees](https://www.openstreetmap.org/edit?editor=id#map=20.00/23.040918/-109.718552&background=EsriWorldImagery) · [green](https://www.openstreetmap.org/edit?editor=id#map=20.00/23.0415698/-109.7148136&background=EsriWorldImagery)
-- Review notes now: Black tee has no level ground within 25 m; Black tee slope 9.0 %; Gold tee 21 m off the line of play
+- Review notes now: Black tee has no level ground within 25 m; Black tee slope 9.0 %

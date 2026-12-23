@@ -11,7 +11,7 @@
  */
 namespace WindDebug
 {
-    /** The range's heights for the overlay's wind-at-height line: tall-rough tips and mid-crown of its jacarandas. */
+    /** Heights for the overlay's wind-at-height line: tall grass tips and the mid-crown of a 9 m tree. */
     constexpr float RangeGrassHeightM = 0.3f;
     constexpr float RangeCrownHeightM = 6.0f;
 

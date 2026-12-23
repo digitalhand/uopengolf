@@ -20,6 +20,15 @@ namespace
     /** The hoist sleeve turns downwind with this time constant; in calm air it stays put. */
     constexpr float HeadingSeconds = 1.0f;
     constexpr float CalmWindMps = 0.1f;
+    /**
+     * In calm air, a flag whose every particle has moved slower than this for RestAfterSeconds rests. A hanging flag's
+     * shape settles in about 2 s, but a corner creeps against the pole at about 1 cm/s for half a minute more, too
+     * slowly to see (UOpenGolf.Course.FlagClothRest).
+     */
+    constexpr float RestSpeedCmPerS = 2.0f;
+    constexpr float RestAfterSeconds = 0.5f;
+    /** A resting flag wakes when its pole has moved farther than this. */
+    constexpr double RestPoleMoveCm = 0.01;
     constexpr float MaxFrameSeconds = 1.0f / 20.0f;
     /** A pole moving farther than this between frames was placed, not swung, and takes its flag along. */
     constexpr double PoleJumpCm = 10.0;
@@ -41,6 +50,8 @@ void FOpenGolfFlagCloth::Reset(const FSettings& InSettings, const FVector& PoleT
     TimeSeconds = 0.0;
     Pending = 0.0f;
     LastPoleTop = PoleTop;
+    StillSeconds = 0.0f;
+    bResting = false;
 
     const FVector Along(FMath::Cos(HeadingRad), FMath::Sin(HeadingRad), 0.0);
     Positions.SetNum(Count);
@@ -117,6 +128,14 @@ void FOpenGolfFlagCloth::Advance(float DeltaSeconds, const FVector& PoleTop, TFu
     if (Positions.IsEmpty())
         return;
     const FVector Jump = PoleTop - LastPoleTop;
+    if (bResting)
+    {
+        // Nothing moves a flag hanging still in calm air, so it is left as it is until the wind rises or the pole moves.
+        if (WindMps.Size() <= CalmWindMps && Jump.SizeSquared() <= RestPoleMoveCm * RestPoleMoveCm)
+            return;
+        bResting = false;
+        StillSeconds = 0.0f;
+    }
     if (Jump.SizeSquared() > PoleJumpCm * PoleJumpCm)
     {
         // Velocities come from position changes, so a jump left in place would fling the cloth.
@@ -127,12 +146,14 @@ void FOpenGolfFlagCloth::Advance(float DeltaSeconds, const FVector& PoleTop, TFu
     }
     LastPoleTop = PoleTop;
     Pending += FMath::Clamp(DeltaSeconds, 0.0f, MaxFrameSeconds);
-    while (Pending >= SubstepSeconds)
+    while (Pending >= SubstepSeconds && !bResting)
     {
         Substep(SubstepSeconds, PoleTop);
         Pending -= SubstepSeconds;
         OnSubstep(*this, SubstepSeconds);
     }
+    if (bResting)
+        Pending = 0.0f;
 }
 
 float FOpenGolfFlagCloth::GetMaxStretch() const
@@ -270,6 +291,17 @@ void FOpenGolfFlagCloth::Substep(float Seconds, const FVector& PoleTop)
         Velocities[Particle] = (Position - Previous[Particle]) / Seconds;
     }
     TimeSeconds += Seconds;
+
+    if (WindMps.Size() <= CalmWindMps)
+    {
+        double FastestSquared = 0.0;
+        for (const FVector& Velocity : Velocities)
+            FastestSquared = FMath::Max(FastestSquared, Velocity.SizeSquared());
+        StillSeconds = FastestSquared < RestSpeedCmPerS * RestSpeedCmPerS ? StillSeconds + Seconds : 0.0f;
+        bResting = StillSeconds >= RestAfterSeconds;
+    }
+    else
+        StillSeconds = 0.0f;
 }
 
 void FOpenGolfFlagMotion::Reset()

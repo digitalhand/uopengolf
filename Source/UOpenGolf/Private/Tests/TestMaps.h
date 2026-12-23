@@ -6,8 +6,11 @@
 
 namespace TestMaps
 {
-    /** The bundled startup and training map: GameDefaultMap and EditorStartupMap in Config/DefaultEngine.ini. */
-    inline const TCHAR* const Range = TEXT("/Game/UOpenGolf/Maps/L_SavannaRange");
+    /**
+     * The startup and Training map: GameDefaultMap and EditorStartupMap in Config/DefaultEngine.ini. The practice range
+     * of Club Campestre San Jose (Plugins/TrainingRange, Docs/CourseDesign/training_range.md).
+     */
+    inline const TCHAR* const Range = TEXT("/TrainingRange/Course/L_TrainingRange");
 
     /** Hunter Ranch's course map, from the HunterRanch course plugin (Plugins/OpenGolfCourse/Scripts/build_course.py). */
     inline const TCHAR* const HunterRanch = TEXT("/HunterRanch/Course/L_HunterRanch");

@@ -163,6 +163,15 @@ bool FHoleMapChipPlacementTest::RunTest(const FString&)
     TestTrue(TEXT("Near the right edge it moves to the left"), Left.Equals({90, 91}, 1e-4f));
     const FVector2f Top = HoleMapOverlay::PlaceChip({50, 3}, 10, Chip, Map);
     TestTrue(TEXT("It stays inside the map"), Top.Y >= 0 && Top.Y + Chip.Y <= Map.Y && Top.X >= 0 && Top.X + Chip.X <= Map.X);
+    // The map's tools stand in its top left corner: a chip flipped onto them goes under its anchor instead, clear of both.
+    const FVector2f Tools(30, 58), Anchor(150, 30), Wide(130, 18);
+    const FVector2f Flipped = HoleMapOverlay::PlaceChip(Anchor, 10, Wide, Map);
+    TestTrue(TEXT("Without tools the chip flips over the corner"), Flipped.X < Tools.X && Flipped.Y < Tools.Y);
+    const FVector2f Clear = HoleMapOverlay::PlaceChip(Anchor, 10, Wide, Map, Tools);
+    TestTrue(TEXT("The chip is clear of the tools"), Clear.X >= Tools.X);
+    TestTrue(TEXT("The chip is under its anchor"), Clear.Y >= Anchor.Y + 10 && Clear.X <= Anchor.X && Clear.X + Wide.X >= Anchor.X);
+    TestTrue(TEXT("The chip stays on the map"), Clear.X + Wide.X <= Map.X);
+    TestEqual(TEXT("A chip clear of the tools keeps its place"), HoleMapOverlay::PlaceChip({50, 100}, 10, Chip, Map, Tools), Right);
     return true;
 }
 

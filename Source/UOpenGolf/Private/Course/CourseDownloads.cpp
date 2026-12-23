@@ -6,7 +6,6 @@
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "Engine/AssetManager.h"
-#include "GameUpdateHash.h"
 #include "HAL/FileManager.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
@@ -16,6 +15,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "OpenHash/Sha256.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -556,7 +556,7 @@ void UCourseDownloads::NextFile()
         TWeakObjectPtr<UCourseDownloads> Weak(this);
         Async(EAsyncExecution::ThreadPool, [Weak, Path, File]
         {
-            const bool Verified = GameUpdate::Sha256OfFile(Path).Equals(File.Hash, ESearchCase::IgnoreCase);
+            const bool Verified = OpenHash::Sha256OfFile(Path).Equals(File.Hash, ESearchCase::IgnoreCase);
             AsyncTask(ENamedThreads::GameThread, [Weak, Verified]
             {
                 auto* Self = Weak.Get();

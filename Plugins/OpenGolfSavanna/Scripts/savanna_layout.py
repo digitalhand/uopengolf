@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""Savanna range layout: seeded tree patches and the rough-to-desert ground mask. The hole itself is savanna_hole.py.
+"""The rough-to-desert ground mask of a course on the savanna ground (BuildSavannaGround.course_mask).
 
 Terrain-local metres; no unreal import, so the rules run under plain Python tests.
 """
 import math
-import random
 
 # The rough is solid out to ROUGH_SOLID_M from play, where the 12 m band of 3D grass tiles ends,
 # then fades to desert over ROUGH_FADE_M, so no wide strip of bare rough shows past the tiles.
@@ -13,50 +12,6 @@ ROUGH_FADE_M = 4.0
 # A course's mask texel, so the fade spans three texels and the rough's edge follows play smoothly. At Training's
 # 1024 x 512 over 2.3 km a texel was 2.2 x 4.7 m, wider than the fade, and the edge showed every texel as a step.
 COURSE_MASK_TEXEL_M = 1.25
-
-
-# Jacaranda canopy scale: each patch kind's scale range times the canopy ratio measured on
-# 2026-10-20.
-CANOPY_RATIO = 0.5368158485
-TREE_SETTINGS = {
-    "Near": dict(spacing_m=12.0, minimum_separation_m=9.0, scale_range=(0.55 * CANOPY_RATIO, 0.78 * CANOPY_RATIO),
-                 minimum_distance_from_play_m=8.0, maximum_distance_from_play_m=25.0),
-    "Outer": dict(spacing_m=27.0, minimum_separation_m=16.0, scale_range=(0.6 * CANOPY_RATIO, 1.1 * CANOPY_RATIO),
-                  minimum_distance_from_play_m=25.0, maximum_distance_from_play_m=0.0),
-    "Backdrop": dict(spacing_m=42.0, minimum_separation_m=24.0, scale_range=(0.7 * CANOPY_RATIO, 1.15 * CANOPY_RATIO),
-                     minimum_distance_from_play_m=45.0, maximum_distance_from_play_m=0.0),
-}
-
-
-def tree_patches(prefix="SavannaTree"):
-    """(name, kind, outline, seed) for 36 seeded tree areas: near the fairway, outer and backdrop."""
-    result = []
-    rng = random.Random(61019)
-
-    def patch(kind, x, y, rx, ry):
-        # Numbered within its kind (Docs/ContentNaming.md): SavannaTree_Near_00, SavannaTree_Outer_00, ...
-        name = f"{prefix}_{kind}_{sum(1 for p in result if p[1] == kind):02d}"
-        phase = rng.random() * math.tau
-        points = []
-        for i in range(12):
-            angle = math.tau * i / 12
-            radius = rng.uniform(0.88, 1.08)
-            dx, dy = rx * radius * math.cos(angle), ry * radius * math.sin(angle)
-            points.append((x + dx * math.cos(phase) - dy * math.sin(phase),
-                           y + dx * math.sin(phase) + dy * math.cos(phase)))
-        result.append((name, kind, points, 6100 + len(result)))
-
-    for sign, xs in ((1, (30, 85, 145, 210, 275, 330)), (-1, (50, 112, 175, 242, 300, 340))):
-        for x in xs:
-            patch("Near", x, sign * rng.uniform(32, 37), 16, 13)
-    for sign in (-1, 1):
-        for x in (-15, 100, 220, 350):
-            for y in (160, 310):
-                patch("Outer", x + rng.uniform(-8, 8), sign * (y + rng.uniform(-8, 8)), 45, 60)
-    for x in (520, 750):
-        for y in (-310, -100, 130, 340):
-            patch("Backdrop", x + rng.uniform(-12, 12), y + rng.uniform(-10, 10), 70, 68)
-    return result
 
 
 def _inside(outline, x, y):

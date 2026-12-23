@@ -52,7 +52,7 @@ bool FRangeBunkerProbeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The probe follows the authored outline"), Center.Equals(FVector2D(108, 0), 0.0001));
     for (auto& Point : Definition->Regions[0].OutlineM)
         Point += FVector2D(38, 28);
-    TestTrue(TEXT("The original layout is also supported"), FindRangeBunkerCenter(*Definition, Center) && Center.Equals(FVector2D(146, 28), 0.0001));
+    TestTrue(TEXT("The probe follows a bunker that moves"), FindRangeBunkerCenter(*Definition, Center) && Center.Equals(FVector2D(146, 28), 0.0001));
     return true;
 }
 #endif

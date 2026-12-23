@@ -20,6 +20,9 @@ bool FDataDiagnosticsTest::RunTest(const FString&)
     GLog->Serialize(TEXT("retained-warning"),ELogVerbosity::Warning,Category);
     GLog->Serialize(TEXT("filtered-info"),ELogVerbosity::Log,Category);
     GLog->Serialize(TEXT("access_token private"),ELogVerbosity::Warning,Category);
+    GLog->Serialize(TEXT("other-category"),ELogVerbosity::Warning,FName(TEXT("LogTemp")));
+    GLog->Serialize(TEXT("open-category"),ELogVerbosity::Warning,FName(TEXT("LogOpenFairway")));
+    GLog->Serialize(TEXT("square-category"),ELogVerbosity::Warning,FName(TEXT("LogSquareTest")));
     P.DiagnosticLevel = 0; GolfSettings::ConfigureDiagnostics(P);
     GLog->Serialize(TEXT("filtered-off"),ELogVerbosity::Warning,Category);
     P.DiagnosticLevel = 4; GolfSettings::ConfigureDiagnostics(P);
@@ -35,6 +38,9 @@ bool FDataDiagnosticsTest::RunTest(const FString&)
     TestFalse(TEXT("Info filtered"),Contents.Contains(TEXT("filtered-info")));
     TestFalse(TEXT("Off filtered"),Contents.Contains(TEXT("filtered-off")));
     TestFalse(TEXT("Credentials excluded"),Contents.Contains(TEXT("private")));
+    TestFalse(TEXT("Other categories excluded"),Contents.Contains(TEXT("other-category")));
+    TestTrue(TEXT("LogOpen categories saved"),Contents.Contains(TEXT("LogOpenFairway: open-category")));
+    TestTrue(TEXT("LogSquare categories saved"),Contents.Contains(TEXT("square-category")));
     GolfSettings::ConfigureDiagnostics(GolfSettings::Get());
     IFileManager::Get().DeleteDirectory(*P.DiagnosticDirectory,false,true);
     return true;

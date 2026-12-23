@@ -77,7 +77,11 @@ TSharedRef<SButton> STrainingPicker::MakeOption(FName WidgetTag, const FText& La
                     SNew(SBox).WidthOverride(16.f)
                     [
                         SNew(STextBlock).Font(HudStyle::Font("Bold", 11)).ColorAndOpacity(HudStyle::AccentColor())
-                        .Text_Lambda([Selected] { return Selected.Get() ? FText::FromString(TEXT("\u2713")) : FText::GetEmpty(); })
+                        .Text_Lambda([Selected]
+                        {
+                            static const FText Check = FText::FromString(TEXT("\u2713"));
+                            return Selected.Get() ? Check : FText::GetEmpty();
+                        })
                     ]
                 ]
                 + SHorizontalBox::Slot().AutoWidth()

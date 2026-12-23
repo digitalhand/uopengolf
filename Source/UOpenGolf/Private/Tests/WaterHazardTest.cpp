@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Training's pond (Water_TrainingPond, an AOpenGolfWaterBody) in play: the ground under it is carved, a chip into it
-// plunges and sinks to the bed while the camera stays above the water, and Training names the hazard, takes no penalty
-// and tees up as usual. A rendered run (UOpenGolf.Visual.WaterPond) captures the pond still, splashing and rippling.
+// Hunter Ranch's lake (an AOpenGolfWaterBody) in practice play: the ground under it is carved, a chip into it plunges and
+// sinks to the bed while the camera stays above the water, and practice names the hazard, takes no penalty and tees up as
+// usual. HunterRoundTest.cpp has the round's penalty stroke. A rendered run (UOpenGolf.Visual.WaterPond) captures the
+// water still, splashing and rippling.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Camera/CameraActor.h"
@@ -18,6 +19,7 @@
 #include "Misc/AutomationTest.h"
 #include "OpenFairway/Polygon.h"
 #include "OpenFairwayBall.h"
+#include "OpenGolfTerrain.h"
 #include "OpenGolfWaterBody.h"
 #include "OpenGolfWaterWaves.h"
 #include "TestMaps.h"
@@ -29,21 +31,39 @@
 
 namespace WaterHazardTestDetail
 {
-    /** The point of the water farthest from its edge: where a ball is surely in deep water. */
-    FVector2D Deepest(const TArray<FVector2D>& Outline)
+    /** How far in from the shore the chip lands, and how far back from it the chip is hit (cm). */
+    constexpr double InFromShoreCm = 1200, BackFromShoreCm = 1000;
+
+    /** A chip across the shore: From on level, dry ground, Target over open water straight across the edge from it. */
+    struct FShoreShot
     {
-        const FBox2D Bounds(Outline);
-        FVector2D Best = Bounds.GetCenter();
-        double BestDistance = -1;
-        for (double Y = Bounds.Min.Y; Y <= Bounds.Max.Y; Y += 25)
-            for (double X = Bounds.Min.X; X <= Bounds.Max.X; X += 25)
-                if (OpenFairway::Polygon::Contains(Outline, {X, Y}))
-                    if (const double Distance = OpenFairway::Polygon::DistanceToOutline(Outline, {X, Y}); Distance > BestDistance)
-                    {
-                        Best = {X, Y};
-                        BestDistance = Distance;
-                    }
-        return Best;
+        FVector2D From = FVector2D::ZeroVector;
+        FVector2D Target = FVector2D::ZeroVector;
+    };
+
+    /** The first such chip along Water's outline; false when no stretch of its shore has room for one. */
+    bool FindShoreShot(const AOpenGolfWaterBody& Water, const AOpenGolfTerrainArea& Terrain, FShoreShot& Out)
+    {
+        const TArray<FVector2D> Outline = Water.GetOutlineCm();
+        for (int32 Index = 0; Index < Outline.Num(); ++Index)
+        {
+            const FVector2D& Shore = Outline[Index];
+            const FVector2D Along = Outline[(Index + 1) % Outline.Num()] - Outline[(Index + Outline.Num() - 1) % Outline.Num()];
+            FVector2D In = Along.GetSafeNormal().GetRotated(90);
+            if (!OpenFairway::Polygon::Contains(Outline, Shore + In * 100))
+                In = -In;
+            const FShoreShot Shot{Shore - In * BackFromShoreCm, Shore + In * InFromShoreCm};
+            FVector Ground, Normal;
+            if (Water.HoldsWaterAt(Shot.Target) && OpenFairway::Polygon::DistanceToOutline(Outline, Shot.Target) > InFromShoreCm * 0.8
+                && !OpenFairway::Polygon::Contains(Outline, Shot.From)
+                && OpenFairway::Polygon::DistanceToOutline(Outline, Shot.From) > BackFromShoreCm * 0.8
+                && Terrain.GroundAt(FVector(Shot.From, 0), Ground, Normal) && Normal.Z > 0.985 && Ground.Z > Water.GetLevelCm())
+            {
+                Out = Shot;
+                return true;
+            }
+        }
+        return false;
     }
 
     /** A lob from From whose carry reaches Target (world cm), for Ball's physics. */
@@ -64,17 +84,12 @@ namespace WaterHazardTestDetail
         return Shot;
     }
 
-    /** Places Ball on the bank on the tee's side of Pond, Back cm past its water, aimed at Target. */
-    FVector2D PlaceOnBank(AOpenFairwayBall& Ball, const AOpenGolfWaterBody& Pond, FVector2D Target, FVector2D Tee, double Back)
+    /** Places Ball at Shot.From, aimed across the shore at Shot.Target. */
+    void PlaceOnBank(AOpenFairwayBall& Ball, const AOpenGolfWaterBody& Water, const FShoreShot& Shot)
     {
-        const FVector2D Toward = (Tee - Target).GetSafeNormal();
-        FVector2D From = Target;
-        while (Pond.HoldsWaterAt(From) || OpenFairway::Polygon::Contains(Pond.GetOutlineCm(), From))
-            From += Toward * 50;
-        From += Toward * Back;
-        Ball.PlaceAt(FVector(From, Pond.GetLevelCm() + 2000));
-        Ball.AimYawDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Target.Y - From.Y, Target.X - From.X)));
-        return From;
+        const FVector2D Line = Shot.Target - Shot.From;
+        Ball.PlaceAt(FVector(Shot.From, Water.GetLevelCm() + 2000));
+        Ball.AimYawDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Line.Y, Line.X)));
     }
 }
 
@@ -96,7 +111,7 @@ public:
         auto* Mode = World ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
         auto* Controller = World ? Cast<AUOpenGolfPlayerController>(World->GetFirstPlayerController()) : nullptr;
         AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-        if (!World || !World->HasBegunPlay() || !Mode || !Mode->GetRange() || !Ball || !Controller)
+        if (!World || !World->HasBegunPlay() || !Mode || !Mode->GetRange() || !Mode->GetRange()->Terrain || !Ball || !Controller)
             return false;
         FOpenFairwayShotResult Result;
         const bool bHasResult = Ball->GetShotResult(Result);
@@ -106,21 +121,21 @@ public:
             const AOpenGolfWaterBody* Pond = nullptr;
             for (TActorIterator<AOpenGolfWaterBody> It(World); It && !Pond; ++It)
                 Pond = *It;
-            if (!Test->TestNotNull(TEXT("Training has its pond"), Pond))
+            FShoreShot Chip;
+            if (!Test->TestNotNull(TEXT("Hunter Ranch has its lake"), Pond) ||
+                !Test->TestTrue(TEXT("The shore has room for a chip"), FindShoreShot(*Pond, *Mode->GetRange()->Terrain, Chip)))
                 return true;
             Level = Pond->GetLevelCm();
-            const TArray<FVector2D> Outline = Pond->GetOutlineCm();
-            const FVector2D Target = Deepest(Outline);
-            // The bed under the middle is carved well below the surface.
+            const FVector2D Target = Chip.Target;
+            // The bed out from the shore is carved well below the surface.
             FHitResult Bed;
             World->LineTraceSingleByChannel(Bed, FVector(Target, Level + 1000), FVector(Target, Level - 5000), AUOpenGolfBall::ContactChannel,
                 FCollisionQueryParams(SCENE_QUERY_STAT(WaterHazardBed), false, Ball));
             Test->TestTrue(FString::Printf(TEXT("The bed is carved under the water (%.0f cm below)"), Level - Bed.ImpactPoint.Z),
                 Bed.bBlockingHit && Bed.ImpactPoint.Z < Level - 50);
-            // A lob from the bank on the tee's side, 10 m past the penalty area, to the deepest point.
-            const FVector2D From = PlaceOnBank(*Ball, *Pond, Target, FVector2D(Mode->GetRange()->GetTeeLocation()), 1000);
-            const FOpenFairwayLaunch Shot = LobTo(*Ball, From, Target);
-            Test->AddInfo(FString::Printf(TEXT("Chipping %.1f m into the pond at %.1f mph."), FVector2D::Distance(From, Target) / 100, Shot.BallSpeedMph));
+            PlaceOnBank(*Ball, *Pond, Chip);
+            const FOpenFairwayLaunch Shot = LobTo(*Ball, Chip.From, Target);
+            Test->AddInfo(FString::Printf(TEXT("Chipping %.1f m into the lake at %.1f mph."), FVector2D::Distance(Chip.From, Target) / 100, Shot.BallSpeedMph));
             Test->TestTrue(TEXT("The chip is hit"), Ball->Launch(Shot));
             ++Stage;
             return false;
@@ -141,9 +156,9 @@ public:
             Test->TestTrue(TEXT("It sank below the surface"), Ball->GetActorLocation().Z < Level - 10);
             Test->TestTrue(FString::Printf(TEXT("The camera stayed above the water (lowest %.0f cm over it)"), LowestCameraZ - Level),
                 LowestCameraZ > Level);
-            Test->TestEqual(TEXT("Training names the hazard"), Mode->GetRecentPenalty(), EGolfPenalty::Water);
+            Test->TestEqual(TEXT("Practice names the hazard"), Mode->GetRecentPenalty(), EGolfPenalty::Water);
             Test->TestEqual(TEXT("As a water hazard"), OpenGolfPlay::HazardName(Mode->GetRecentPenalty()).ToString(), FString(TEXT("Water Hazard")));
-            Test->TestTrue(TEXT("Training is not a round: no penalty stroke"), Mode->GetPlayMode() != EOpenGolfPlayMode::Hole || Mode->IsPractice());
+            Test->TestTrue(TEXT("Practice is not a round: no penalty stroke"), Mode->GetPlayMode() != EOpenGolfPlayMode::Hole || Mode->IsPractice());
             RestedAt = World->GetTimeSeconds();
             ++Stage;
             return false;
@@ -169,9 +184,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRangeWaterHazardTest, "UOpenGolf.Range.WaterHa
 
 bool FRangeWaterHazardTest::RunTest(const FString& Parameters)
 {
-    if (!FEditorFileUtils::LoadMap(TestMaps::Range, false, true))
+    if (!FEditorFileUtils::LoadMap(TestMaps::HunterRanch, false, true))
     {
-        AddError(TEXT("Could not load the range map."));
+        AddError(TEXT("Could not load Hunter Ranch's map."));
         return false;
     }
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
@@ -180,7 +195,7 @@ bool FRangeWaterHazardTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// The pond seen from its bank: still, then a chip's splash close up as it rises, falls and rings out; the same chip from
+// The lake seen from its bank: still, then a chip's splash close up as it rises, falls and rings out; the same chip from
 // about as far as the shot camera holds, and once more on the waves of a 9 m/s wind; then its whole shore from above,
 // under it, at the waterline, in the wind and close along its shore. Saved under Saved/Screenshots/WaterPond for
 // checking by eye.
@@ -203,30 +218,34 @@ public:
         auto* Controller = World ? Cast<AUOpenGolfPlayerController>(World->GetFirstPlayerController()) : nullptr;
         AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
         const TSharedPtr<SWindow> Window = World && World->GetGameViewport() ? World->GetGameViewport()->GetWindow() : nullptr;
-        if (!Mode || !Controller || !Ball || !Mode->GetRange() || !Window)
+        if (!Mode || !Controller || !Ball || !Mode->GetRange() || !Mode->GetRange()->Terrain || !Window)
             return false;
         if (!Pond.IsValid())
         {
             for (TActorIterator<AOpenGolfWaterBody> It(World); It && !Pond.IsValid(); ++It)
                 Pond = *It;
-            if (!Test->TestTrue(TEXT("Training has its pond"), Pond.IsValid()))
+            if (!Test->TestTrue(TEXT("Hunter Ranch has its lake"), Pond.IsValid()) ||
+                !Test->TestTrue(TEXT("The shore has room for a chip"), FindShoreShot(*Pond, *Mode->GetRange()->Terrain, Chip)))
                 return true;
-            Target = Deepest(Pond->GetOutlineCm());
+            const FVector2D Target = Chip.Target;
             FHitResult Bed;
             World->LineTraceSingleByChannel(Bed, FVector(Target, Pond->GetLevelCm() + 1000), FVector(Target, Pond->GetLevelCm() - 5000),
                 AUOpenGolfBall::ContactChannel, FCollisionQueryParams(SCENE_QUERY_STAT(WaterPondBed), false, Ball));
-            Test->AddInfo(FString::Printf(TEXT("Pond level %.1f cm; bed %.1f cm under it; %d lakes draw it."), Pond->GetLevelCm(),
-                Pond->GetLevelCm() - Bed.ImpactPoint.Z, Pond->GetLakes().Num()));
-            const FVector2D Tee(Mode->GetRange()->GetTeeLocation());
-            const FVector2D Side = (Tee - Target).GetSafeNormal().GetRotated(35);
+            const double DepthCm = Pond->GetLevelCm() - Bed.ImpactPoint.Z;
+            UnderCm = FMath::Min(100.0, DepthCm / 2);
+            Test->AddInfo(FString::Printf(TEXT("Lake level %.1f cm; bed %.1f cm under it; %d lakes draw it."), Pond->GetLevelCm(),
+                DepthCm, Pond->GetLakes().Num()));
+            const FVector2D Side = (Chip.From - Target).GetSafeNormal().GetRotated(35);
             Camera = World->SpawnActor<ACameraActor>();
             Camera->GetCameraComponent()->SetFieldOfView(50);
             Camera->GetCameraComponent()->bConstrainAspectRatio = false;
-            Eye = FVector(Target + Side * 900, Pond->GetLevelCm() + 220);
+            // About where the line of sight crosses the shore.
+            Eye = FVector(Target + Side * (InFromShoreCm + 300), Pond->GetLevelCm() + 220);
             Camera->SetActorLocationAndRotation(Eye, (FVector(Target, Pond->GetLevelCm()) - Eye).Rotation());
             ReadyAt = GetCurrentRunTime() + 5;
         }
-        // Hold the view on the pond whatever the shot camera does.
+        const FVector2D Target = Chip.Target;
+        // Hold the view on the lake whatever the shot camera does.
         if (Controller->GetViewTarget() != Camera.Get())
             Controller->SetViewTarget(Camera.Get());
         if (GetCurrentRunTime() < ReadyAt)
@@ -235,7 +254,7 @@ public:
         auto Capture = [&](const TCHAR* Name)
         {
             RenderedPlay::SaveWindowPng(*Test, Root, FString::Printf(TEXT("WaterPond/%s.png"), Name));
-            Test->AddInfo(FString::Printf(TEXT("Water pond: Saved/Screenshots/WaterPond/%s.png"), Name));
+            Test->AddInfo(FString::Printf(TEXT("Water: Saved/Screenshots/WaterPond/%s.png"), Name));
         };
         switch (Stage)
         {
@@ -243,11 +262,9 @@ public:
             Capture(TEXT("still"));
             break;
         case 1:
-        {
-            const FVector2D From = PlaceOnBank(*Ball, *Pond, Target, FVector2D(Mode->GetRange()->GetTeeLocation()), 1000);
-            Test->TestTrue(TEXT("The chip is hit"), Ball->Launch(LobTo(*Ball, From, Target)));
+            PlaceOnBank(*Ball, *Pond, Chip);
+            Test->TestTrue(TEXT("The chip is hit"), Ball->Launch(LobTo(*Ball, Chip.From, Target)));
             break;
-        }
         case 2:
             if (!Ball->IsInWater())
                 return false;
@@ -271,7 +288,7 @@ public:
         }
         case 4:
             // The same chip again, seen from about as far as the shot camera holds.
-            if (const int32 Hit = ChipAgain(*Mode, *Ball); Hit <= 0)
+            if (const int32 Hit = ChipAgain(*Ball); Hit <= 0)
                 return Hit < 0;
             break;
         case 5:
@@ -290,7 +307,7 @@ public:
             break;
         }
         case 7:
-            if (const int32 Hit = ChipAgain(*Mode, *Ball); Hit <= 0)
+            if (const int32 Hit = ChipAgain(*Ball); Hit <= 0)
                 return Hit < 0;
             break;
         case 8:
@@ -315,7 +332,9 @@ public:
             const FBox2D Bounds(Pond->GetOutlineCm());
             const FVector Middle(Bounds.GetCenter(), Pond->GetLevelCm());
             const FVector Back = FVector(FVector2D(Eye) - Bounds.GetCenter(), 0).GetSafeNormal();
-            const FVector High = Middle + Back * 1900 + FVector(0, 0, 2300);
+            // Far enough back and up for the 50 degree view to hold the whole lake.
+            const double RadiusCm = Bounds.GetExtent().GetMax();
+            const FVector High = Middle + Back * RadiusCm * 1.4 + FVector(0, 0, RadiusCm * 1.7);
             Camera->SetActorLocationAndRotation(High, (Middle - High).Rotation());
             ReadyAt = GetCurrentRunTime() + 1;
             break;
@@ -325,9 +344,9 @@ public:
             break;
         case 12:
         {
-            // A metre under the surface over the deepest water, looking up across it toward the bank: the water's haze,
+            // A metre under the surface (halfway down where it is shallower), looking up across it toward the bank: the water's haze,
             // the underside of the surface (Snell's window overhead, a mirror past it) and light on the bed.
-            const FVector Under(Target, Pond->GetLevelCm() - 100);
+            const FVector Under(Target, Pond->GetLevelCm() - UnderCm);
             const FVector Toward = FVector(FVector2D(Eye) - Target, 0).GetSafeNormal();
             Camera->SetActorLocationAndRotation(Under, FRotator(25, Toward.Rotation().Yaw, 0));
             ReadyAt = GetCurrentRunTime() + 1;
@@ -349,7 +368,7 @@ public:
             Capture(TEXT("waterline"));
             break;
         case 16:
-            // Back on the bank with a 9 m/s wind across the pond: ripples and small waves running downwind.
+            // Back on the bank with a 9 m/s wind across the lake: ripples and small waves running downwind.
             UOpenGolfWaterWaves::PreviewWind(Pond.Get(), FVector2D(9, 0));
             Camera->SetActorLocationAndRotation(Eye, (FVector(Target, Pond->GetLevelCm()) - Eye).Rotation());
             ReadyAt = GetCurrentRunTime() + 2;
@@ -366,7 +385,7 @@ public:
             for (const FVector2D& Point : Edge)
                 if (FVector2D::DistSquared(Point, FVector2D(Eye)) < FVector2D::DistSquared(Shore, FVector2D(Eye)))
                     Shore = Point;
-            const FVector2D Out = (Shore - FBox2D(Edge).GetCenter()).GetSafeNormal();
+            const FVector2D Out = (Shore - Target).GetSafeNormal();
             const FVector At(Shore + Out * 250 + Out.GetRotated(90) * 150, Pond->GetLevelCm() + 110);
             Camera->SetActorLocationAndRotation(At, (FVector(Shore - Out * 150, Pond->GetLevelCm()) - At).Rotation());
             ReadyAt = GetCurrentRunTime() + 1;
@@ -396,15 +415,15 @@ private:
     }
 
     /**
-     * Chips into the pond again from its bank once Training has teed the ball up after the last one (or it is clearly
+     * Chips into the lake again from its bank once practice has teed the ball up after the last one (or it is clearly
      * not going to): 1 once hit, 0 while waiting, -1 if the shot was refused.
      */
-    int32 ChipAgain(AUOpenGolfGameMode& Mode, AOpenFairwayBall& Ball)
+    int32 ChipAgain(AOpenFairwayBall& Ball)
     {
         if (Ball.IsInWater() && GetCurrentRunTime() < EnteredAt + 12.0)
             return 0;
-        const FVector2D From = WaterHazardTestDetail::PlaceOnBank(Ball, *Pond, Target, FVector2D(Mode.GetRange()->GetTeeLocation()), 1000);
-        return Test->TestTrue(TEXT("The chip is hit again"), Ball.Launch(WaterHazardTestDetail::LobTo(Ball, From, Target))) ? 1 : -1;
+        WaterHazardTestDetail::PlaceOnBank(Ball, *Pond, Chip);
+        return Test->TestTrue(TEXT("The chip is hit again"), Ball.Launch(WaterHazardTestDetail::LobTo(Ball, Chip.From, Chip.Target))) ? 1 : -1;
     }
 
     /** Puts the camera Back cm from the ball's entry, toward the bank camera, Up cm over the water, looking at it. */
@@ -419,7 +438,8 @@ private:
     FAutomationTestBase* Test;
     TWeakObjectPtr<AOpenGolfWaterBody> Pond;
     TWeakObjectPtr<ACameraActor> Camera;
-    FVector2D Target = FVector2D::ZeroVector;
+    WaterHazardTestDetail::FShoreShot Chip;
+    double UnderCm = 100;
     FVector Eye = FVector::ZeroVector;
     int32 Stage = 0;
     double ReadyAt = 0;
@@ -432,9 +452,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterPondVisualTest, "UOpenGolf.Visual.WaterPo
 
 bool FWaterPondVisualTest::RunTest(const FString& Parameters)
 {
-    if (!FEditorFileUtils::LoadMap(TestMaps::Range, false, true))
+    if (!FEditorFileUtils::LoadMap(TestMaps::HunterRanch, false, true))
     {
-        AddError(TEXT("Could not load the range map."));
+        AddError(TEXT("Could not load Hunter Ranch's map."));
         return false;
     }
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<RenderedPlay::FStartInWindow>());

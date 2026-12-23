@@ -8,6 +8,11 @@
 			"Name": "UOpenGolf",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "UOpenGolfEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
@@ -50,6 +55,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "TrainingRange",
+			"Enabled": true
+		},
+		{
 			"Name": "Water",
 			"Enabled": true
 		},
@@ -83,6 +92,10 @@
 		},
 		{
 			"Name": "OpenGameUpdate",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenHash",
 			"Enabled": true
 		}
 	],

@@ -1,17 +1,22 @@
 # OpenGolfSavanna
 
-Open-licence trees, ground textures and understory for the public savanna range, and the built-in player avatars (Fluent Emoji, MIT; see [NOTICE.md](NOTICE.md#player-avatars-fluent-emoji-mit)). This content plugin includes the scripts used to import and place its assets.
+The base game's shared open-licence art: the cut turf every course and the Training range use, desert ground, trees and
+shrubs, tee markers and pond water. This content plugin includes the scripts used to import, build and apply its assets.
+The name comes from the savanna range it was first made for, which was removed on 2026-12-21. The built-in player avatars
+are the game's own content, in `Content/UOpenGolf/UI/Avatars`.
 
 ## Use
 
-Use the saved public map at `/Game/UOpenGolf/Maps/L_SavannaRange`. Playing needs no Blender installation. Read the authoring reference before importing or rebuilding assets; a full import can reset tuned materials.
+Course packs refer to these assets, so a change to them needs new packs
+([Course packs](../../Docs/Releases.md#course-packs)). Playing needs no Blender installation. Read the reference before
+importing or rebuilding assets; a full import can reset tuned materials.
 
 ## Reference
 
-- [Asset imports](Docs/Reference.md#rough-grass-tiles)
-- [Range generation](Docs/Reference.md#savanna-range)
-- [Wind](Docs/Reference.md#wind)
+- [Desert ground](Docs/Reference.md#desert-ground)
 - [Maintained turf](Docs/Reference.md#maintained-turf)
+- [Trees and wind](Docs/Reference.md#trees-and-wind)
+- [Model hole](Docs/Reference.md#model-hole)
 
 See [validation status](../../Docs/PhasesStatus.md) for tested platforms and remaining checks.
 See [licensing](../../Docs/Licensing.md) and [third-party notices](../../THIRD_PARTY_NOTICES.md) before redistributing content.

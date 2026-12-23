@@ -10,7 +10,7 @@
 #include "FileHelpers.h"
 #include "OpenLaunchMonitorSubsystem.h"
 #include "Tests/AutomationEditorCommon.h"
-#include "Tests/BundledCourse.h"
+#include "Tests/TestCourses.h"
 #include "Tests/RenderedPlay.h"
 #include "UOpenGolfGameMode.h"
 
@@ -76,7 +76,7 @@ public:
             {
                 StartClub = Monitor->GetClub();
                 // As the owner found it: a course round, the drawer opened on the driver.
-                if (const UGolfCourseDefinition* Course = BundledCourse::Load())
+                if (const UGolfCourseDefinition* Course = TestCourses::RangeHole())
                     Mode->SetPlayMode(EOpenGolfPlayMode::Hole, Course);
             }
             Monitor->SetClub(ELaunchMonitorClub::Driver);

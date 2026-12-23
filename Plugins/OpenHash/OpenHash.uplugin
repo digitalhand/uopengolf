@@ -1,0 +1,10 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0.0",
+  "FriendlyName": "Open Hash",
+  "Description": "SHA-256 of memory and of files, for checking downloads. The engine has no portable SHA-256.",
+  "Category": "Other",
+  "CanContainContent": false,
+  "Modules": [{"Name": "OpenHash", "Type": "Runtime", "LoadingPhase": "Default"}]
+}

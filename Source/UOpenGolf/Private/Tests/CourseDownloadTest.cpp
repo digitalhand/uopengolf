@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Algo/AnyOf.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Course/CourseDownloads.h"
 #include "Course/CourseLoadingSubsystem.h"
@@ -13,7 +15,10 @@
 #include "GolfCourseDefinition.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
+#include "Materials/MaterialInterface.h"
 #include "OpenGolfTerrain.h"
+#include "OpenGolfTurfStreamer.h"
+#include "Tests/TestCourses.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
 #include "UOpenGolfRange.h"
@@ -102,7 +107,7 @@ namespace
 
     private:
         FString Id = TEXT("HunterRanch");
-        FString Definition = TEXT("/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch");
+        FString Definition = TestCourses::HunterPath;
         int32 ExpectedHoles = 0;
 
         bool Check(UWorld& W, UCourseDownloads& Library, UGolfCourseSubsystem& Courses)
@@ -234,7 +239,6 @@ namespace
                 auto* Controller = Cast<AUOpenGolfPlayerController>(W.GetFirstPlayerController());
                 if (!Controller)
                     return false;
-                Test->TestTrue(TEXT("Course preview is loaded before starting the round"), Course.Preview.IsValid());
                 OpenGolfPlay::FOpenGolfRoundSetup Setup;
                 if (!Test->TestTrue(TEXT("First hole has tees"), !Course.Layout.IsEmpty() && !Course.Layout[0].Tees.IsEmpty()))
                     return true;
@@ -242,6 +246,8 @@ namespace
                 Controller->StartCourse(Course, Setup);
                 const UCourseLoadingSubsystem* Loading = Controller->GetGameInstance()->GetSubsystem<UCourseLoadingSubsystem>();
                 Test->TestTrue(TEXT("The loading screen covers the course load"), Loading && Loading->IsShowing());
+                // A course installed a moment ago loads its preview in the background; the loading screen still shows it.
+                Test->TestTrue(TEXT("Course preview is loaded when the round starts"), Course.Preview.IsValid());
                 Test->TestFalse(TEXT("The engine's corner text is hidden while the game runs"), GAreScreenMessagesEnabled);
                 bStarted = true;
                 return false;
@@ -263,6 +269,28 @@ namespace
                 if (!Missing.IsEmpty())
                     Test->AddError(FString::Printf(TEXT("%d course references do not load (not in the pack or the base game), such as %s"),
                         Missing.Num(), *FString::Join(TArrayView<const FString>(Missing).Left(10), TEXT("; "))));
+                // A course whose blades are placed while playing: its presets come from the base game, and the loading
+                // screen waited for the blades round the first tee.
+                if (!Terrain->TurfPresets.IsEmpty())
+                {
+                    Test->TestFalse(TEXT("The course's blade presets load"),
+                        Algo::AnyOf(Terrain->TurfPresets, [](const TObjectPtr<UOpenGolfVegetationPreset>& Preset) { return !Preset; }));
+                    int32 Blades = 0, Unresolved = 0;
+                    for (TActorIterator<AActor> It(&W); It; ++It)
+                    {
+                        if (!It->ActorHasTag(FOpenGolfTurfStreamer::ActorTag))
+                            continue;
+                        TInlineComponentArray<UInstancedStaticMeshComponent*> Meshes(*It);
+                        for (const UInstancedStaticMeshComponent* Mesh : Meshes)
+                        {
+                            Blades += Mesh->GetInstanceCount();
+                            Unresolved += !Mesh->GetStaticMesh() || Algo::AnyOf(Mesh->GetMaterials(), [](const UMaterialInterface* Material) { return !Material; });
+                        }
+                    }
+                    Test->AddInfo(FString::Printf(TEXT("Blades placed round the first tee: %d, from %d presets"), Blades, Terrain->TurfPresets.Num()));
+                    Test->TestTrue(TEXT("Blades are placed round the first tee"), Blades > 0);
+                    Test->TestEqual(TEXT("Every placed blade component has its mesh and materials"), Unresolved, 0);
+                }
             }
             return true;
         }

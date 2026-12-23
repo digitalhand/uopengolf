@@ -28,7 +28,10 @@ struct FOpenFairwayWaterEntry;
  */
 namespace OpenGolfSplash
 {
-    /** Gravity and air drag the drops fly under, as FXS_WaterSplash flies them (course_water.py GRAVITY_CM_S2, DROP_DRAG_PER_S). */
+    /**
+     * Gravity and air drag the drops fly under, as FXS_WaterSplash flies them: course_water.py builds it from the
+     * course_constants.py copies (GRAVITY_CM_S2, DROP_DRAG_PER_S), which test_course_constants.py checks.
+     */
     constexpr double GravityCmS2 = 981.0;
     constexpr double DropDragPerS = 0.6;
     constexpr double BallRadiusCm = 2.1335;

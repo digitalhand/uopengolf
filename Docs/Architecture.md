@@ -2,7 +2,8 @@
 
 ## Current foundation
 
-The game module is `UOpenGolf`. Its C++ GameMode uses the map's saved range controller
+The game module is `UOpenGolf`. Its editor tools, the Course Designer and `uopengolf.CreateWindIndicatorAsset`, are
+in the editor-only module `UOpenGolfEditor` (`Source/UOpenGolfEditor`), so the game ships none of them. Its C++ GameMode uses the map's saved range controller
 (`AUOpenGolfRange`) and spawns a game-side `AUOpenGolfBall` on its tee. The terrain owns the ground. The flagstick and lighting are saved actors, selectable before Play. Multiple controllers are rejected to prevent duplicate
 scenes. Training (Range mode) shots start from the tee; a course round (Hole mode) uses the current lie and counts
 strokes and putts. In range mode, the GameMode returns a stopped ball to the tee after the configured delay; the ball keeps
@@ -12,9 +13,12 @@ binds keys (C connect, T disconnect, H replay shot, Tab next club, R tee up, A/D
 arrows held to turn the aim, Space to fast-forward a rolling ball) and runs the shot camera along the ball's aim line. The keys are Enhanced Input
 actions and one mapping context built in code (no input assets); a HUD panel that holds keyboard
 focus hands its keys to the controller (`ForwardUIKey`), so they act as they would from the viewport. There is no player pawn. A course round plays par 3, 4 and 5 holes, each with its own par, and supports gimmies;
-Training places practice lies. `L_SavannaRange`
-is the saved range map used for editor and game startup and the bundled course; each downloadable course has its own
-map in its content plugin (see [Downloadable courses](#downloadable-courses)). A world
+Training places practice lies. `L_TrainingRange`
+(`Plugins/TrainingRange`) is the Training map, used for editor and game startup; see
+[Training range](CourseDesign/training_range.md). The base game bundles no course: Hunter Ranch and Club Campestre
+San José each have their own map in a content plugin (see [Downloadable courses](#downloadable-courses)). On the
+Training range the range controller's flag stands on the putting green, and its target line (`TargetLineM`) takes the
+place of the tee-to-pin line; a training game adds a flag of its own to the range and takes it away when it ends. A world
 without a range controller gets one with daylight and a flag; the ground always comes from a
 terrain area.
 
@@ -26,7 +30,7 @@ it before Play. Select its WindIndicator child and edit Wind Speed Mph, Wind Fro
 View Yaw Deg to try directions. The default preview is 10 mph from the right. The saved
 Canvas sets the top-center position; gameplay embeds this same asset in the Slate HUD.
 The native `UOpenGolfWindIndicator` wraps `SWindIndicator`, sharing the drawing in both views.
-The editor command `uopengolf.CreateWindIndicatorAsset` creates the asset only if missing.
+The editor command `uopengolf.CreateWindIndicatorAsset` (in `UOpenGolfEditor`) creates the asset only if missing.
 
 ### Training games
 
@@ -46,7 +50,8 @@ before the shot (`BeforeShot`).
 
 The target games derive from `UTargetDrill`. It moves the active cup through `PlaceOnSurface`,
 supplies that same cup to the ball, and draws `UTargetRings`: one white ring at the chosen radius (3, 6 or
-10 ft) with a flat text label, 6 cm above the ground so the tallest cut-turf blades (55 mm rough) cannot cover them.
+10 ft) with a flat text label, 6 cm above the ground, clear of the fairway's and green's blades. In primary rough the tallest tips
+(66–100 mm) can stand through them.
 Each ball is scored where it stops with the pure rules in `Training/TrainingScoring.h`, which Distance
 Practice (an open-ended hit tally at a yardage the player can change between shots) and Distance Ladder
 (15 to 150 yd, with tries per target) apply. A pin move or a
@@ -66,15 +71,51 @@ returns it to 1x synchronously on `OnBallAtRest` and `OnBallHoled`, so rest time
 1x on a new shot number, when the ball leaves `Rollout`, and while the menu or drill dialog is open. Vegetation sway uses
 the material `Time` node, so it runs fast during a skip.
 
+### Game mode and player controller
+
+`AUOpenGolfGameMode` runs the shot: it takes a launch-monitor shot, checks it, launches the ball and acts when it stops.
+`AUOpenGolfPlayerController` binds the keys and routes them. Each keeps what it does in its own parts:
+
+| Part | Where | What it holds |
+| --- | --- | --- |
+| `FCourseRound` | game mode | The course, its setup, the hole order and the hole played, the tee set, the group's card and the holes done. |
+| `IOpenGolfPlayRules` | game mode | What differs between Training (`FRangeRules`) and a hole (`FHoleRules`): when the ball is at address, which lies are cut, what a stopped shot does, which shots are refused and where the next one is played from. `OpenGolfPlayRules::For` gives the play mode's rules; they keep no state. |
+| `UShotRecordingComponent` | game mode | Training's shots saved to files and, signed in, to the online profile. |
+| `UShotCameraComponent` | controller | The shot camera: address view, follow, glide back, cup zoom, and the terrain and water clearance. |
+| `UBallPlacementComponent` | controller | Placing the ball in Training, from a click, the gamepad or the hole map. |
+| `FPlayerAim` | controller | A/D turns, Shift, and the hole map's target. |
+| `FPlayerScreens` | controller | The menu, test-shot panel, drill dialog and scorecard on the viewport, at the layers in `HudLayers`. |
+
+The game mode and controller keep their public functions, so most callers did not change. A caller that needs only one
+part, such as the hole map placing the ball, uses that part (`GetBallPlacement`, `GetShotCamera`).
+
+### Shared assets
+
+Assets that every world uses, but that no level saves, are loaded once per game. `UOpenGolfSharedAssets`
+(OpenGolfCourse, a game-instance subsystem) starts loading them in the background when the game starts and holds them
+until it quits, so travelling to a course or back to Training reads none of them again. The course kit adds the water
+splash and the ripple simulation; the game (`UCourseLoadingSubsystem::Initialize`) adds the wind indicator widget and the
+shot trail and target ring materials. A feature takes its asset with `UOpenGolfSharedAssets::Get<T>(this, Path)`, which
+waits for a load still running. A path nothing preloaded is read on first use and then kept. Outside a game, such as in
+the editor, `Get` loads the asset as before. A missing asset warns once with `Shared asset ... did not load`, and
+`check_package_start.py` fails a package whose log has that line.
+
+The built-in player avatars are the game's own content (`/Game/UOpenGolf/UI/Avatars`), not course art. Saved preferences
+keep an avatar's id, not its path. Course downloads and the game updater check files with the `OpenHash` plugin's
+SHA-256 (`OpenHash/Sha256.h`), so course packs need nothing from the updater.
+
 ### Courses and rounds
 
-Each installed course is a `UGolfCourseDefinition` data asset (primary asset type `GolfCourse`) in
-`/Game/UOpenGolf/Courses`: its display name, a soft reference to its map, a menu preview texture (asset bundle
+Each installed course is a `UGolfCourseDefinition` data asset (primary asset type `GolfCourse`) in its course
+plugin, such as `/HunterRanch/Course/DA_HunterRanch`: its display name, a soft reference to its map, a menu preview texture (asset bundle
 `Menu`), holes, par, length, the round's fixed wind and its lie rules. `Config/DefaultGame.ini` registers the type with the Asset
 Manager and always cooks it. `UGolfCourseSubsystem` (a game-instance subsystem, so it survives level travel) loads every
 definition with its preview when the game starts; the main menu's Courses browser (`SCourseBrowser`) lists them.
-The editor command `uopengolf.CreateCourseAssets` creates the bundled Savanna Range definition and imports its preview
-from `Assets/Images/Courses` only if they are missing.
+In the editor, `UGolfCourseSubsystem::ScanCoursePlugins` finds the definitions in every enabled plugin of category
+**Golf courses**. A packaged game has none of its own and adds each course as its pack mounts (`AddCourse`). A course
+added while the game runs is listed at once; its preview loads in the background and the browser redraws its card when it
+arrives (`OnPreviewLoaded`). The Course
+Designer's build writes the definition and its preview (see [Adding a course](Development.md#adding-a-course)).
 
 **Play** opens the course's **Club House** (`SRoundSetup`, filling the menu while the browser keeps its selection), and **Start round** travels to the
 course's map with `?Course=<definition name>` and the setup's options.
@@ -254,7 +295,7 @@ water starts; the water itself fills the ground below its level, so nothing abou
 
 ### Downloadable courses
 
-A course pack is a content-only plugin (for example `Plugins/HunterRanch`, category **Golf courses**) cooked separately
+A course pack is a content-only plugin (`Plugins/HunterRanch`, `Plugins/CampestreSanJose`; category **Golf courses**) cooked separately
 from the base game into `Course.pak`/`.utoc`/`.ucas` by `Assets/Scripts/package_course.py`, which also writes a static
 `catalog.json` (course revision, game version, course compatibility, files, sizes and SHA-256) and publishes the course's derived layout data beside
 each pack. `UCourseDownloads` reads the catalog from `[CourseDownloads] BaseUrl`, stages each file under
@@ -448,12 +489,12 @@ on the course.
   - In between, the map tool (`SHoleMinimap::SetHeatMapShown`) decides. The choice is not saved.
 
 **Placing from the map.** While placing the ball, a left click on the minimap calls
-`AUOpenGolfPlayerController::PlaceBallOnMap` with the clicked world point.
+`UBallPlacementComponent::PlaceOnMap` with the clicked world point.
 - It traces for the ground from the hole map's sampled height there. The same test as a world click applies: through
   trees, at most about 45°, and `CanPlaceBallAt`.
 - It then places the ball with `PlaceBallAt` and ends placement. A spot the ball cannot take leaves placement on.
-- The minimap registers with the controller (`SetHoleMap`). While the pointer is over it,
-  `GetBallPlacementPreview` and `PlaceBallAtPointer` use the map's point instead of the world behind the panel. So the
+- The minimap registers with the placement component (`SetHoleMap`). While the pointer is over it, `GetPreview` and
+  `PlaceAtPointer` use the map's point instead of the world behind the panel. So the
   faint ball under the crosshair, the flag's distance label and the gamepad's **A** all match the map.
 - The map and its panel also take double-clicks. Slate sends a double-click's second click as its own event, and the
   game viewport would read it as a press in the world.
@@ -566,7 +607,8 @@ The `OpenFairwayPhysics` runtime plugin is the physics core and its Unreal wrapp
 Chaos only answers contact queries; the ball never simulates as a Chaos rigid body, so
 OpenFairway owns the motion. See the [plugin README](../Plugins/OpenFairwayPhysics/README.md).
 The launch-monitor and physics plugins do not depend on each other; the game module converts
-shots to launches. The `OpenGolfCourse` plugin (course kit) depends only on the physics plugin.
+shots to launches. Of the project's plugins, `OpenGolfCourse` (the course kit)
+depends only on the physics plugin; it also enables the engine's Water, Niagara, PCG and Procedural Mesh Component plugins.
 The ball actor retains a 120 Hz fixed step and a twelve-step frame cap. Long stalls
 discard excess catch-up time, so sustained frame rates below about 10 FPS slow
 simulation relative to wall time. The game tests cover frame-rate/hitch equivalence;
@@ -607,12 +649,13 @@ Gameplay remains native C++. Python is used only by developer utilities.
 | Course/surface layer | Geometry, collision, lies, contact surface resolution and green configuration | Duplicate impact/rollout formulas |
 | Presentation/content | Ball visuals, HUD, camera and optional content packs | Authoritative simulation calculations |
 | Game updates | The OpenGameUpdate plugin: release check, verified installer download and start | Menus and screens, which the game draws from its state |
+| File hashes | The OpenHash plugin: SHA-256 of a file or bytes, for course downloads and game updates | Either feature's rules |
 
 These are architectural responsibilities, not frozen APIs. The launch-monitor
 adapter, OpenFairway core and Unreal physics wrapper now exist as the two plugins
 above; the game/session layer is the range mode in `UOpenGolf`. The course/surface
-layer is the OpenGolfCourse plugin (surface materials, flagstick, ball, turf) and the
-saved savanna range.
+layer is the OpenGolfCourse plugin (surface materials, flagstick, ball, turf), the shared art
+in OpenGolfSavanna, and the saved Training and course maps.
 
 ```mermaid
 flowchart LR
@@ -628,6 +671,11 @@ flowchart LR
 Every node exists in a first form: replay is built in, physics is the OpenFairway
 plugin, course geometry is the saved terrain built from the OpenGolfCourse kit, and presentation
 is the ball, tracer, shot camera and Slate HUD (shot tiles, course header, and play controls).
+
+No view goes under the terrain. `AUOpenGolfCameraManager` raises the final view of any camera to at least 10 cm above it,
+so a new camera needs no check of its own. The shot camera keeps 60 cm, and is lifted before it aims, so the ball stays in
+frame. Both use `AOpenGolfTerrainArea::KeepAbove`, which looks through roofs, bridges and trees. `UOpenGolf.Camera.AboveTerrain`
+tests it.
 
 ## Reference projects
 

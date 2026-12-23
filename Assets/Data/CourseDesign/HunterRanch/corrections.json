@@ -4,16 +4,16 @@
   "holes": {
     "2": {
       "tees_m": {
-        "White": [
+        "Blue": [
           638.0,
           -380.0
         ]
       },
-      "reviewed": "2026-11-24: no separate White tee box is visible on the 2022 aerial and the yardage point fell on a wooded bank; placed at the front of the back tee box. It measures about 30 yd longer than the published 397 yd."
+      "reviewed": "2026-11-24: no separate Blue (card White) tee box is visible on the 2022 aerial and the yardage point fell on a wooded bank; placed at the front of the back tee box. It measures about 30 yd longer than the published 397 yd."
     },
     "10": {
       "tees_m": {
-        "Silver": [
+        "White": [
           224.0,
           -51.0
         ],
@@ -22,7 +22,7 @@
           -53.0
         ]
       },
-      "reviewed": "2026-11-24: the yardage points fell on the bank above the cart path; moved to the level mown area south of the path, which measures 283-286 route yards against 287-291 published."
+      "reviewed": "2026-11-24: the White (card Silver) and Red yardage points fell on the bank above the cart path; moved to the level mown area south of the path, which measures 283-286 route yards against 287-291 published."
     }
   },
   "regions": {},

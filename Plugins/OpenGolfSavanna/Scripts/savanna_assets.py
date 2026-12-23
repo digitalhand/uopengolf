@@ -73,9 +73,11 @@ def texture_name(path, prefix="T_"):
 
 
 def import_texture(path, folder, role, normal=None, opengl_normals=True, reuse=False, prefix="T_", name=None,
-                   max_size=None):
+                   max_size=None, coverage=None):
     """Import a texture with settings for its role; reuse an existing import when asked. name overrides the asset
-    name that texture_name gives the file, and max_size the role's size cap (MAX_SIZE)."""
+    name that texture_name gives the file, and max_size the role's size cap (MAX_SIZE). coverage, for an opacity
+    mask read from red, scales each mip so the share of texels at or above it stays as in the full-size mask: set it
+    to the material's clip value, or plain averaged mips drop sparse leaf cards below the clip at a distance."""
     name = name or texture_name(path, prefix)
     existing = a.asset_path(folder, name)
     if reuse and ue.EditorAssetLibrary.does_asset_exist(existing):
@@ -92,6 +94,11 @@ def import_texture(path, folder, role, normal=None, opengl_normals=True, reuse=F
         # Raise roughness where the normal map's detail averages out, so distant surfaces don't sparkle.
         texture.set_editor_property("composite_texture", normal)
         texture.set_editor_property("composite_texture_mode", ue.CompositeTextureMode.CTM_NORMAL_ROUGHNESS_TO_GREEN)
+    if coverage:
+        if role != "opacity":
+            raise ValueError(f"{name}: alpha coverage applies to opacity masks, not {role}")
+        texture.set_editor_property("do_scale_mips_for_alpha_coverage", True)
+        texture.set_editor_property("alpha_coverage_thresholds", ue.Vector4(coverage, 0.0, 0.0, 0.0))
     return a.save(texture)
 
 

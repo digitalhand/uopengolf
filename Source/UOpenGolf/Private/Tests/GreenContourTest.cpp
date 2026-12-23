@@ -18,9 +18,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGreenContourTest, "UOpenGolf.Range.GreenContou
 
 namespace GreenContourTestDetail
 {
-    /** Grades as the hole layout limits them (Plugins/OpenGolfSavanna/Scripts/savanna_hole.py). */
-    constexpr double MaxGreenGrade = 0.025;
-    constexpr double MaxPinGrade = 0.01;
+    /**
+     * The putting green is levelled to a 1.75% median fall (practice_ground in Assets/Data/CourseDesign/CampestreSanJose.json),
+     * which keeps the survey's shape, so parts of it are steeper: up to the 4% a green holds a ball on.
+     */
+    constexpr double MaxGreenGrade = 0.04;
+    constexpr double MaxPinGrade = 0.02;
     constexpr double SampleSpacingM = 1.0;
     constexpr float FrameSeconds = 1.0f / 60.0f;
 
@@ -52,12 +55,11 @@ bool FGreenContourTest::RunTest(const FString& Parameters)
         return false;
     const AOpenGolfTerrainArea& Area = *Range->Terrain;
     const UOpenGolfTerrainDefinition& Definition = *Area.Definition;
-    const FOpenGolfTerrainRegion* Green = Definition.Regions.FindByPredicate([](const FOpenGolfTerrainRegion& Region)
-        { return Region.Surface && Region.Surface->Surface == EOpenFairwaySurface::Green; });
-    if (!TestNotNull(TEXT("The hole has a green"), Green))
+    const FVector2D Pin(Area.GetActorTransform().InverseTransformPosition(Range->GetCupLocation()) / 100.0);
+    const FOpenGolfTerrainRegion* Green = Definition.Regions.FindByPredicate([&Pin](const FOpenGolfTerrainRegion& Region)
+        { return Region.Surface && Region.Surface->Surface == EOpenFairwaySurface::Green && UOpenGolfTerrainDefinition::Contains(Region.OutlineM, Pin); });
+    if (!TestNotNull(TEXT("The pin is on a green"), Green))
         return false;
-    const FVector2D Pin(AUOpenGolfRange::HoleDistanceM, 0.0);
-    TestTrue(TEXT("The pin is on the green"), UOpenGolfTerrainDefinition::Contains(Green->OutlineM, Pin));
 
     // Grades over the green, from the same height function the ground mesh was built from.
     FBox2D Bounds(Green->OutlineM);

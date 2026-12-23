@@ -10,6 +10,10 @@ where the release workflows publish it beside the course pack; commit it with th
 Names follow Docs/ContentNaming.md (asset_naming.py): the map L_<Course>, the course definition DA_<Course>, the
 terrain DA_<Course>_Terrain, and the ground squares under Generated/ (SM_Rough_Tile_0_-10). Each lake is a water body
 (Water_Lake01, AOpenGolfWaterBody) whose bed is carved into the terrain before the squares are built.
+
+A layout with a "practice_range" block (practice_range.py) builds a range map instead of a course: no holes and no
+course definition. Its RangeSettings tees off at the block's tee, plays down its target line, and has its flag on the
+putting green. PlacePracticeProps.py then adds the golf bag and the tee markers.
 """
 import json
 import math
@@ -23,10 +27,14 @@ import unreal as ue
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from course_coordinates import AXES_TAG, EAST_SOUTH, GRID_FILE, unreal_xy  # noqa: E402
 import asset_naming as names  # noqa: E402
+import course_constants  # noqa: E402
 import course_corrections  # noqa: E402
+import course_hole  # noqa: E402
 import course_recipe_turf  # noqa: E402
 import course_surroundings  # noqa: E402
+import course_validate  # noqa: E402
 import course_water  # noqa: E402
+import generated_folders  # noqa: E402
 import layout_snapshot  # noqa: E402
 import PlaceOutOfBounds  # noqa: E402
 
@@ -37,7 +45,7 @@ PRESET_FOLDER = "/OpenGolfCourse/Terrain/Presets"
 SPACING_M = {"rough": 2.0, "fairway": 1.0, "tee": 1.0, "fringe": 0.5, "green": 0.5, "bunker": 0.5}
 OUTSIDE_SPACING_M = 4.0  # Rough beyond the play area, which is out of play and seen from afar.
 PLAY_AREA_NAME = "PlayArea"  # No separator, so SaveCourseCorrections.py skips it: it is built, not map data.
-TILE_M = course_surroundings.TILE_M
+TILE_M = course_constants.TILE_M
 REGION_NAME_SEPARATOR = "|"  # SaveCourseCorrections.py splits "<surface>|<source id>".
 
 
@@ -154,13 +162,63 @@ def hole_records(layout):
     return holes
 
 
+def range_settings(area, recipe, tee):
+    """The map's one range controller: the tee, the flag, the daylight, the wind and the mowing."""
+    actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
+    controller = actors.spawn_actor_from_class(ue.UOpenGolfRange, position(tee))
+    controller.set_actor_label("RangeSettings")
+    controller.set_editor_property("terrain", area)
+    if mowing := course_recipe_turf.mowing_collection(recipe):
+        collection = ue.load_asset(mowing)
+        if not collection:
+            raise RuntimeError(f"Missing mowing collection {mowing}")
+        controller.set_editor_property("turf_mowing", collection)
+    return controller
+
+
+def practice_settings(area, recipe, practice):
+    """RangeSettings of a practice range: an open target line, and the flag on the putting green."""
+    controller = range_settings(area, recipe, practice["tee_m"])
+    controller.set_editor_property("target_line_m", practice["length_m"])
+    controller.build_default_layout()
+    course_hole.place_flag(controller, area, unreal_xy(practice["cup_m"]))
+
+
+def course_asset(root, recipe, layout):
+    """The course definition the Courses screen plays: its holes, tees, card and menu image."""
+    course = asset(root, names.course_definition(course_name(layout)), ue.GolfCourseDefinition)
+    course.set_editor_property("display_name", recipe.get("display_name", layout["name"]))
+    ue.EditorAssetLibrary.set_metadata_tag(course, AXES_TAG, EAST_SOUTH)
+    apply_information(course, recipe, layout)
+    apply_preview(course, root, course_name(layout))
+    course.set_editor_property("layout", hole_records(layout))
+    course.set_editor_property("holes", len(layout["holes"]))
+    course.set_editor_property("par", sum(h["par"] for h in layout["holes"]))
+    course.set_editor_property("length_m", sum(max(h["published_yards"].values()) for h in layout["holes"]) * 0.9144)
+    course.set_editor_property("map", ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world())
+    # The built area's edge, judged only on holes that no out-of-bounds line is played on.
+    course.set_editor_property("InBoundsCm", [ue.Vector2D(*unreal_xy(p, 100)) for p in layout["boundary_m"]])
+    require(ue.EditorAssetLibrary.save_loaded_asset(course), "Saving course")
+
+
+def start_line(layout):
+    """Where the editor opens the map: behind hole 1's back tee looking down its line of play, or behind a practice
+    range's tee looking down the range."""
+    if practice := layout.get("practice_range"):
+        return practice["tee_m"], practice["target_m"]
+    first = layout["holes"][0]
+    back = max(first["published_yards"], key=first["published_yards"].get)
+    return first["tees_m"][back], first["routing_m"][1]
+
+
 def build(source, root):
     if not re.fullmatch(r"/[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*", root):
         raise ValueError("Select a mounted Unreal content folder.")
     if not (source / GRID_FILE).is_file():
         raise ValueError(f"Prepare the course elevation again to generate {GRID_FILE}.")
     layout = load_layout(source)
-    if not layout["holes"] or any(len(h["routing_m"]) < 2 or "cup_m" not in h for h in layout["holes"]):
+    practice = layout.get("practice_range")
+    if not practice and (not layout["holes"] or any(len(h["routing_m"]) < 2 or "cup_m" not in h for h in layout["holes"])):
         raise ValueError("Resolve missing or disconnected hole routes in the corrections file.")
     if not layout.get("boundary_m"):
         raise ValueError("Add a closed course boundary.")
@@ -168,17 +226,33 @@ def build(source, root):
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
     library = ue.EditorAssetLibrary
     map_path = f"{root}/{names.course_map(course_name(layout))}"
-    if library.list_assets(root, recursive=True):
-        raise ValueError("Choose an empty destination to preserve existing course edits.")
+    # Only the ground squares may stay: a square whose content is unchanged keeps its folder (BuildCourseTile).
+    held = course_validate.destination_problems(library.list_assets(root, recursive=True), root, names.generated_tiles(root))
+    if held:
+        raise ValueError(held[0])
     if ue.EditorLoadingAndSavingUtils.get_dirty_map_packages() or ue.EditorLoadingAndSavingUtils.get_dirty_content_packages():
         raise ValueError("Save your editor changes before building a new course.")
-    if not level.new_level(map_path):
-        raise RuntimeError("Could not create " + map_path)
     recipe = json.loads((source / "recipe.json").read_text(encoding="utf-8"))
     # The site recipe's "turf" block can give the course its own surface presets (course_recipe_turf.py).
     preset_paths = course_recipe_turf.surface_presets(recipe, {k: preset_path(v) for k, v in PRESETS.items()})
+    mowing, native_sand = course_recipe_turf.mowing_collection(recipe), course_recipe_turf.native_sand(recipe)
+    missing_field = []
+    runtime_blades = course_recipe_turf.blades(recipe) == "runtime"
+    if recipe.get("turf", {}).get("bake_from_layout") or runtime_blades:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "OpenGolfSavanna" / "Scripts"))
+        import course_turf
+        # A practice range's blades are baked (course_turf.blade_mode), refused here before anything is made.
+        course_turf.blade_mode(recipe)
     if recipe.get("turf", {}).get("bake_from_layout"):
         preset_paths = {k: preset_path(v) for k, v in PRESETS.items()}
+        missing_field = course_turf.missing_field_files(course_name(layout))
+    # Everything the build needs is checked before the level is made: files left by a failed build block the next one.
+    course_validate.require_valid(
+        course_validate.recipe_problems(recipe),
+        course_validate.build_problems(layout, [*preset_paths.values(), *([mowing] if mowing else [])], missing_field,
+                                       library.does_asset_exist), log=ue.log_warning)
+    if not level.new_level(map_path):
+        raise RuntimeError("Could not create " + map_path)
     presets = {k: ue.load_asset(path) for k, path in preset_paths.items()}
     missing = [preset_paths[k] for k, preset in presets.items() if not preset]
     if missing:
@@ -189,14 +263,11 @@ def build(source, root):
     area.set_editor_property("definition", terrain)
     # A new course can create its field-bound presets on its first build, before any tile takes a material.
     if recipe.get("turf", {}).get("bake_from_layout"):
-        savanna = Path(__file__).resolve().parents[2] / "OpenGolfSavanna" / "Scripts"
-        sys.path.insert(0, str(savanna))
         import ApplyCourseTurf
-        import course_turf
         course_id = course_name(layout)
         ApplyCourseTurf.apply(course_id, area, verify_outlines=False)
         # The mask reads the mapped rough by its regions' names, so it is traced before they take their presets.
-        native, mapped_rough, bare = ApplyCourseTurf.native_ground(course_id, terrain, course_recipe_turf.native_sand(recipe))
+        native, mapped_rough, bare = ApplyCourseTurf.native_ground(course_id, terrain, native_sand)
         terrain.set_editor_property("default_surface", native)
         regions = list(terrain.regions)
         for region in regions:
@@ -214,44 +285,36 @@ def build(source, root):
         course_water.lake_body([ue.Vector2D(*unreal_xy(p, 100)) for p in lake["outline_m"]], index)
     ue.OpenGolfTerrainBuilder.sync_water_beds(area)
     tiles = [(col, row) for row in range(min_tile[1], max_tile[1]) for col in range(min_tile[0], max_tile[0])]
+    tile_root = names.generated_tiles(root)
+    kept = generated_folders.run_folders(library, tile_root, ("Tile_",))
     with ue.ScopedSlowTask(len(tiles), "Building course ground") as task:
         for col, row in tiles:
             task.enter_progress_frame(1)
-            require(ue.OpenGolfTerrainBuilder.build_course_tile(area, ue.IntPoint(col, row), names.generated_tiles(root)), f"Tile {col},{row}")
+            # A square whose content is unchanged reuses its folder; the water zone is fitted once, after the last one.
+            require(ue.OpenGolfTerrainBuilder.build_course_tile(area, ue.IntPoint(col, row), tile_root, False), f"Tile {col},{row}")
+    ue.OpenGolfTerrainBuilder.update_water_zone(area)
+    new = generated_folders.run_folders(library, tile_root, ("Tile_",)) - kept
     # The land out to the horizon and the sea beside the course, when the site recipe has them.
     surroundings = course_surroundings.build(area, source, recipe, min_tile, max_tile, names.generated_backdrop(root))
     # The out-of-bounds lines the author can reshape (course_bounds.py); without any, InBoundsCm below judges alone.
     for line in layout.get("out_of_bounds", []):
         PlaceOutOfBounds.bounds_actor(line)
-    controller = actors.spawn_actor_from_class(ue.UOpenGolfRange, position(layout["holes"][0]["tees_m"][next(iter(layout["holes"][0]["tees_m"]))]))
-    controller.set_actor_label("RangeSettings")
-    controller.set_editor_property("terrain", area)
-    if mowing := course_recipe_turf.mowing_collection(recipe):
-        collection = ue.load_asset(mowing)
-        if not collection:
-            raise RuntimeError(f"Missing mowing collection {mowing}")
-        controller.set_editor_property("turf_mowing", collection)
-    controller.build_default_layout()
-    course = asset(root, names.course_definition(course_name(layout)), ue.GolfCourseDefinition)
-    course.set_editor_property("display_name", recipe.get("display_name", layout["name"]))
-    library.set_metadata_tag(course, AXES_TAG, EAST_SOUTH)
-    apply_information(course, recipe, layout)
-    apply_preview(course, root, course_name(layout))
-    course.set_editor_property("layout", hole_records(layout))
-    course.set_editor_property("holes", len(layout["holes"]))
-    course.set_editor_property("par", sum(h["par"] for h in layout["holes"]))
-    course.set_editor_property("length_m", sum(max(h["published_yards"].values()) for h in layout["holes"]) * 0.9144)
-    course.set_editor_property("map", ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world())
-    # The built area's edge, judged only on holes that no out-of-bounds line is played on.
-    course.set_editor_property("InBoundsCm", [ue.Vector2D(*unreal_xy(p, 100)) for p in layout["boundary_m"]])
-    # The editor opens the map behind hole 1's back tee, looking down its line of play.
-    first = layout["holes"][0]
-    back = max(first["published_yards"], key=first["published_yards"].get)
-    require(ue.OpenGolfTerrainBuilder.set_start_view(area, position(first["tees_m"][back]), position(first["routing_m"][1])),
-            "Setting the start view")
+    if practice:
+        practice_settings(area, recipe, practice)
+    else:
+        range_settings(area, recipe, next(iter(layout["holes"][0]["tees_m"].values()))).build_default_layout()
+        course_asset(root, recipe, layout)
+    if runtime_blades:
+        # The game places the blades round play from these (ApplyCourseTurf.py --blades); the map holds none.
+        import ApplyCourseTurf
+        ApplyCourseTurf.set_runtime_blades(course_name(layout), area)
+    tee, aim = start_line(layout)
+    require(ue.OpenGolfTerrainBuilder.set_start_view(area, position(tee), position(aim)), "Setting the start view")
     require(library.save_loaded_asset(terrain), "Saving terrain")
-    require(library.save_loaded_asset(course), "Saving course")
     require(level.save_current_level(), "Saving map")
+    # Squares the new map no longer uses: once it is saved, the asset registry shows which ones those are.
+    removed, _ = generated_folders.remove_unreferenced(library, [tile_root], prefixes=("Tile_",), log=ue.log)
+    ue.log(f"COURSE_TILES reused={len(tiles) - len(new)} built={len(new)} removed={len(removed)}")
     site = layout_snapshot.site_folder(course_name(layout))
     changed = layout_snapshot.write_snapshot(source, site)
     ue.log(f"COURSE_LAYOUT_SNAPSHOT {site} changed={','.join(changed) or 'none'}")

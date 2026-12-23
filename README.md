@@ -5,7 +5,7 @@ An open-source golf simulation game for Windows and Linux using Unreal Engine. W
 
 Supports the Square Home launch monitor over Bluetooth, and other launch monitors through Open Connect connector apps.
 
-![The public savanna range](Assets/Images/public_range.png)
+![Hole 17 at Club Campestre San José, by the sea](Assets/Images/campestre_san_jose.png)
 
 ## Contents
 

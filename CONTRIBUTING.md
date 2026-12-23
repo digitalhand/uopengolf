@@ -26,7 +26,7 @@ We welcome good quality AI prompt engineering, small code feature base that are 
 - Search existing issues and pull requests first.
 - For anything bigger than a small fix, open an issue describing the problem and your
   proposed approach before writing code. Agreeing on the direction early saves rework.
-- Say in the issue if you plan to edit the map (`/Game/UOpenGolf/Maps/L_SavannaRange`) or other
+- Say in the issue if you plan to edit a map (such as `/TrainingRange/Course/L_TrainingRange`) or other
   `.uasset` files. Unreal assets are binary and can't be merged, so two people editing the
   same asset at once means one of them redoes their work.
 - Be respectful and constructive in issues, reviews and discussions.
@@ -58,7 +58,7 @@ Keep machine-specific files out of your changes: generated `.vscode/` files, `*.
   `feature/`, `fix/` or `docs/` prefix, for example `fix/linux-video-display-settings`.
 - Keep each branch to one logical change. Unrelated fixes, formatting sweeps and
   refactors belong in their own pull requests.
-- Write commit subjects as `<type>: <summary>`, using `feature`, `fix` or `docs`, for
+- Write commit subjects as `<type>: <summary>`, using `feat`, `fix` or `docs`, for
   example `fix: keep the ball on the tee after a safety stop`. Keep the subject short;
   use the body to explain *why* when it isn't obvious.
 - Rebase on `main` or merge it in to resolve conflicts before review. Don't rewrite history
@@ -187,7 +187,7 @@ automatically. In the description:
 
 - Say what changed and why, and link the issue (`Fixes #123`).
 - List the tests you ran, with the engine version, OS and result. For example:
-  "UE 5.9.0, Windows 11: `Test -Filter UOpenGolf.Range` passed (45 tests)".
+  "UE 5.9.0, Windows 11: `Test -Filter UOpenGolf.Range` passed (<count> tests)".
 - Add screenshots or a short clip for visual or HUD changes.
 - Call out anything not verified, such as hardware, packaging or the other platform.
 - Note any change to physics pins, assets, licences or third-party notices.
@@ -213,11 +213,10 @@ checks locally.
 If you change a workflow:
 
 - Never add `pull_request` or `pull_request_target` triggers to a workflow that uses the
-  self-hosted `ue-5.9` runners. A fork could run code on the maintainer's machine.
+  self-hosted runners. A fork could run code on the maintainer's machine.
 - Pin third-party actions to a full commit SHA.
 - Give jobs the least permissions they need.
-- Run [`actionlint`](https://github.com/rhysd/actionlint) on changed workflows. It reads
-  `.github/actionlint.yaml`, which declares the custom `ue-5.9` runner label.
+- Run [`actionlint`](https://github.com/rhysd/actionlint) on changed workflows.
 
 ## Reporting bugs
 

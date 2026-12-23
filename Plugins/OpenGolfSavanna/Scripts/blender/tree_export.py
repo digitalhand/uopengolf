@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Export a geometry-node tree from an editable Blender project for ImportSavannaAssets.py (Blender only).
 
-A species script (ExportJacaranda.py, the course plugins' tree exporters) describes its tree with a TreeSpec
+A species script (a course plugin's tree exporter, such as ExportIslandTree.py) describes its tree with a TreeSpec
 and supplies the build() that makes its project from the Poly Haven source; run() then opens that project,
 never resaving it, and writes to spec.out:
 

@@ -159,11 +159,10 @@ class TrainingTurfTest(unittest.TestCase):
         self.assertGreaterEqual(rough['BladeThatchTint'][1], .5)
         self.assertGreater(rough['FadeStartCm'], 1400)
 
-    def test_training_places_the_primary_rough_and_keeps_both(self):
+    def test_training_places_the_primary_rough(self):
         self.assertEqual(training.ROUGH, 'Primary')
         placed = set(training.SAMPLE_PRESETS)
         self.assertTrue(set(roughs.preset_names('Primary')) <= placed)
-        self.assertFalse(set(roughs.preset_names('Deep')) & placed)
         for key in roughs.ROUGHS:
             self.assertTrue(set(roughs.preset_names(key)) <= set(training.PRESETS), key)
         for family in roughs.FAMILIES:

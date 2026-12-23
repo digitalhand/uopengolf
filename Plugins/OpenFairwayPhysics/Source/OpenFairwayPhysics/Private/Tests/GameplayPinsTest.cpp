@@ -51,13 +51,13 @@ namespace OpenFairwayGameplayPins
         {TEXT("sand_chip"), ESurface::Sand, 30.0f, 30.0f, 0.0f, 5000.0f, 0.0f, 0, 0, 0, 0, 16.9053f, 16.9053f, 0.0000f, 7.9708f, 1.4673f, 33.0186f, 2},
         {TEXT("wood_low"), ESurface::Firm, 114.46167f, 6.949297f, -0.626495f, 1931.9213f, -47.751236f, 0, 0, 0, 0, 122.3703f, 188.8532f, -3.3366f, 15.3271f, 2.8246f, 12.1328f, 1},
         {TEXT("wood_low"), ESurface::FairwaySoft, 114.46167f, 6.949297f, -0.626495f, 1931.9213f, -47.751236f, 0, 0, 0, 0, 122.3703f, 154.8595f, -2.5568f, 15.3271f, 2.8246f, 12.1328f, 1},
-        {TEXT("bump_and_run"), ESurface::Fringe, 58.272453f, 15.572622f, -0.8502867f, 1700.36f, 75.733231f, 0, 0, 0, 0, 42.6623f, 58.5952f, -0.5562f, 10.1183f, 1.7921f, 19.2557f, 1},
+        {TEXT("bump_and_run"), ESurface::Fringe, 58.272453f, 15.572622f, -0.8502867f, 1700.36f, 75.733231f, 0, 0, 0, 0, 42.6623f, 57.3938f, -0.5498f, 10.1183f, 1.7921f, 19.2557f, 1},
         {TEXT("drive_headwind"), ESurface::Fairway, 150.0f, 12.5f, 1.5f, 2300.0f, -400.0f, 15.0f, 0.0f, 0, 0, 227.3537f, 232.7295f, -14.7091f, 96.5120f, 6.7733f, 47.0045f, 2},
         {TEXT("iron_crosswind"), ESurface::Fairway, 120.0f, 16.3f, 0.0f, 7097.0f, 0.0f, 10.0f, 90.0f, 0, 0, 167.4254f, 169.0877f, -15.8909f, 97.1418f, 6.2767f, 48.4306f, 1},
         {TEXT("drive_hot_high"), ESurface::Fairway, 150.0f, 12.5f, 1.5f, 2300.0f, -400.0f, 0, 0, 1, 0, 257.7233f, 281.2327f, -9.0277f, 74.5454f, 5.7924f, 29.6597f, 1},
         // No measured spin off the green: a putt from the fringe and a low bump skid from the face (GolfPhysics::LaunchSpin);
         // a lofted chip leaves with no spin at all.
-        {TEXT("putt_fringe"), ESurface::Fringe, 8.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 0, 0.0000f, 2.9623f, 0.0000f, 0.0700f, 0.0000f, 0.0000f, 0},
+        {TEXT("putt_fringe"), ESurface::Fringe, 8.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 0, 0.0000f, 2.3979f, 0.0000f, 0.0700f, 0.0000f, 0.0000f, 0},
         {TEXT("bump_nospin"), ESurface::Fairway, 25.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 0, 2.3399f, 14.2498f, 0.0000f, 0.2241f, 0.1936f, 5.0492f, 0},
         {TEXT("chip_nospin"), ESurface::Fairway, 20.0f, 20.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, 0, 5.5891f, 11.2204f, 0.0000f, 1.6142f, 0.6195f, 20.4482f, 1},
     };

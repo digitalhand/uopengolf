@@ -8,7 +8,7 @@
 #include "OpenFairwayBall.h"
 #include "Tests/PermissionTestAccess.h"
 #include "UI/Hud/FrameRateDisplay.h"
-#include "Tests/BundledCourse.h"
+#include "Tests/TestCourses.h"
 #include "InputKeyEventArgs.h"
 #include "TestMaps.h"
 #include "Engine/World.h"
@@ -130,7 +130,7 @@ public:
             Controller->ForwardUIKey(EKeys::H, false);
             FOpenGolfPermissionTestAccess::Set(World, false);
             Mode->ResetBallToTee();
-            Mode->SetPlayMode(EOpenGolfPlayMode::Hole,BundledCourse::Load());
+            Mode->SetPlayMode(EOpenGolfPlayMode::Hole,TestCourses::RangeHole());
             Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftControl,IE_Pressed,1));
             ++Stage;
             return false;

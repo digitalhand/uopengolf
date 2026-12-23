@@ -167,4 +167,53 @@ bool FOpenGolfFlagClothInputsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOpenGolfFlagClothRestTest, "UOpenGolf.Course.FlagClothRest",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// A flag that hangs still in calm air stops simulating, so its 24 substeps and mesh upload a frame are not spent on a
+// flag that does not move; wind or a moving pole wakes it.
+bool FOpenGolfFlagClothRestTest::RunTest(const FString& Parameters)
+{
+    constexpr float Frame = 1.0f / 60.0f;
+    FOpenGolfFlagCloth Cloth;
+    Cloth.Reset(FOpenGolfFlagCloth::FSettings(), PoleTop, 90.0f);
+    TestFalse(TEXT("A new flag is not resting"), Cloth.IsResting());
+    auto RestWithin = [&](float Seconds, const FVector& Top)
+    {
+        for (float Time = 0.0f; Time < Seconds && !Cloth.IsResting(); Time += Frame)
+            Cloth.Advance(Frame, Top);
+        return Cloth.IsResting();
+    };
+    float RestedAt = 0.0f;
+    for (; RestedAt < 6.0f && !Cloth.IsResting(); RestedAt += Frame)
+        Cloth.Advance(Frame, PoleTop);
+    TestTrue(FString::Printf(TEXT("A flag in calm air comes to rest within 6 s (%.2f s)"), RestedAt), Cloth.IsResting());
+    // Its settled droop is 77.5 degrees from 2 s on; the creep after that does not change it.
+    TestTrue(FString::Printf(TEXT("A resting flag hangs (%.1f deg)"), Cloth.GetDroopDeg()), Cloth.GetDroopDeg() > 75.0f);
+
+    const TArray<FVector> Hanging = Cloth.GetPositions();
+    for (int32 Step = 0; Step < 60; ++Step)
+        Cloth.Advance(Frame, PoleTop);
+    TestTrue(TEXT("A resting flag does not move"), Cloth.GetPositions() == Hanging);
+    TestTrue(TEXT("It is still resting"), Cloth.IsResting());
+
+    Cloth.SetWind(FVector(0.0, -3.0, 0.0), 1.2f);
+    Cloth.Advance(Frame, PoleTop);
+    TestFalse(TEXT("Wind wakes a resting flag"), Cloth.IsResting());
+    TestFalse(TEXT("The woken flag moves"), Cloth.GetPositions() == Hanging);
+
+    Cloth.SetWind(FVector::ZeroVector, 1.2f);
+    TestTrue(TEXT("Back in calm air the flag rests again"), RestWithin(8.0f, PoleTop));
+    const FVector Moved = PoleTop + FVector(2.0, 0.0, 0.0);
+    const FVector HoistBefore = Cloth.GetPosition(0, 0);
+    Cloth.Advance(Frame, Moved);
+    TestFalse(TEXT("A pole that moves wakes its flag"), Cloth.IsResting());
+    TestTrue(TEXT("The hoist follows the pole"), FMath::IsNearlyEqual(Cloth.GetPosition(0, 0).X - HoistBefore.X, 2.0, 0.01));
+    TestTrue(TEXT("It rests again at the new place"), RestWithin(6.0f, Moved));
+
+    Cloth.Reset(FOpenGolfFlagCloth::FSettings(), PoleTop, 90.0f);
+    TestFalse(TEXT("Reset lays the flag out again, not resting"), Cloth.IsResting());
+    return true;
+}
+
 #endif

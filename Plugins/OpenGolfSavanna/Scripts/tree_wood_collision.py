@@ -80,7 +80,7 @@ def _box(mesh):
 
 
 def proxy_mesh(source, proxy, wood_slots):
-    """Check and configure the imported wood-only collision mesh (blender/ExportJacaranda.py) for source."""
+    """Check and configure the imported wood-only collision mesh (blender/tree_export.py) for source."""
     library = ue.EditorAssetLibrary
     source_mesh = library.load_asset(source)
     mesh = library.load_asset(proxy)

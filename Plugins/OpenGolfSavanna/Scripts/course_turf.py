@@ -23,10 +23,19 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parents[1] / 'OpenGolfCourse' / 'Scripts'))
 import course_corrections  # noqa: E402
+import course_recipe_turf  # noqa: E402
 from course_coordinates import unreal_xy  # noqa: E402
 
-COURSES = {course: {'map': f'/{course}/Course/L_{course}', 'source': f'Saved/CourseDesign/{course}'}
-           for course in ('HunterRanch', 'CampestreSanJose')}
+RECIPES = PROJECT / 'Assets/Data/CourseDesign'
+
+
+def courses(recipes=RECIPES):
+    """Every course with a site recipe, <Course>.json, and where its map and its prepared source are."""
+    return {path.stem: {'map': f'/{path.stem}/Course/L_{path.stem}', 'source': f'Saved/CourseDesign/{path.stem}'}
+            for path in sorted(recipes.glob('*.json'))}
+
+
+COURSES = courses()
 FIELD_SIZE = (4096, 4096)
 FOLDER = 'Turf'
 SHARED = '/OpenGolfSavanna/CutTurf/Materials/'
@@ -58,6 +67,9 @@ BLADE_PRESETS = ('DA_TurfFairwayTrainingGrass', 'DA_TurfCollarGrass', 'DA_TurfFi
 EDGE_FOLDED_BLADES = {'MI_TurfFairwayTrainingBlades': 'Fairway', 'MI_TurfCollarTrainingBlades': 'Collar'}
 # Outliner folder of the course's baked blades.
 BLADES_FOLDER = 'Terrain/CourseTurf'
+# A practice range's blades keep off the scenery's tees and bare ground this close to its own surfaces: its rough band
+# reaches 12 m from play.
+BLADE_KEEP_OFF_M = 20.0
 NO_TEE_BOX = (0.0, 0.0, 0.0, 0.0)
 WHOLE_TEE_BOX = (0.0, 0.0, 1.0e6, 1.0e6)
 
@@ -108,6 +120,18 @@ def turf_folder(course):
     return source_folder(course) / FOLDER
 
 
+def missing_field_files(course, folder=None):
+    """The files of the course's baked field that are not there yet (bake)."""
+    folder = folder or turf_folder(course)
+    names = ('course-field.json', f'{field_name(course)}.json', f'{field_name(course)}.tga')
+    return [name for name in names if not (folder / name).is_file()]
+
+
+def recipe(course, recipes=RECIPES):
+    """The course's committed site recipe, <Course>.json."""
+    return json.loads((recipes / f'{course}.json').read_text(encoding="utf-8"))
+
+
 def built_layout(course):
     """The layout as build_course.py builds it: the prepared layout with the author's corrections."""
     folder = source_folder(course)
@@ -122,7 +146,50 @@ def mask_spec(layout):
                for r in layout['regions'] if r['surface'] in FIELD_SURFACES]
     if not any(r['surface'] == 'FAIRWAY' for r in regions):
         raise ValueError('The course needs a fairway outline for the turf field')
-    return {'default_surface': 'ROUGH', 'regions': regions}
+    return with_cuts({'default_surface': 'ROUGH', 'regions': regions},
+                     [(r['surface'], [list(unreal_xy(p)) for p in r['outline_m']]) for r in layout['regions']])
+
+
+def with_cuts(spec, drawn):
+    """spec with the roughs drawn over a fairway (after one, in drawn's (surface, outline) order) cut out of its
+    FAIRWAY channel, as practice_range.make_layout draws the one round a range's tee. A course draws its roughs first
+    and gets none."""
+    fairways = [i for i, (surface, _) in enumerate(drawn) if surface == 'fairway']
+    cuts = [{'surface': 'FAIRWAY', 'outline': outline} for i, (surface, outline) in enumerate(drawn)
+            if surface == 'rough' and fairways and i > fairways[0]]
+    return {**spec, 'cuts': cuts} if cuts else spec
+
+
+def _box(outline):
+    xs, ys = zip(*outline)
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _gap(a, b):
+    """Metres between two boxes; 0 where they overlap."""
+    return max(0.0, b[0] - a[2], a[0] - b[2], b[1] - a[3], a[1] - b[3])
+
+
+def blade_regions(layout):
+    """Names of the built regions a practice range's blades are placed by: its own surfaces, and the tees and bare
+    ground close to them, which keep blades off. The holes round it are scenery without 3D grass. None for a course,
+    whose every region counts."""
+    practice = layout.get('practice_range')
+    if not practice:
+        return None
+    own = [_box(r['outline_m']) for r in layout['regions'] if r['id'] in practice['own_regions']]
+    return {f"{r['surface']}|{r['id']}" for r in layout['regions'] if r['id'] in practice['own_regions'] or
+            (r['surface'] in (*VEGETATION_FREE, 'bare') and any(_gap(_box(r['outline_m']), b) < BLADE_KEEP_OFF_M for b in own))}
+
+
+def blade_mode(recipe):
+    """How the course's blades are made (course_recipe_turf.blades): "baked" into the map or "runtime", placed while
+    playing. A practice range bakes them: only the bake keeps them to its own surfaces (blade_regions)."""
+    mode = course_recipe_turf.blades(recipe)
+    if mode == 'runtime' and recipe.get('practice_range'):
+        raise ValueError('A practice range\'s blades grow on its own surfaces only, which only the bake does: '
+                         'leave out its recipe\'s turf "blades": "runtime"')
+    return mode
 
 
 def region_surface(name):
@@ -131,9 +198,10 @@ def region_surface(name):
 
 
 def same_spec(a, b, tolerance=1e-3):
-    if len(a['regions']) != len(b['regions']):
+    ours, theirs = ([*spec['regions'], *spec.get('cuts', ())] for spec in (a, b))
+    if len(a['regions']) != len(b['regions']) or len(ours) != len(theirs):
         return False
-    for x, y in zip(a['regions'], b['regions']):
+    for x, y in zip(ours, theirs):
         if x['surface'] != y['surface'] or len(x['outline']) != len(y['outline']):
             return False
         if any(abs(p[i] - q[i]) > tolerance for p, q in zip(x['outline'], y['outline']) for i in (0, 1)):

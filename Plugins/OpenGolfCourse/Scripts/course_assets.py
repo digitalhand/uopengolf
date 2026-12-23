@@ -6,7 +6,11 @@ when missing, then its settings and links are reapplied. Nothing is deleted, bec
 loaded by C++ constructors keep their expressions rooted and deleting one asserts.
 """
 from pathlib import Path
+import sys
 import unreal as ue
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import asset_fingerprint  # noqa: E402
 
 ROOT = Path(ue.Paths.project_dir()).resolve()
 SOURCE = ROOT / "Saved/AssetImport/Prepared"
@@ -36,8 +40,40 @@ def check_owned(path):
     return None
 
 
+FINGERPRINT_TAG = "GeneratorFingerprint"
+SOURCE_TAG = "GeneratorSource"
+
+
+def fingerprint(asset):
+    """The content key of a material instance or texture (asset_fingerprint); None for other assets."""
+    if isinstance(asset, ue.MaterialInstanceConstant):
+        switches = [(str(name), MAT.get_material_instance_static_switch_parameter_value(asset, name))
+                    for name in MAT.get_static_switch_parameter_names(asset)]
+        return asset_fingerprint.fingerprint(asset_fingerprint.instance_state(asset, switches))
+    if isinstance(asset, ue.Texture):
+        return asset_fingerprint.fingerprint(asset_fingerprint.texture_state(asset, LIB.get_metadata_tag(asset, SOURCE_TAG)))
+    return None
+
+
+def saved_file(asset):
+    """The package file of an asset under this builder's mount (as check_owned reads it); None elsewhere."""
+    package = asset.get_outermost().get_name()
+    if not package.startswith(MOUNT + "/"):
+        return None
+    return CONTENT_DIR / (package[len(MOUNT) + 1:] + ".uasset")
+
+
 def save(asset):
+    """Saves asset as this builder's. A material instance or texture already saved with the content it has now is left
+    alone: saving it again would only write new GUIDs (asset_fingerprint)."""
+    current = fingerprint(asset)
+    file = saved_file(asset)
+    if (LIB.get_metadata_tag(asset, "Generator") == OWNER
+            and asset_fingerprint.unchanged(current, LIB.get_metadata_tag(asset, FINGERPRINT_TAG), bool(file and file.is_file()))):
+        return asset
     LIB.set_metadata_tag(asset, "Generator", OWNER)
+    if current:
+        LIB.set_metadata_tag(asset, FINGERPRINT_TAG, current)
     if not LIB.save_loaded_asset(asset, only_if_is_dirty=False):
         raise RuntimeError(f"Could not save {asset.get_path_name()}")
     return asset
@@ -200,9 +236,14 @@ def finish_function(function):
 def import_asset(filename, folder, name, mesh=False, collision=False, vertex_colors=False):
     """Imports a source file. With collision, a mesh keeps the FBX's UCX_ hulls (Interchange ties
     custom collision to auto-generation, which then only fills in when the file has none). With
-    vertex_colors, the mesh keeps the file's vertex colours (materials may use them as masks)."""
+    vertex_colors, the mesh keeps the file's vertex colours (materials may use them as masks).
+    A texture already imported from a file with the same content is not imported again: a new import
+    would give it, and the instances that sample it, new GUIDs to save (asset_fingerprint)."""
     path = asset_path(folder, name)
-    check_owned(path)
+    existing = check_owned(path)
+    source = None if mesh else asset_fingerprint.source_key(SOURCE / filename)
+    if existing and source and LIB.get_metadata_tag(existing, SOURCE_TAG) == source:
+        return existing
     task = ue.AssetImportTask()
     task.filename = str(SOURCE / filename)
     task.destination_path = f"{MOUNT}/{folder}"
@@ -228,4 +269,6 @@ def import_asset(filename, folder, name, mesh=False, collision=False, vertex_col
     asset = LIB.load_asset(path)
     if not asset:
         raise RuntimeError(f"Import failed: {filename}")
+    if source:
+        LIB.set_metadata_tag(asset, SOURCE_TAG, source)
     return save(asset)

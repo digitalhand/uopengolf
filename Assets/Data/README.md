@@ -1,18 +1,33 @@
-# Comparison data
+# Project data
 
-Data for checking the physics against reference ball flights. Nothing here is loaded by the game.
+Source data for the course builds and for checking the physics against reference ball flights. Nothing here is loaded by
+the game.
 
 ## Table of contents
 
+- [Course design](#course-design)
 - [Where the data lives](#where-the-data-lives)
 - [Shot library](#shot-library)
 - [File format](#file-format)
 - [Adding a session](#adding-a-session)
 - [Provenance](#provenance)
 
+## Course design
+
+`CourseDesign/<Course>.json` is the site recipe the Course Designer builds a map from: Hunter Ranch, Club Campestre San
+José and the Training range. The folder beside it holds what the build reads and writes:
+
+- `source.geojson`: the OpenStreetMap features used;
+- `source_layout.json`: the prepared layout (surfaces, holes, tees and cups) in local metres;
+- `corrections.json`: the author's estimates and moves, for the two courses;
+- `mapping/`: the iD edits (`edits/*.osc`), helper layer and checklist, for the two courses;
+- `LICENSE.md`: the Open Database License notice for the OpenStreetMap data.
+
+See the [Course Designer](../../Docs/CourseDesign/course_designer.md).
+
 ## Where the data lives
 
-The repository holds only uopengolf's own shot recordings, in `ShotLibrary/recorded_<date>/`.
+Of the shot data, the repository holds only uopengolf's own recordings, in `ShotLibrary/recorded_<date>/`.
 Third-party reference data (launch-monitor app exports, published tour averages, trajectory
 calculator output), the accuracy baselines and research papers stay **outside the repository**, in
 a local data folder:

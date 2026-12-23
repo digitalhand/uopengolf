@@ -8,7 +8,7 @@ public class UOpenGolf : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "UMG", "OpenLaunchMonitor", "OpenFairwayPhysics", "OpenGolfCourse", "OpenGolfEnvironment" });
-        PrivateDependencyModuleNames.AddRange(new[] { "Projects", "HTTP", "InputCore", "EnhancedInput", "Json", "Slate", "SlateCore", "RenderCore", "RHI", "ProceduralMeshComponent", "OpenGolfOnline", "OpenGameUpdate",
+        PrivateDependencyModuleNames.AddRange(new[] { "Projects", "HTTP", "InputCore", "EnhancedInput", "Json", "Slate", "SlateCore", "RenderCore", "RHI", "ProceduralMeshComponent", "OpenGolfOnline", "OpenGameUpdate", "OpenHash",
             // UGameMapsSettings: leaving a round travels to the game's default map.
             "EngineSettings",
             // The course loading screen, drawn on its own thread while the level loads.
@@ -34,14 +34,11 @@ public class UOpenGolf : ModuleRules
             PrivateDependencyModuleNames.Add("OpenGolfLinuxDLSS");
         }
 
-        RuntimeDependencies.Add("$(ProjectDir)/Content/UI/Clubs/*.png", StagedFileType.NonUFS);
-
+        // For the tests only: the game's editor tools are in the UOpenGolfEditor module. The tests open and save maps
+        // (UnrealEd), compare blades placed while playing with the editor's bake (OpenGolfCourseEditor), query the
+        // asset registry, and inspect the Water plugin's zone and ocean a course map is built with.
         if (Target.bBuildEditor)
-        {
-            PrivateDependencyModuleNames.AddRange(new[] { "DesktopPlatform", "PythonScriptPlugin", "ToolMenus", "OpenGolfCourseEditor", "UnrealEd", "UMGEditor", "AssetRegistry", "AssetTools" });
-            // Course tests inspect the Water plugin's zone and ocean a course map is built with.
-            PrivateDependencyModuleNames.Add("Water");
-        }
+            PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd", "OpenGolfCourseEditor", "AssetRegistry", "Water" });
     }
 
     private string PluginInstallDirectory() => Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", "Plugins", "NVIDIA"));

@@ -5,6 +5,7 @@
 #include "Components/TextRenderComponent.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
+#include "OpenGolfSharedAssets.h"
 #include "OpenGolfTerrain.h"
 #include "ProceduralMeshComponent.h"
 
@@ -30,8 +31,8 @@ namespace
 UTargetRings* UTargetRings::Create(AActor& Owner, const FText& RadiusText)
 {
     auto* Rings = NewObject<UTargetRings>(&Owner);
-    Rings->Material = LoadObject<UMaterialInterface>(nullptr, UOpenGolfAssetPaths::ShotTrailMaterial);
-    Rings->LineMaterial = LoadObject<UMaterialInterface>(nullptr, UOpenGolfAssetPaths::TargetRingLineMaterial);
+    Rings->Material = UOpenGolfSharedAssets::Get<UMaterialInterface>(&Owner, FSoftObjectPath(UOpenGolfAssetPaths::ShotTrailMaterial));
+    Rings->LineMaterial = UOpenGolfSharedAssets::Get<UMaterialInterface>(&Owner, FSoftObjectPath(UOpenGolfAssetPaths::TargetRingLineMaterial));
     if (!Rings->Material || !Rings->LineMaterial)
         return nullptr;
     Rings->Mesh = MakeComponent<UTargetRingMesh>(Owner);
@@ -85,7 +86,7 @@ bool UTargetRings::PlaceLabel(UTextRenderComponent& Label, AOpenGolfTerrainArea&
         return false;
     }
     // Text faces its +X and stands along +Z: lay it on the ground with its top away from the tee.
-    Label.SetWorldLocationAndRotation(Ground + Normal * TurfClearanceCm, FRotationMatrix::MakeFromXZ(Normal, LineDir).Rotator());
+    Label.SetWorldLocationAndRotation(Ground + FVector::UpVector * TurfClearanceCm, FRotationMatrix::MakeFromXZ(Normal, LineDir).Rotator());
     Label.SetVisibility(true);
     return true;
 }

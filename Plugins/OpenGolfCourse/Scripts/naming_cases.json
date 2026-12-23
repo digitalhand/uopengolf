@@ -1,0 +1,50 @@
+{
+  "about": "Name rules both asset_naming.py and OpenGolfAssetNames.h (C++) follow: test_asset_naming.py and UOpenGolf.Course.AssetNames check each implementation against these rows. Each row is the arguments, then the name. See Docs/ContentNaming.md.",
+  "constants": {
+    "generated_folder": "Generated",
+    "water_body_folder": "Water"
+  },
+  "variant": [
+    [0, "00"],
+    [1, "01"],
+    [12, "12"]
+  ],
+  "segment": [
+    ["turf fairway 0.5m", "TurfFairway05m"],
+    ["SavannaTree_Near_00", "SavannaTree_Near_00"],
+    ["island_tree_02", "Island_Tree_02"],
+    ["hole 17 edge", "Hole17Edge"],
+    ["__a__b_", "A_B"],
+    ["", ""],
+    ["San Jos\u00e9", "SanJos"]
+  ],
+  "without_prefix": [
+    ["DA_SavannaTree_Near_00", "SavannaTree_Near_00"],
+    ["T_Avatar_Eagle", "Avatar_Eagle"],
+    ["SM_X", "X"],
+    ["Plain", "Plain"],
+    ["ABCDE_X", "ABCDE_X"],
+    ["Ab_X", "Ab_X"],
+    ["_X", "_X"],
+    ["DA_", "DA_"],
+    ["\u00c9A_X", "\u00c9A_X"]
+  ],
+  "kind_label": [
+    ["Landscape", "West", "Landscape_West"],
+    ["Colliders", "SavannaTree_Near_00", "Colliders_SavannaTree_Near_00"],
+    ["OutOfBounds", "hole 17 edge", "OutOfBounds_Hole17Edge"],
+    ["Canopy", "", "Canopy"]
+  ],
+  "tile_tag": [
+    [0, -10, "Tile_0_-10"],
+    [3, 4, "Tile_3_4"]
+  ],
+  "tile_mesh": [
+    ["Rough", 0, -10, "SM_Rough_Tile_0_-10"],
+    ["FirstCut", -2, 7, "SM_FirstCut_Tile_-2_7"]
+  ],
+  "water_body": [
+    ["training pond", "Water_TrainingPond"],
+    ["Lake01", "Water_Lake01"]
+  ]
+}

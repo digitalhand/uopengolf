@@ -3,7 +3,6 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Engine/GameInstance.h"
 #include "GameUpdateFormat.h"
-#include "GameUpdateHash.h"
 #include "GameUpdateInstall.h"
 #include "GameUpdateRelease.h"
 #include "GameUpdateSource.h"
@@ -18,6 +17,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "OpenHash/Sha256.h"
 
 #if PLATFORM_UNIX
 #include <sys/stat.h>
@@ -149,26 +149,6 @@ bool FGameUpdateReleaseTest::RunTest(const FString&)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGameUpdateHashTest, "OpenGameUpdate.Hash", Flags)
-bool FGameUpdateHashTest::RunTest(const FString&)
-{
-    auto Hex = [](const char* Text) { return GameUpdate::Sha256Hex(TConstArrayView<uint8>(reinterpret_cast<const uint8*>(Text), FCStringAnsi::Strlen(Text))); };
-    TestEqual(TEXT("Empty"), Hex(""), FString(TEXT("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")));
-    TestEqual(TEXT("abc"), Hex("abc"), FString(TEXT("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")));
-    // Two blocks, so the length lands in the second.
-    TestEqual(TEXT("56 bytes"), Hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-        FString(TEXT("248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")));
-    TArray<uint8> Million;
-    Million.Init('a', 1000000);
-    TestEqual(TEXT("A million a's"), GameUpdate::Sha256Hex(Million), FString(TEXT("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")));
-    const FString File = FPaths::ProjectSavedDir() / TEXT("Automation") / (FGuid::NewGuid().ToString() + TEXT(".bin"));
-    TestTrue(TEXT("Write test file"), FFileHelper::SaveArrayToFile(Million, *File));
-    TestEqual(TEXT("File hash matches"), GameUpdate::Sha256OfFile(File), GameUpdate::Sha256Hex(Million));
-    IFileManager::Get().Delete(*File);
-    TestTrue(TEXT("Missing file"), GameUpdate::Sha256OfFile(File).IsEmpty());
-    return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGameUpdateSubsystemTest, "OpenGameUpdate.Subsystem", Flags)
 bool FGameUpdateSubsystemTest::RunTest(const FString&)
 {
@@ -183,7 +163,7 @@ bool FGameUpdateSubsystemTest::RunTest(const FString&)
     Source->Release.InstallerName = TEXT("Game-0.0.8-Windows-x64-Setup.exe");
     Source->Release.InstallerUrl = TEXT("https://example.com/setup.exe");
     Source->Release.InstallerSize = Source->Payload.Len();
-    Source->Release.Sha256 = GameUpdate::Sha256Hex(TConstArrayView<uint8>(reinterpret_cast<const uint8*>(TCHAR_TO_UTF8(*Source->Payload)), Source->Payload.Len()));
+    Source->Release.Sha256 = OpenHash::Sha256Hex(TConstArrayView<uint8>(reinterpret_cast<const uint8*>(TCHAR_TO_UTF8(*Source->Payload)), Source->Payload.Len()));
     FString LaunchedPath, LaunchedArguments;
     auto* Updater = NewObject<UGameUpdateSubsystem>(NewObject<UGameInstance>());
     Updater->Configure(Config, Source, [&](const FString& Path, const FString& Arguments) { LaunchedPath = Path; LaunchedArguments = Arguments; return true; });
@@ -284,7 +264,7 @@ bool FGameUpdateLinuxHelperTest::RunTest(const FString&)
     Source->Release.Version = TEXT("0.0.8");
     Source->Release.InstallerName = TEXT("Game-0.0.8-Linux-x64.tar.gz");
     Source->Release.InstallerUrl = TEXT("https://example.com/game.tar.gz");
-    Source->Release.Sha256 = GameUpdate::Sha256Hex(TConstArrayView<uint8>(reinterpret_cast<const uint8*>(TCHAR_TO_UTF8(*Source->Payload)), Source->Payload.Len()));
+    Source->Release.Sha256 = OpenHash::Sha256Hex(TConstArrayView<uint8>(reinterpret_cast<const uint8*>(TCHAR_TO_UTF8(*Source->Payload)), Source->Payload.Len()));
     FString Program, Arguments;
     auto* Updater = NewObject<UGameUpdateSubsystem>(NewObject<UGameInstance>());
     const UGameUpdateSubsystem::FLaunchInstaller Launcher = [&](const FString& InProgram, const FString& InArguments)

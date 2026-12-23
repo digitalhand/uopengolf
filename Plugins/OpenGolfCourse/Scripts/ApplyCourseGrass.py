@@ -15,7 +15,6 @@ wanted edits before running. Completion is logged as OPEN_GOLF_COURSE_GRASS_COMP
 generated folders under --generated that nothing references any more are deleted (generated_folders.py).
 """
 import argparse
-from datetime import datetime, timezone
 from pathlib import Path
 import shutil
 import sys
@@ -23,6 +22,7 @@ import unreal as ue
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bake_clock import BakeClock
+import backups
 import generated_folders
 
 LIB = ue.EditorAssetLibrary
@@ -83,12 +83,11 @@ def surface_targets(area, surfaces):
 
 
 def backup(map_path, definition):
-    folder = (Path(ue.Paths.project_saved_dir()) / 'TerrainBackups' /
-              (datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-%f') + '-course-grass'))
-    folder.mkdir(parents=True)
+    folder = backups.new_folder(Path(ue.Paths.project_saved_dir()) / 'TerrainBackups', 'course-grass')
     for package, extension in ((map_path, '.umap'), (definition.get_path_name(), '.uasset')):
         source = package_file(package, extension)
         shutil.copy2(source, folder / source.name)
+    backups.finish(folder, log=ue.log)
     ue.log(f'Course grass backup: {folder}')
     return folder
 

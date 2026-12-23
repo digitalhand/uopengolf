@@ -35,11 +35,12 @@ def fingerprint(family):
     return hashlib.sha256(json.dumps(data, separators=(',', ':')).encode()).hexdigest()
 
 
-# The deep rough the owner saved on 2026-11-30 (then RoughTraining and RoughTuftTraining): every tile and tuft variant,
-# roots included. A change here means the saved rough would no longer regenerate as approved.
-DEEP_ROUGH_FINGERPRINTS = {
-    'RoughDeep': 'b842fcae82462d59c2ff49ab391fd0fe9039993211c9e0482bc51e87ce60a3d7',
-    'RoughDeepTuft': '00ca41ea14b350e1b2434cb7f1d1f2e88d9715b6f560706e8220c46562cd43b6',
+# The rough and first cut every course is built with: every tile and tuft variant, roots included, recorded on
+# 2026-12-21. A change here means a rebuild would change the courses' grass.
+ROOTED_FINGERPRINTS = {
+    'RoughPrimary': 'f009a1c7486fe1c28f0cc4f2c710fdb95e65757a7e59cefc047a649cbd7f5bea',
+    'RoughPrimaryTuft': '091fe32df139b2f9fa0e693624d65f6c48f61db5b934853da3ef9fc041261ab1',
+    'FirstCutTraining': '3682b18451620c7da5174fc9c3fc537ca60ce5bb882a3b4709a0d130639f3321',
 }
 
 
@@ -66,42 +67,27 @@ def centreline(ribbon):
 
 
 class TurfRulesTest(unittest.TestCase):
-    def test_the_saved_deep_rough_regenerates_unchanged(self):
-        for family, expected in DEEP_ROUGH_FINGERPRINTS.items():
+    def test_the_courses_rooted_grass_regenerates_unchanged(self):
+        self.assertEqual(set(ROOTED_FINGERPRINTS), set(ROOTED_FAMILIES))
+        for family, expected in ROOTED_FINGERPRINTS.items():
             with self.subTest(family=family):
                 self.assertEqual(rooted_fingerprint(family), expected)
 
-    def test_deep_rough_is_tufted_tall_and_upright(self):
-        # The saved deep rough (2026-11-30): about 7,000 blades per square metre, 3.5-7.5 mm wide, 8-15 cm tall, about
-        # half in tufts with gaps between, upright with the bend near the tip.
-        ribbons, heights = blade_heights('RoughDeep')
-        density = len(ribbons) / (4 * .25)
-        self.assertTrue(5500 <= density <= 8500, density)
-        self.assertGreaterEqual(heights[0], .075)
-        self.assertLessEqual(heights[-1], .15)
-        self.assertTrue(.10 <= heights[len(heights) // 2] <= .125, heights[len(heights) // 2])
-        widths = [math.dist(r[0], r[1]) / .8 for r in ribbons]  # a curved blade's root row spans 0.8 of its width
-        self.assertGreaterEqual(min(widths), .0034)
-        self.assertLessEqual(max(widths), .0076)
-        for r in ribbons[:400]:
-            line = centreline(r)
-            reach = math.dist(line[0][:2], line[-1][:2])
-            self.assertLess(reach, .75 * line[-1][2], 'a rough blade lies down instead of standing')
-
-    def test_primary_rough_is_pga_height_with_the_deep_roughs_structure(self):
-        # PGA Tour primary rough is mown to about 3-4 inches: 65-100 mm here, median about 82 mm (3.25 in).
+    def test_primary_rough_is_pga_height_tufted_and_upright(self):
+        # PGA Tour primary rough is mown to about 3-4 inches: 65-100 mm here, median about 82 mm (3.25 in). About 7,000
+        # blades per square metre, half in tufts with gaps between, upright with the bend near the tip.
         ribbons, heights = blade_heights('RoughPrimary')
-        deep, _ = blade_heights('RoughDeep')
+        self.assertTrue(5500 <= len(ribbons) / (4 * .25) <= 8500)
         self.assertGreaterEqual(heights[0], .064)
         self.assertLessEqual(heights[-1], .101)
         self.assertTrue(.078 <= heights[len(heights) // 2] <= .088, heights[len(heights) // 2])
-        self.assertTrue(.9 <= len(ribbons) / len(deep) <= 1.1, 'the primary rough keeps the deep rough\'s density')
-        widths = [math.dist(r[0], r[1]) / .8 for r in ribbons]
+        widths = [math.dist(r[0], r[1]) / .8 for r in ribbons]  # a curved blade's root row spans 0.8 of its width
         self.assertGreaterEqual(min(widths), .003)
         self.assertLessEqual(max(widths), .0072)
         for r in ribbons[:400]:
             line = centreline(r)
-            self.assertLess(math.dist(line[0][:2], line[-1][:2]), .75 * line[-1][2])
+            self.assertLess(math.dist(line[0][:2], line[-1][:2]), .75 * line[-1][2],
+                            'a rough blade lies down instead of standing')
 
     def test_roughs_are_bunched_into_tufts(self):
         # Blade counts in 4 cm cells vary far more than evenly scattered roots would (Poisson): dense tufts with
@@ -117,7 +103,8 @@ class TurfRulesTest(unittest.TestCase):
 
     def test_tufts_lean_outwards_at_their_roughs_height(self):
         self.assertEqual(TUFTS, {family: ((.18, 'Tuft'),) for family in ROUGH_TUFTS})
-        bands = {'RoughDeepTuft': (.11, .22), 'RoughPrimaryTuft': (.07, .105)}
+        bands = {'RoughPrimaryTuft': (.07, .105)}
+        self.assertEqual(set(bands), set(ROUGH_TUFTS))
         for family, (low, high) in bands.items():
             for seed in range(1731, 1735):
                 ribbons = [b.vertices for b in tuft_layout(family, .18, seed)]
@@ -133,9 +120,8 @@ class TurfRulesTest(unittest.TestCase):
     def test_rooted_meshes_record_each_blades_root(self):
         self.assertEqual(set(ROOTED_FAMILIES), set(ROOTED_SURFACES))
         self.assertEqual(set(ROOTED_FAMILIES), {*ROUGHS, *ROUGH_TUFTS, 'FirstCutTraining'})
-        cases = [('RoughPrimary', (.125, .125), 'square'), ('RoughDeep', (.125, .125), 'square'),
-                 ('FirstCutTraining', (.0625, .0625), 'square'), ('RoughPrimaryTuft', (.18, .18), 'tuft'),
-                 ('RoughDeepTuft', (.18, .18), 'tuft')]
+        cases = [('RoughPrimary', (.125, .125), 'square'), ('FirstCutTraining', (.0625, .0625), 'square'),
+                 ('RoughPrimaryTuft', (.18, .18), 'tuft')]
         for family, size, shape in cases:
             vertices, faces = mesh_data(family, size, 1731, shape=shape)[:2]
             roots = mesh_roots(family, size, 1731, shape=shape)
@@ -239,18 +225,16 @@ class TurfRulesTest(unittest.TestCase):
         self.assertGreaterEqual(sorted(tips)[len(tips)//10],.85)
 
     def test_footprints_halve_for_tiled_placement(self):
-        self.assertEqual(set(FOOTPRINTS) - set(SURFACES), {*ROUGHS, 'FirstCutTraining'})
-        for family in ROUGHS:
-            self.assertEqual(FOOTPRINTS[family], FOOTPRINTS['Rough'])
-        self.assertNotIn('Green',FOOTPRINTS)
-        for family,footprints in FOOTPRINTS.items():
-            squares=[size[0] for size,label in footprints if size[0]==size[1]]
+        self.assertEqual(set(FOOTPRINTS), {'Fairway', 'Collar', *ROUGHS, 'FirstCutTraining'})
+        for family, footprints in FOOTPRINTS.items():
+            sizes = [size for size, _ in footprints]
             with self.subTest(family=family):
-                self.assertTrue(all(math.isclose(b,a/2) for a,b in zip(squares,squares[1:])))
-        self.assertEqual([size[0] for size,_ in FOOTPRINTS['Rough']],[1,.5,.25,.125])
-        self.assertNotIn('Edge',[label for _,label in FOOTPRINTS['Rough']])
-        for family in ('Fairway','FirstCut','Collar'):
-            self.assertEqual([label for _,label in FOOTPRINTS[family]],['50cm','25cm','125mm','625mm','Edge'])
+                self.assertTrue(all(width == depth for width, depth in sizes))
+                self.assertTrue(all(math.isclose(b[0], a[0] / 2) for a, b in zip(sizes, sizes[1:])))
+        for family in ROUGHS:
+            self.assertEqual([size[0] for size, _ in FOOTPRINTS[family]], [1, .5, .25, .125])
+        for family in ('Fairway', 'Collar', 'FirstCutTraining'):
+            self.assertEqual([label for _, label in FOOTPRINTS[family]], ['50cm', '25cm', '125mm', '625mm'])
 
     def test_training_collar_blades_stay_between_fairway_and_tapered_rough(self):
         heights = [max(v[2] for v in blade) for seed in range(1731, 1735)
@@ -304,7 +288,7 @@ class RoundClumpTest(unittest.TestCase):
         self.assertEqual({family: [d for d, _ in sizes] for family, sizes in CIRCLES.items()},
                          {'Fairway': [.40, .20, .10], 'Rough': [.60, .30, .15]})
         for family, sizes in CIRCLES.items():
-            tile_labels = {label for _, label in FOOTPRINTS[family]}
+            tile_labels = {label for _, label in FOOTPRINTS.get(family, ())}
             for diameter, label in sizes:
                 self.assertEqual(label, f'Circle{round(diameter * 100)}cm')
                 self.assertNotIn(label, tile_labels)

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 import unittest
 
-from savanna_layout import CANOPY_RATIO, TREE_SETTINGS, ground_mask, mask_shortfall, mask_size, tree_patches
+from savanna_layout import ground_mask, mask_shortfall, mask_size
 
 
 class LayoutTests(unittest.TestCase):
@@ -9,24 +9,6 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(mask_size((-1150, -1200), (1150, 1200)), (2048, 2048))  # Campestre: 1.12 x 1.17 m texels.
         self.assertEqual(mask_size((0, 0), (500, 60)), (512, 64))
         self.assertEqual(mask_size((0, 0), (20000, 100)), (4096, 128), "never past the largest side")
-
-    def test_patches_repeat_and_have_gaps(self):
-        patches = tree_patches()
-        self.assertEqual(patches, tree_patches())
-        self.assertEqual(len(patches), 36)
-        self.assertEqual(len({p[0] for p in patches}), len(patches))
-        near = [p for p in patches if p[1] == "Near"]
-        self.assertEqual(len(near), 12)
-        self.assertTrue(all(15 < abs(y) < 55 for p in near for x, y in p[2]))
-
-    def test_prefix_only_renames_patches(self):
-        public, private = tree_patches(), tree_patches("DesertOak")
-        self.assertEqual([p[1:] for p in public], [p[1:] for p in private])
-        self.assertTrue(all(p[0].startswith("DesertOak") for p in private))
-
-    def test_tree_scales_match_the_private_baseline(self):
-        self.assertAlmostEqual(TREE_SETTINGS["Near"]["scale_range"][0], 0.29524871668, places=6)
-        self.assertAlmostEqual(TREE_SETTINGS["Backdrop"]["scale_range"][1], 0.61733822579, places=6)
 
     def test_mask_matches_ground_transition(self):
         outline = [(0, 0), (20, 0), (20, 20), (0, 20)]

@@ -8,9 +8,10 @@ BuildCourseBackdrop.py rebuilds them on a built course. The plain functions here
 import json
 import math
 
+from course_constants import TILE_M
+
 BACKDROP_FILE = "backdrop_east_south.oge"
 SHORE_FILE = "shore_east_south.json"
-TILE_M = 64
 MARGIN_TILES = 2  # Ground squares beyond the boundary on every side.
 OCEAN_LABEL = "Ocean"
 

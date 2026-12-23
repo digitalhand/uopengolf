@@ -21,11 +21,6 @@ namespace OpenGolfBoundaryEditorDetail
      * gives up after 300 s (ApplyCourseGrass.BAKE_TIMEOUT_S) and reports first. */
     constexpr double WatchdogSeconds = 360;
 
-    FString Script()
-    {
-        return FPaths::ConvertRelativePathToFull(FPaths::ProjectPluginsDir() / TEXT("OpenGolfSavanna/Scripts/TrainingSplines.py"));
-    }
-
     UWorld* EditorWorld()
     {
         return GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
@@ -49,6 +44,7 @@ void UOpenGolfBoundaryEditorSubsystem::Initialize(FSubsystemCollectionBase& Coll
     Super::Initialize(Collection);
     TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UOpenGolfBoundaryEditorSubsystem::Tick), 0.1f);
     EditedHandle = AOpenGolfSurfaceBoundary::OnBoundaryEdited.AddUObject(this, &UOpenGolfBoundaryEditorSubsystem::OnBoundaryEdited);
+    RebuildHandle = AOpenGolfSurfaceBoundary::OnRebuildRequested.AddUObject(this, &UOpenGolfBoundaryEditorSubsystem::OnRebuildRequested);
     WaterHandle = AOpenGolfWaterBody::OnWaterEdited.AddUObject(this, &UOpenGolfBoundaryEditorSubsystem::OnWaterEdited);
     if (GEngine)
     {
@@ -66,6 +62,7 @@ void UOpenGolfBoundaryEditorSubsystem::Deinitialize()
 {
     FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
     AOpenGolfSurfaceBoundary::OnBoundaryEdited.Remove(EditedHandle);
+    AOpenGolfSurfaceBoundary::OnRebuildRequested.Remove(RebuildHandle);
     AOpenGolfWaterBody::OnWaterEdited.Remove(WaterHandle);
     if (GEngine)
     {
@@ -92,7 +89,7 @@ void UOpenGolfBoundaryEditorSubsystem::RegenerationStarted(const FString& What)
 {
     bRunning = true;
     RunStarted = FPlatformTime::Seconds();
-    Notify(FText::Format(LOCTEXT("Regenerating", "Regenerating Training turf: {0}"), FText::FromString(What)), SNotificationItem::CS_Pending, false);
+    Notify(FText::Format(LOCTEXT("Regenerating", "Regenerating the turf: {0}"), FText::FromString(What)), SNotificationItem::CS_Pending, false);
 }
 
 void UOpenGolfBoundaryEditorSubsystem::RegenerationFinished(bool bSucceeded, const FString& Message, const FString& BuiltFingerprint, bool bUnsaved)
@@ -109,7 +106,7 @@ void UOpenGolfBoundaryEditorSubsystem::RegenerationFinished(bool bSucceeded, con
     {
         FailedFingerprint = AOpenGolfSurfaceBoundary::StateFingerprint(OpenGolfBoundaryEditorDetail::EditorWorld());
         UE_LOG(LogTemp, Error, TEXT("OPEN_GOLF_BOUNDARY_REGENERATION_FAILED %s"), *Message);
-        Notify(FText::Format(LOCTEXT("Failed", "Training turf not regenerated: {0}"), FText::FromString(Message)), SNotificationItem::CS_Fail, true);
+        Notify(FText::Format(LOCTEXT("Failed", "Turf not regenerated: {0}"), FText::FromString(Message)), SNotificationItem::CS_Fail, true);
     }
     // Edits made while it ran are picked up now; the state check keeps this from running again for nothing.
     bPending = true;
@@ -171,6 +168,17 @@ void UOpenGolfBoundaryEditorSubsystem::PostRedo(bool bSuccess)
 void UOpenGolfBoundaryEditorSubsystem::OnBoundaryEdited(AOpenGolfSurfaceBoundary* Boundary)
 {
     OnTurfSourceEdited(Boundary);
+}
+
+void UOpenGolfBoundaryEditorSubsystem::OnRebuildRequested(AOpenGolfSurfaceBoundary* Boundary)
+{
+    if (OpenGolfBoundaryEditorDetail::InEditorWorld(Boundary))
+        RequestCheck(true);
+}
+
+FString UOpenGolfBoundaryEditorSubsystem::GetRegenerationScript() const
+{
+    return RegenerationScript.IsEmpty() ? FString() : FPaths::ConvertRelativePathToFull(FPaths::ProjectPluginsDir() / RegenerationScript);
 }
 
 void UOpenGolfBoundaryEditorSubsystem::OnWaterEdited(AOpenGolfWaterBody* Water)
@@ -247,8 +255,10 @@ bool UOpenGolfBoundaryEditorSubsystem::Tick(float DeltaSeconds)
     if (bCommitPending && !Blocked())
     {
         bCommitPending = false;
-        if (UWorld* World = EditorWorld())
-            GEditor->Exec(World, *FString::Printf(TEXT("py \"%s\" --saved"), *Script()));
+        UWorld* World = EditorWorld();
+        const FString Script = GetRegenerationScript();
+        if (World && !Script.IsEmpty())
+            GEditor->Exec(World, *FString::Printf(TEXT("py \"%s\" --saved"), *Script));
     }
     if (!bPending || Now < DueTime)
         return true;
@@ -269,12 +279,12 @@ bool UOpenGolfBoundaryEditorSubsystem::Tick(float DeltaSeconds)
             return true;
         if (!bExplicit && !GetDefault<UOpenGolfBoundarySettings>()->bAutoRegenerate)
         {
-            UE_LOG(LogTemp, Warning, TEXT("Training turf is out of date (%s); automatic regeneration is off, so select Rebuild Training Surfaces."), *Why);
+            UE_LOG(LogTemp, Warning, TEXT("The turf is out of date (%s); automatic regeneration is off, so select Rebuild Training Surfaces."), *Why);
             return true;
         }
         if (!bExplicit && AOpenGolfSurfaceBoundary::StateFingerprint(World) == FailedFingerprint)
             return true;
-        UE_LOG(LogTemp, Display, TEXT("Training turf regenerates: %s."), *Why);
+        UE_LOG(LogTemp, Display, TEXT("The turf regenerates: %s."), *Why);
     }
     Run(World, bFull);
     return true;
@@ -283,9 +293,16 @@ bool UOpenGolfBoundaryEditorSubsystem::Tick(float DeltaSeconds)
 void UOpenGolfBoundaryEditorSubsystem::Run(UWorld* World, bool bFull)
 {
     using namespace OpenGolfBoundaryEditorDetail;
+    const FString Script = GetRegenerationScript();
+    if (Script.IsEmpty())
+    {
+        RegenerationFinished(false, TEXT("the project names no regeneration script (RegenerationScript in DefaultEditor.ini)"), FString(), false);
+        return;
+    }
     // The script reports back through RegenerationStarted and RegenerationFinished; it may finish before Exec returns.
-    if (!GEditor->Exec(World, *FString::Printf(TEXT("py \"%s\" %s"), *Script(), bFull ? TEXT("") : TEXT("--auto"))))
-        RegenerationFinished(false, TEXT("Python could not run TrainingSplines.py; enable the Python Editor Script Plugin"), FString(), false);
+    if (!GEditor->Exec(World, *FString::Printf(TEXT("py \"%s\" %s"), *Script, bFull ? TEXT("") : TEXT("--auto"))))
+        RegenerationFinished(false, FString::Printf(TEXT("Python could not run %s; enable the Python Editor Script Plugin"),
+            *FPaths::GetCleanFilename(Script)), FString(), false);
 }
 
 void UOpenGolfBoundaryEditorSubsystem::Notify(const FText& Text, int32 State, bool bDone)

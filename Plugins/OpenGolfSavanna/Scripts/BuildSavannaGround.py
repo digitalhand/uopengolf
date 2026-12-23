@@ -243,12 +243,13 @@ def mask_source(name):
 
 
 def mask_values(name):
-    """A course mask's texels from its source, one byte each, row zero at the minimum Y."""
+    """A course mask's texels from its source, one byte each, row zero at the minimum Y, with its width and height."""
     data = mask_source(name).read_bytes()
+    width, height = int.from_bytes(data[12:14], 'little'), int.from_bytes(data[14:16], 'little')
     texels = data[TGA_HEADER::3]
-    if len(texels) != MASK_SIZE[0] * MASK_SIZE[1]:
-        raise RuntimeError(f'{mask_source(name)} is not a {MASK_SIZE[0]}x{MASK_SIZE[1]} course mask')
-    return texels
+    if not texels or len(texels) != width * height:
+        raise RuntimeError(f'{mask_source(name)} is not a course mask')
+    return texels, width, height
 
 
 def course_mask(definition, folder, name, texel_m=None):
@@ -279,6 +280,54 @@ def course_mask(definition, folder, name, texel_m=None):
     texture.set_editor_property('address_x', ue.TextureAddress.TA_CLAMP)
     texture.set_editor_property('address_y', ue.TextureAddress.TA_CLAMP)
     return a.save(texture), minimum, maximum
+
+
+def check_mask_bounds(definition, path):
+    """Every material instance sampling the rough mask at path must map it over the definition's detail bounds, which a
+    re-baked mask covers; otherwise the new mask would land in the wrong place. Changes nothing."""
+    library = ue.EditorAssetLibrary
+    minimum = definition.get_editor_property('detail_minimum_m')
+    maximum = definition.get_editor_property('detail_maximum_m')
+    expected = (minimum.x, minimum.y, maximum.x - minimum.x, maximum.y - minimum.y)
+    wrong = []
+    for package in library.find_package_referencers_for_asset(path, load_assets_to_confirm=True):
+        instance = library.load_asset(str(package))
+        if not isinstance(instance, ue.MaterialInstanceConstant):
+            continue
+        bounds = ue.MaterialEditingLibrary.get_material_instance_vector_parameter_value(instance, 'MaskBounds')
+        if any(abs(have - want) > 0.01 for have, want in zip((bounds.r, bounds.g, bounds.b, bounds.a), expected)):
+            wrong.append(f'{instance.get_path_name()} {bounds.r},{bounds.g},{bounds.b},{bounds.a}')
+    if wrong:
+        raise RuntimeError(f"Mask bounds differ from the detail bounds {expected}; nothing was changed: {'; '.join(wrong)}")
+
+
+def refresh_course_mask(definition):
+    """Re-bake, in place, the rough mask the terrain's default ground samples, from the definition's current outlines,
+    then check that every play outline is solid rough. The instances keep their bounds. Ground without a mask of its own
+    (the shared white one) is left alone. Returns the number of outline points checked."""
+    import savanna_layout
+    material = definition.default_surface.material
+    mask = (ue.MaterialEditingLibrary.get_material_instance_texture_parameter_value(material, 'CourseMask')
+            if isinstance(material, ue.MaterialInstanceConstant) else None)
+    path = mask.get_path_name().split('.')[0] if mask else s.WHITE_MASK
+    if path == s.WHITE_MASK:
+        return 0
+    check_mask_bounds(definition, path)
+    mount, _, relative = path.strip('/').partition('/')
+    folder, name = relative.rsplit('/', 1)
+    content = PROJECT / 'Content' if mount == 'Game' else PROJECT / 'Plugins' / mount / 'Content'
+    # The mask keeps the generator that owns it.
+    with s.course_helpers('/' + mount, content, ue.EditorAssetLibrary.get_metadata_tag(mask, 'Generator')) as helpers:
+        # Refuse before course_mask overwrites the source, so a refused import leaves source and texture matching.
+        helpers.check_owned(path)
+        _, minimum, maximum = course_mask(definition, folder, name, savanna_layout.COURSE_MASK_TEXEL_M)
+    outlines = play_outlines(definition)
+    texels, width, height = mask_values(name)
+    uncovered = savanna_layout.mask_shortfall(texels, outlines, (minimum.x, minimum.y), (maximum.x, maximum.y), width, height)
+    if uncovered:
+        raise RuntimeError(f'The rebuilt rough mask leaves {len(uncovered)} play outline points uncovered, '
+                           f'first at {uncovered[0]}')
+    return sum(len(outline) for outline in outlines)
 
 
 def apply_rough_underlay(instance):

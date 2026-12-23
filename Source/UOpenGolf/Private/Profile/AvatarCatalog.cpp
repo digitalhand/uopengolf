@@ -10,7 +10,7 @@ namespace AvatarCatalog
 {
     namespace
     {
-        // Ids match the manifest in Plugins/OpenGolfSavanna/Scripts/FetchFluentEmoji.py.
+        // Ids match the manifest in Assets/Scripts/FetchFluentEmoji.py.
         constexpr FAvatar Avatars[] = {
             {TEXT("Golfer"), TEXT("Golfer")},
             {TEXT("Flag"), TEXT("Flag in Hole")},
@@ -37,7 +37,7 @@ namespace AvatarCatalog
             {TEXT("LongHitter"), TEXT("Long Hitter")},
             {TEXT("HoleInOne"), TEXT("Hole-in-One")},
         };
-        const TCHAR* const Folder = TEXT("/OpenGolfSavanna/UI/Avatars");
+        const TCHAR* const Folder = TEXT("/Game/UOpenGolf/UI/Avatars");
     } // namespace
 
     TConstArrayView<FAvatar> All() { return Avatars; }
@@ -62,13 +62,24 @@ namespace AvatarCatalog
 
     UTexture2D* LoadTexture(const FAvatar& Avatar)
     {
+        return LoadTexture(Avatar, [](const FSoftObjectPath& Path) { return Path.TryLoad(); });
+    }
+
+    UTexture2D* LoadTexture(const FAvatar& Avatar, TFunctionRef<UObject*(const FSoftObjectPath&)> Load)
+    {
         // Weak, so nothing is held past the object system's shutdown; widgets keep what they show alive.
         static TMap<const FAvatar*, TWeakObjectPtr<UTexture2D>> Loaded;
+        // A texture that is not there is looked for once: menus ask for the avatar every time they are drawn.
+        static TSet<const FAvatar*> Missing;
         if (UTexture2D* Known = Loaded.FindRef(&Avatar).Get())
             return Known;
-        UTexture2D* Texture = Cast<UTexture2D>(TexturePath(Avatar).TryLoad());
+        if (Missing.Contains(&Avatar))
+            return nullptr;
+        UTexture2D* Texture = Cast<UTexture2D>(Load(TexturePath(Avatar)));
         if (Texture)
             Loaded.Add(&Avatar, Texture);
+        else
+            Missing.Add(&Avatar);
         return Texture;
     }
 } // namespace AvatarCatalog

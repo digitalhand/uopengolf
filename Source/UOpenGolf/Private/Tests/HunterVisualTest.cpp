@@ -9,6 +9,7 @@
 // spots given in its layout's metres, such as where a bunker meets the rough's edge.
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Camera/CameraActor.h"
+#include "TestCourses.h"
 #include "TestMaps.h"
 #include "Camera/CameraComponent.h"
 #include "Editor.h"
@@ -31,6 +32,7 @@
 #include "Serialization/BulkDataScopedLock.h"
 #include "ShaderCompiler.h"
 #include "Tests/AutomationEditorCommon.h"
+#include "TextureResource.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
 #include "UOpenGolfRange.h"
@@ -38,7 +40,7 @@
 
 namespace HunterVisualTestDetail
 {
-    const TCHAR* const CoursePath = TEXT("/HunterRanch/Course/DA_HunterRanch.DA_HunterRanch");
+    const TCHAR* const CoursePath = TestCourses::HunterPath;
     const TCHAR* const CampestrePath = TEXT("/CampestreSanJose/Course/DA_CampestreSanJose.DA_CampestreSanJose");
     constexpr int32 FramesPerView = 20;
     constexpr double PanCmPerFrame = 5;

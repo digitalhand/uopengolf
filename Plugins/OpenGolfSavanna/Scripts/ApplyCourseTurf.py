@@ -9,16 +9,25 @@ First bake the field outside Unreal, then run this in the editor:
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --remove-preview
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --blades
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --remove-blades
+    py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --bake-blades
 
 It opens the course map, checks the field was baked from the built outlines, and writes everything under
 /<Course>/Turf. The shared /OpenGolfSavanna/CutTurf assets are only read. The ground squares take the new presets
 when build_course.py rebuilds the course with the site recipe's "turf" block.
 
---blades bakes Training's blades (course_turf.BLADE_PRESETS) over the whole course with the course's own blade
-materials, one actor per 64 m square in the map's Terrain/CourseTurf folder, and saves the map. The range's 3D grass
-switch hides them. Run it after the turf assets exist, and again after every full course rebuild, which makes a new
-map, or after a Course Designer edit, which rebuilds a square's ground but not its blades. --remove-blades takes them
-out.
+--blades gives the course Training's blades (course_turf.BLADE_PRESETS) with its own blade materials, as its site
+recipe's turf "blades" says (course_recipe_turf.blades), and saves the map:
+
+- "runtime": the terrain area keeps the presets and materials, and the game places the blades by 64 m square round
+  the camera, the ball and the hole while it runs (FOpenGolfTurfStreamer), so the map holds none. Any baked blades are
+  taken out. build_course.py sets them itself, and a Course Designer edit needs nothing more: the blades follow the
+  ground as it is.
+- "baked" (the default, and a practice range's only choice): one actor per 64 m square in the map's
+  Terrain/CourseTurf folder, as Training's are. Run it after the turf assets exist, and again after every full course
+  rebuild, which makes a new map, or after a Course Designer edit, which rebuilds a square's ground but not its blades.
+
+The range's 3D grass switch hides either. --remove-blades takes the baked ones out; --bake-blades bakes them whatever
+the recipe says, to compare the two.
 
 --preview-hole places the same blades around one hole only, as instanced actors in the map's TurfPreview folder.
 --remove-preview takes them out again. A course rebuild also removes them.
@@ -49,13 +58,12 @@ PREVIEW_RADIUS_M = 70
 
 def built_spec(definition):
     """The field outlines of the open course's terrain, named as build_course.py names its regions."""
-    regions = []
-    for region in definition.get_editor_property('regions'):
-        surface = turf.region_surface(str(region.get_editor_property('name')))
-        if surface in turf.FIELD_SURFACES:
-            regions.append({'surface': turf.FIELD_SURFACES[surface],
-                            'outline': [[p.x, p.y] for p in region.get_editor_property('outline_m')]})
-    return {'default_surface': 'ROUGH', 'regions': regions}
+    drawn = [(str(region.get_editor_property('name')), [[p.x, p.y] for p in region.get_editor_property('outline_m')])
+             for region in definition.get_editor_property('regions')]
+    drawn = [(turf.region_surface(name), outline) for name, outline in drawn if '|' in name]
+    regions = [{'surface': turf.FIELD_SURFACES[surface], 'outline': outline} for surface, outline in drawn
+               if surface in turf.FIELD_SURFACES]
+    return turf.with_cuts({'default_surface': 'ROUGH', 'regions': regions}, drawn)
 
 
 def open_area(course):
@@ -193,11 +201,41 @@ def blade_inputs(course):
     return presets, remap
 
 
+def blade_mode(course):
+    """How the course's blades are made, from its committed site recipe: "baked" or "runtime"."""
+    return turf.blade_mode(turf.recipe(course))
+
+
+def set_runtime_blades(course, area):
+    """The course's blade presets and materials on its terrain area, for the game to place the blades round play
+    (AOpenGolfTerrainArea::TurfPresets). The map references them, so they cook with it."""
+    presets, remap = blade_inputs(course)
+    area.set_editor_property('turf_presets', presets)
+    area.set_editor_property('turf_materials', remap)
+
+
+def runtime_blades(course):
+    """The blades placed while playing: the area takes the presets, and baked blades come out. Saves the map."""
+    area = open_area(course)
+    set_runtime_blades(course, area)
+    removed = ue.OpenGolfTerrainBuilder.remove_course_turf(area)
+    _save_map()
+    ue.log(f'OPEN_GOLF_COURSE_TURF_RUNTIME {course}: {len(area.turf_presets)} presets, {removed} baked actors removed')
+    return removed
+
+
+def place_blades(course):
+    """The course's blades as its recipe says; a sentence for a report."""
+    if blade_mode(course) == 'runtime':
+        removed = runtime_blades(course)
+        return f'Blades placed while playing; {removed} baked actors removed (map saved).'
+    count, actors = blades(course)
+    return f'Blades baked again: {count} instances in {actors} actors (map saved).'
+
+
 def preview(course, number):
     """Training's blades round one hole, with the course's blade materials, saved in the map's TurfPreview folder."""
-    import ApplyTrainingTurf
     area = open_area(course)
-    ApplyTrainingTurf.presets()  # Training's grass presets in full, with the edge overlap of 2026-12-01.
     presets, remap = blade_inputs(course)
     result = ue.OpenGolfTerrainBuilder.place_turf_preview(area, presets, remap, hole_path(course, number),
                                                           PREVIEW_RADIUS_M, f'TurfPreview/Hole_{number:02d}')
@@ -218,10 +256,24 @@ def remove_preview(course):
 
 
 def blades(course):
-    """Training's blades over the whole course, baked into the map as Training's are, one actor per 64 m square."""
+    """Training's blades over the whole course, baked into the map as Training's are, one actor per 64 m square. A
+    practice range's grow on its own surfaces only (course_turf.blade_regions)."""
     area = open_area(course)
     presets, remap = blade_inputs(course)
-    result = ue.OpenGolfTerrainBuilder.place_course_turf(area, presets, remap, turf.BLADES_FOLDER)
+    own = turf.blade_regions(turf.built_layout(course))
+    # Never both: the game would place a second layer over the baked one.
+    area.set_editor_property('turf_presets', [])
+    area.set_editor_property('turf_materials', {})
+    definition = area.definition
+    every = list(definition.get_editor_property('regions'))
+    try:
+        # The placement reads the terrain's regions, so for its run the terrain holds only the range's own.
+        if own is not None:
+            definition.set_editor_property('regions', [r for r in every if str(r.get_editor_property('name')) in own])
+        result = ue.OpenGolfTerrainBuilder.place_course_turf(area, presets, remap, turf.BLADES_FOLDER)
+    finally:
+        if own is not None:
+            definition.set_editor_property('regions', every)
     # Unreal Python returns the out values, or None when the function returns false.
     if not result:
         raise RuntimeError(f'Course turf failed and the previous blades were kept: {result}')
@@ -245,6 +297,7 @@ if __name__ == '__main__':
     action.add_argument('--preview-hole', type=int)
     action.add_argument('--remove-preview', action='store_true')
     action.add_argument('--blades', action='store_true')
+    action.add_argument('--bake-blades', action='store_true')
     action.add_argument('--remove-blades', action='store_true')
     args = parser.parse_args()
     if args.preview_hole:
@@ -252,6 +305,8 @@ if __name__ == '__main__':
     elif args.remove_preview:
         remove_preview(args.course)
     elif args.blades:
+        ue.log(place_blades(args.course))
+    elif args.bake_blades:
         blades(args.course)
     elif args.remove_blades:
         remove_blades(args.course)
