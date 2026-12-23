@@ -213,11 +213,10 @@ checks locally.
 If you change a workflow:
 
 - Never add `pull_request` or `pull_request_target` triggers to a workflow that uses the
-  self-hosted `ue-5.9` runners. A fork could run code on the maintainer's machine.
+  self-hosted runners. A fork could run code on the maintainer's machine.
 - Pin third-party actions to a full commit SHA.
 - Give jobs the least permissions they need.
-- Run [`actionlint`](https://github.com/rhysd/actionlint) on changed workflows. It reads
-  `.github/actionlint.yaml`, which declares the custom `ue-5.9` runner label.
+- Run [`actionlint`](https://github.com/rhysd/actionlint) on changed workflows.
 
 ## Reporting bugs
 

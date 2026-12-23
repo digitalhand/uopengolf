@@ -15,8 +15,8 @@ each action on the same ref; a dual-boot machine can do this at different times.
 | Job | Runs on | What it does |
 | --- | --- | --- |
 | Version | GitHub-hosted Ubuntu | Runs the release-script unit tests and works out the version from the ref; an invalid tag fails here |
-| Linux package | Self-hosted, labels `self-hosted, Linux, X64, ue-5.9` | Stamps the version, runs `Assets/Scripts/ue.sh package` (build, cook, stage, 60 s start check), builds the `.deb` and `.rpm` with `Assets/Installer/build_deb.py` and `build_rpm.py` and archives the result |
-| Windows package | Self-hosted, labels `self-hosted, Windows, X64, ue-5.9` | The same with `Assets/Scripts/ue.ps1 Package`, plus the installer from `Assets/Installer/build_installer.ps1` |
+| Linux package | Self-hosted, labels `self-hosted, Linux, X64` | Stamps the version, runs `Assets/Scripts/ue.sh package` (build, cook, stage, 60 s start check), builds the `.deb` and `.rpm` with `Assets/Installer/build_deb.py` and `build_rpm.py` and archives the result |
+| Windows package | Self-hosted, labels `self-hosted, Windows, X64` | The same with `Assets/Scripts/ue.ps1 Package`, plus the installer from `Assets/Installer/build_installer.ps1` |
 | Stage release (Linux, Windows) | GitHub-hosted Ubuntu | Tags only, one per platform, as soon as that platform's package succeeds: creates the tag's unpublished release if needed and uploads that platform's archives with `Assets/Scripts/stage_release.sh` |
 | Publish course pack (Linux, Windows) | GitHub-hosted Ubuntu, environment `course-publish` | Tags only: uploads the platform's [course pack](#course-packs) to the course host through GitHub OIDC and checks it through CloudFront |
 | Install course from the live host (Linux, Windows) | The platform's self-hosted runner | Tags only, after publishing: installs and plays the course with the packaged game, from the live host |
@@ -40,7 +40,7 @@ to the course host.
 Register one runner per OS on this repository: Settings → Actions → Runners → **New
 self-hosted runner**. Follow GitHub's download and `config` steps, then:
 
-1. When `config` asks for extra labels, enter `ue-5.9`. GitHub adds `self-hosted`, the OS
+1. When `config` asks for extra labels, press Enter to skip. GitHub adds `self-hosted`, the OS
    and `X64` itself. Use a current runner release: the workflow's actions need Node 24.
 2. Create a `.env` file in the runner folder with the engine location, for example
    `UE_ROOT=/path/to/UE_5.9` on Linux. On Windows, `UE_ROOT` is optional when the
@@ -90,7 +90,7 @@ whatever its workflow asks, so:
 
 - Both package workflows start only from **Run workflow**, which needs write access. Never
   add `pull_request` or `pull_request_target` triggers to it, or to any workflow that uses
-  the `ue-5.9` runners: a fork could change the workflow in its pull request and run code
+  the self-hosted runners: a fork could change the workflow in its pull request and run code
   on your machine.
 - In both the organization and the repository settings, go to Settings → Actions →
   General. In the fork pull request approval setting, choose the option that requires

@@ -41,7 +41,7 @@ jobs:
             Plugins/OpenGolfSavanna/Content/Water
             Docs/CourseDesign/map_building_standard.md
       - name: Test release scripts
-        run: python3 -B -m unittest Assets.Scripts.test_project_version Assets.Scripts.test_check_package_start Assets.Scripts.test_check_package_runner Assets.Scripts.test_course_catalog Assets.Scripts.test_package_course Assets.Scripts.test_publish_course Assets.Scripts.test_check_course_install Plugins.OpenGolfCourse.Scripts.test_map_building_standard
+        run: python3 -B -m unittest Assets.Scripts.test_project_version Assets.Scripts.test_check_package_start Assets.Scripts.test_check_package_runner Assets.Scripts.test_course_catalog Assets.Scripts.test_package_course Assets.Scripts.test_publish_course Assets.Scripts.test_check_course_install Assets.Scripts.test_course_release Plugins.OpenGolfCourse.Scripts.test_map_building_standard
       - name: Resolve version
         id: version
         # A tag that is not vX.Y.Z[-prerelease] fails here, before any runner is used.
@@ -50,7 +50,7 @@ jobs:
   package-windows:
     name: Windows package
     needs: prepare
-    runs-on: [self-hosted, Windows, X64, ue-5.9]
+    runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 180
     concurrency:
       group: package-windows
@@ -299,7 +299,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.prepare.outputs.is_release == 'true' && needs.package-windows.result == 'success' &&
       (needs.publish-course-windows.result == 'success' || needs.package-windows.outputs.course_skip == 'true') }}
-    runs-on: [self-hosted, Windows, X64, ue-5.9]
+    runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 45
     # No concurrency group: a pending job in package-windows would be cancelled by a later package run.
     defaults:
