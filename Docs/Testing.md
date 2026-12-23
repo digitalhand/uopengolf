@@ -17,6 +17,7 @@ Set `UE_ROOT` and run from the repository root:
 
 ```bash
 bash Assets/Scripts/ue.sh build
+bash Assets/Scripts/ue.sh build --config DebugGame   # only for the DebugGame editor
 bash Assets/Scripts/ue.sh smoke
 bash Assets/Scripts/ue.sh test --filter UOpenGolf.Range.AutoReset
 ```

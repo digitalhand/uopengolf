@@ -3,24 +3,27 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash Assets/Scripts/ue.sh {build|editor|run|smoke|test|package|projectfiles|compilecommands} [--engine-root PATH] [--target editor|game] [--timeout SECONDS] [--filter TEST.PREFIX] [--release-version NAME]"
+    echo "Usage: bash Assets/Scripts/ue.sh {build|editor|run|smoke|test|package|projectfiles|compilecommands} [--engine-root PATH] [--target editor|game] [--config Development|DebugGame] [--timeout SECONDS] [--filter TEST.PREFIX] [--release-version NAME]"
 }
 
 action="${1:-build}"
 if [[ $# -gt 0 ]]; then shift; fi
 engine_root="${UE_ROOT:-}"
 target=editor
+# build only: DebugGame keeps project modules unoptimized for the debugger.
+config=""
 timeout_seconds=600
 filter=UOpenGolf
 # package only: also record the cook as a release version, which course packs are cooked against.
 release_version=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --engine-root|--target|--timeout|--filter|--release-version)
+        --engine-root|--target|--config|--timeout|--filter|--release-version)
             [[ $# -ge 2 ]] || { usage; exit 2; }
             case "$1" in
                 --engine-root) engine_root="$2" ;;
                 --target) target="$2" ;;
+                --config) config="$2" ;;
                 --timeout) timeout_seconds="$2" ;;
                 --filter) filter="$2" ;;
                 --release-version) release_version="$2" ;;
@@ -31,6 +34,11 @@ while [[ $# -gt 0 ]]; do
 done
 case "$action" in build|editor|run|smoke|test|package|projectfiles|compilecommands) ;; *) usage; exit 2 ;; esac
 case "$target" in editor|game) ;; *) usage; exit 2 ;; esac
+if [[ -n "$config" ]]; then
+    [[ "$action" == build ]] || { echo '--config only applies to build.' >&2; exit 2; }
+    case "$config" in Development|DebugGame) ;; *) usage; exit 2 ;; esac
+fi
+config="${config:-Development}"
 [[ "$timeout_seconds" =~ ^[1-9][0-9]*$ ]] && (( timeout_seconds <= 3600 )) || { echo 'Timeout must be 1..3600 seconds.' >&2; exit 2; }
 [[ "$filter" =~ ^[A-Za-z0-9_.]+$ ]] || { echo 'Filter must be an automation test name prefix.' >&2; exit 2; }
 if [[ -n "$release_version" ]]; then
@@ -64,8 +72,10 @@ case "$action" in
     build)
         build_target=UOpenGolfEditor
         [[ "$target" != game ]] || build_target=UOpenGolf
-        bash "$build" "$build_target" Linux Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE \
-            "-Log=$project_root/Saved/Logs/Build-$target.log"
+        log_name="Build-$target"
+        [[ "$config" == Development ]] || log_name="$log_name-$config"
+        bash "$build" "$build_target" Linux "$config" "-Project=$project" -WaitMutex -NoHotReloadFromIDE \
+            "-Log=$project_root/Saved/Logs/$log_name.log"
         ;;
     package)
         # Development package in Packaged/Linux, then a headless start check of the packaged game.

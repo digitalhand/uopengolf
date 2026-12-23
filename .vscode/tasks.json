@@ -27,6 +27,19 @@
       "problemMatcher": "$msCompile"
     },
     {
+      "label": "uopengolf: build editor (DebugGame)",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/Assets/Scripts/ue.sh", "build", "--config", "DebugGame"],
+      "windows": {
+        "command": "powershell.exe",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/Assets/Scripts/ue.ps1", "Build", "-Configuration", "DebugGame"]
+      },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": "$msCompile"
+    },
+    {
       "label": "uopengolf: generate VS Code project",
       "type": "process",
       "command": "bash",

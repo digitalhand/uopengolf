@@ -65,6 +65,7 @@ machine's absolute engine and project paths. Git ignores it; it is not part of a
 | Action | Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File` | Linux: `bash` |
 | --- | --- | --- |
 | Build Development Editor | `Assets/Scripts/ue.ps1 Build` | `Assets/Scripts/ue.sh build` |
+| Build DebugGame Editor | `Assets/Scripts/ue.ps1 Build -Configuration DebugGame` | `Assets/Scripts/ue.sh build --config DebugGame` |
 | Open editor | `Assets/Scripts/ue.ps1 Editor` | `Assets/Scripts/ue.sh editor` |
 | Run through editor executable in game mode | `Assets/Scripts/ue.ps1 Run` | `Assets/Scripts/ue.sh run` |
 | Run headless startup smoke test | `Assets/Scripts/ue.ps1 Smoke` | `Assets/Scripts/ue.sh smoke` |
@@ -279,7 +280,8 @@ Do not force-add them to the repository.
 The engine directory must be writable for project generation. Historical platform
 evidence is recorded in [phase status](PhasesStatus.md).
 On Linux, the generated workspace has `cppdbg` launch entries that use gdb;
-the **DebugGame** editor keeps project modules unoptimized for stepping. To display
+the **DebugGame** editor keeps project modules unoptimized for stepping. A local DebugGame launch entry
+should use the tracked `uopengolf: build editor (DebugGame)` task as its `preLaunchTask`. To display
 `FString`, `TArray` and `FName` readably, add a gdb setup command that runs
 `python import sys, gdb.printing; sys.path.insert(0, '<UE_ROOT>/Engine/Extras/GDBPrinters'); from UEPrinters import register_ue_printers; register_ue_printers(None)`
 (the `gdb.printing` import is required). Folder-level `.vscode/tasks.json` and
