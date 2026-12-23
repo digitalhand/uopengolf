@@ -68,9 +68,13 @@ bool FAssetNamesTest::RunTest(const FString& Parameters)
         return false;
 
     const TMap<FString, FRule> Known = Rules();
-    for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Cases->Values)
-        if (Field.Key != TEXT("about") && Field.Key != TEXT("constants"))
-            TestTrue(FString::Printf(TEXT("The C++ follows the shared rule %s"), *Field.Key), Known.Contains(Field.Key));
+    for (const auto& Field : Cases->Values)
+    {
+        // UE 5.9 keys JSON fields by TSharedString; compare and look up as FString.
+        const FString Key(Field.Key.ToView());
+        if (Key != TEXT("about") && Key != TEXT("constants"))
+            TestTrue(FString::Printf(TEXT("The C++ follows the shared rule %s"), *Key), Known.Contains(Key));
+    }
 
     int32 Checked = 0;
     for (const TPair<FString, FRule>& Rule : Known)
