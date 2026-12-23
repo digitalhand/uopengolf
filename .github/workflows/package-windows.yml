@@ -35,6 +35,10 @@ jobs:
             Assets/Data/CourseDesign
             Plugins/OpenGolfCourse/Scripts/build_course.py
             Plugins/OpenGolfSavanna/Scripts/savanna_hole.py
+            Plugins/OpenGolfSavanna/Content/CutTurf/Materials
+            Plugins/OpenGolfSavanna/Content/Props/TeeMarker
+            Plugins/OpenGolfSavanna/Content/Trees/BlueOak01
+            Plugins/OpenGolfSavanna/Content/Water
             Docs/CourseDesign/map_building_standard.md
       - name: Test release scripts
         run: python3 -B -m unittest Assets.Scripts.test_project_version Assets.Scripts.test_check_package_start Assets.Scripts.test_check_package_runner Assets.Scripts.test_course_catalog Assets.Scripts.test_package_course Assets.Scripts.test_publish_course Assets.Scripts.test_check_course_install Plugins.OpenGolfCourse.Scripts.test_map_building_standard
