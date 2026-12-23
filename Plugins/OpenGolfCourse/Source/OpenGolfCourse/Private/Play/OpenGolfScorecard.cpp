@@ -50,7 +50,7 @@ namespace OpenGolfPlay
         // A penalty puts the ball back where it was hit: still on the green when it was putted from there.
         if (!bPenalty || !bFromGreen)
             Hole.bOnGreen = !bPenalty && Surface == EOpenFairwaySurface::Green;
-        if (Hole.Score.Strokes == 1 && (Hole.Score.Par == 4 || Hole.Score.Par == 5))
+        if (Hole.Score.Strokes == 1 && IsDrivingHole(Hole.Score.Par))
         {
             Hole.bDriveAttempt = true;
             Hole.bFairway = !bPenalty && bMeasured && Surface == EOpenFairwaySurface::Fairway;

@@ -10,7 +10,7 @@ namespace OpenGolfPlay { struct FOpenGolfRoundPlayer; }
 
 /**
  * The built-in player avatars: Fluent Emoji 3D images (MIT, Microsoft), fetched by
- * Plugins/OpenGolfSavanna/Scripts/FetchFluentEmoji.py and imported by ImportAvatars.py beside it. See the plugin's NOTICE.md.
+ * Assets/Scripts/FetchFluentEmoji.py and imported by ImportAvatars.py beside it. See THIRD_PARTY_NOTICES.md.
  */
 namespace AvatarCatalog
 {
@@ -28,7 +28,7 @@ namespace AvatarCatalog
     const FAvatar* Find(const FString& Id);
     /** Shown when there is neither a pick nor an account picture. */
     const FAvatar& Default();
-    /** /OpenGolfSavanna/UI/Avatars/T_Avatar_<Id>.T_Avatar_<Id> */
+    /** /Game/UOpenGolf/UI/Avatars/T_Avatar_<Id>.T_Avatar_<Id> */
     FSoftObjectPath TexturePath(const FAvatar& Avatar);
     /** The avatar's texture, loaded on first use; null when it was not imported, which is not looked for again. */
     UTexture2D* LoadTexture(const FAvatar& Avatar);

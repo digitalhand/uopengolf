@@ -7,12 +7,12 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 
 const FName AOpenGolfSurfaceBoundary::RoughTag(TEXT("rough"));
 #if WITH_EDITOR
 AOpenGolfSurfaceBoundary::FOnBoundaryEdited AOpenGolfSurfaceBoundary::OnBoundaryEdited;
+AOpenGolfSurfaceBoundary::FOnRebuildRequested AOpenGolfSurfaceBoundary::OnRebuildRequested;
 #endif
 
 namespace
@@ -147,9 +147,7 @@ void AOpenGolfSurfaceBoundary::MarkDrawnFromStandard()
 void AOpenGolfSurfaceBoundary::RebuildTrainingSurfaces()
 {
 #if WITH_EDITOR
-    const FString Script = FPaths::ConvertRelativePathToFull(FPaths::ProjectPluginsDir() / TEXT("OpenGolfSavanna/Scripts/TrainingSplines.py"));
-    if (GEngine && GetWorld() && !GetWorld()->IsGameWorld())
-        GEngine->Exec(GetWorld(), *FString::Printf(TEXT("py \"%s\""), *Script));
+    OnRebuildRequested.Broadcast(this);
 #endif
 }
 

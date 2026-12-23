@@ -66,6 +66,13 @@ class PackageStartLogTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "uncooked content"):
                     validate_start_log(self.path)
 
+    def test_rejects_an_uncooked_shared_asset(self):
+        """UOpenGolfSharedAssets preloads the target rings' and green grid's materials, which warn nowhere else."""
+        self.write(INIT + LOADED + "LogOpenGolfSharedAssets: Warning: Shared asset /Game/UOpenGolf/Effects/M_TargetRingLine."
+                   "M_TargetRingLine did not load: it is missing, or the cook left it out.\n")
+        with self.assertRaisesRegex(ValueError, "uncooked content"):
+            validate_start_log(self.path)
+
     def test_rejects_other_map(self):
         self.write(INIT + "LogLoad: Took 0.41 seconds to LoadMap(/Game/Other)\n")
         with self.assertRaises(ValueError):

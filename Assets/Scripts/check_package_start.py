@@ -12,12 +12,14 @@ CRASH_MARKERS = ("Fatal error", "Assertion failed", "Unhandled Exception", "appE
 # - the wind HUD (AUOpenGolfHUD::RefreshTheme);
 # - FXS_WaterSplash and the Water plugin's ripple simulation (UOpenGolfWaterEffects), including a cooked simulation
 #   whose Blueprint fields no longer match the names the game sets;
-# - the Training golf bag's mesh (ATrainingGolfBag::LoadMesh).
+# - the Training golf bag's mesh (ATrainingGolfBag::LoadMesh);
+# - whatever UOpenGolfSharedAssets preloads as the game starts, the target rings' and green grid's materials among them.
 MISSING_CONTENT_MARKERS = (
     "Wind indicator widget",
     "water entries will not splash",
     "water entries will splash without rings",
     "No golf bag mesh at",
+    "LogOpenGolfSharedAssets: Warning: Shared asset",
 )
 
 

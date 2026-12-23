@@ -8,12 +8,14 @@
   declare OpenFairway surfaces through physical materials; it also has a waving flagstick,
   a marked golf ball and turf grass, with editable Blender sources.
 - [`OpenGolfSavanna/`](OpenGolfSavanna/README.md): the shared open-licence art every course uses: cut turf, desert
-  ground, trees, tee markers, pond water and the player avatars.
+  ground, trees, tee markers and pond water.
 - [`OpenGolfEnvironment/`](OpenGolfEnvironment/README.md): reusable sun, sky, clouds and morning mist.
 - [`OpenGolfOnline/`](OpenGolfOnline/Docs/Integration.md): sign-in, secure sessions and the shared player API; see
   also [Shared accounts](../Docs/OnlineIntegration.md).
 - [`OpenGameUpdate/`](OpenGameUpdate/README.md): in-game updates from GitHub Releases (check, verified
   download, installer start). No UI or game code; the game draws the update screen.
+- `OpenHash/`: SHA-256 of memory and of files (`OpenHash/Sha256.h`), the engine having no portable one. The game
+  updates check their installers with it, and course packs their files.
 - `OpenGolfLinuxDLSS/`: the native Vulkan DLSS backend for Linux. It links NVIDIA's SDK only when
   `UOPENGOLF_DLSS_SDK` points at it; otherwise the Linux build offers TSR only (see
   [Runner setup](../Docs/Releases.md#runner-setup)).

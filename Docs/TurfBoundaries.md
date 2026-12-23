@@ -94,6 +94,10 @@ regeneration isn't retried until you change a boundary again.
 - **Auto Regenerate** turns automatic regeneration off. Rebuild Training Surfaces still works.
 - **Delay Seconds** sets how long to wait after an edit.
 
+**Which script.** The boundaries belong to the shared course plugin, so the project names the script that redraws the
+turf: `RegenerationScript` under `[/Script/OpenGolfCourseEditor.OpenGolfBoundaryEditorSubsystem]` in
+`Config/DefaultEditor.ini`, relative to `Plugins`. It is Training's `OpenGolfSavanna/Scripts/TrainingSplines.py`.
+
 ## Create a boundary
 
 - **Duplicate.** The easiest way is to duplicate a boundary of the kind you want and reshape the copy. Select it, then
@@ -184,7 +188,8 @@ step.
 
 ## Rebuild Training Surfaces
 
-**Rebuild Training Surfaces** is in the Details panel of any boundary. It runs a full rebuild:
+**Rebuild Training Surfaces** is in the Details panel of any boundary. Once no edit is under way and the delay has
+passed, it runs a full rebuild:
 
 1. It backs up the map and terrain definition to `Saved/TerrainBackups`.
 2. It adds a tee box on the level tee if the map has none.

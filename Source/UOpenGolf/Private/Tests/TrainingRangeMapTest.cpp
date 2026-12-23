@@ -24,6 +24,7 @@
 #include "Training/TrainingSession.h"
 #include "UOpenGolfBall.h"
 #include "UOpenGolfGameMode.h"
+#include "ShotCameraComponent.h"
 #include "UOpenGolfPlayerController.h"
 #include "UOpenGolfRange.h"
 
@@ -153,7 +154,7 @@ namespace TrainingRangeMapTestDetail
                 Test.TestFalse(TEXT("...but plays down the range"), Mode->HasCupInPlay());
                 Test.TestEqual(TEXT("...straight"), Player->GetAimYaw(), 0.f, 1e-3f);
                 Test.TestEqual(TEXT("...which the aim reads as on line"), Player->GetAimOffsetDeg(), 0.f, 1e-3f);
-                Test.TestFalse(TEXT("...with the full-shot view"), Player->IsShortGameView());
+                Test.TestFalse(TEXT("...with the full-shot view"), Player->GetShotCamera()->IsShortGameView());
             }
             if (Place(TEXT("Out on the range"), 120, -20))
             {
@@ -167,7 +168,7 @@ namespace TrainingRangeMapTestDetail
                 const FVector ToCup = Cup - Mode->GetBall()->GetActorLocation();
                 Test.TestEqual(TEXT("The putt is aimed at the cup"), double(Player->GetAimYaw()),
                     FMath::RadiansToDegrees(FMath::Atan2(ToCup.Y, ToCup.X)), .1);
-                Test.TestTrue(TEXT("The putting view is on"), Player->IsShortGameView());
+                Test.TestTrue(TEXT("The putting view is on"), Player->GetShotCamera()->IsShortGameView());
             }
             Mode->ResetBallToTee();
         }

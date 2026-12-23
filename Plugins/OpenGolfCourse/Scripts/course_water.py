@@ -28,6 +28,7 @@ import unreal as ue
 
 import asset_naming as names
 import course_assets as assets
+from course_constants import DROP_DRAG_PER_S, GRAVITY_CM_S2, TILE_M
 import course_corrections
 from course_coordinates import unreal_xy
 import layout_snapshot
@@ -53,10 +54,6 @@ SPHERE = "/Engine/BasicShapes/Sphere.Sphere"
 SPHERE_RADIUS_CM = 50.0
 # The froth's plane is 100 cm across at scale 1 (User.FoamScale).
 PLANE = "/Engine/BasicShapes/Plane.Plane"
-# The drops fly under these, as OpenGolfSplash::GravityCmS2 and DropDragPerS (OpenGolfWaterEffects.h) work out where and
-# when they land for the ripple simulation's drop splashes: change both together.
-GRAVITY_CM_S2 = 981.0
-DROP_DRAG_PER_S = 0.6
 # A steady per-drop random from its id (the classic shader hash), as an expression can hold no random of its own.
 DROP_RANDOM = "frac(sin(float(Particles.UniqueID) * 12.9898) * 43758.5453)"
 # The crown's cone: up, leaning the way the ball travels, further for a ball coming in flatter.
@@ -172,8 +169,6 @@ def set_outline(body, outline_cm):
     body.fit_level_to_banks()
 
 
-# OpenGolfTerrainTiles::TileM: an imported course's ground is built in squares of this size, in terrain-local metres.
-TILE_M = 64.0
 # Rebuild a square that comes this close to a bed, so the squares either side of its edge agree.
 TILE_REACH_M = 2.0
 
@@ -427,6 +422,7 @@ def splash():
         edit.set(name, "ParticleSpawnScript", "InitializeParticle", "Mesh Uniform Scale Max", radius[1] / SPHERE_RADIUS_CM)
         edit.cone(name, axis, angle, inner)
         edit.speed(name, speed, slowest)
+        # OpenGolfSplash works out from the same gravity and drag where and when these drops land.
         edit.air(name, GRAVITY_CM_S2, DROP_DRAG_PER_S)
         # Drops, not paint: the engine sphere in the glassy water material, stretched a little along its flight.
         edit.no_sprite_stretch(name)

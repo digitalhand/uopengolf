@@ -716,7 +716,8 @@ bool UOpenGolfTerrainBuilder::PatchCourseGrass(AOpenGolfTerrainArea* Area, const
             }
         }
         if (Total > UOpenGolfTerrainDefinition::MaxScatterPoints)
-            return Skip(FString::Printf(TEXT("%s would exceed 100,000 tiles"), *Preset->GetName()));
+            return Skip(FString::Printf(TEXT("%s would exceed %s tiles"), *Preset->GetName(),
+                *FString::FormatAsNumber(UOpenGolfTerrainDefinition::MaxScatterPoints)));
     }
 
     // Apply: an actor or component where a job or mesh had none, then the swap in each component.

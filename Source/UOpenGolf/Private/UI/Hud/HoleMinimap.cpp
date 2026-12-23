@@ -7,6 +7,7 @@
 #include "OpenGolfOutOfBounds.h"
 #include "OpenGolfSettings.h"
 #include "OpenGolfTerrain.h"
+#include "BallPlacementComponent.h"
 #include "UI/Common/HudPen.h"
 #include "UI/Common/HudToolTip.h"
 #include "UI/Hud/HoleMapOverlay.h"
@@ -29,7 +30,7 @@ void SHoleMinimap::Construct(const FArguments& Args)
 #endif
     Aerial.DrawAs = ESlateBrushDrawType::Image;
     if (Controller.IsValid())
-        Controller->SetHoleMap(SharedThis(this));
+        Controller->GetBallPlacement()->SetHoleMap(SharedThis(this));
 }
 
 const AUOpenGolfGameMode* SHoleMinimap::GetMode() const
@@ -84,7 +85,7 @@ void SHoleMinimap::UpdatePlacementPreview()
     PlacementPreview.Reset();
     // The controller's own preview, which with the pointer here is this map's point: the flag's label agrees with it.
     FHitResult Ground;
-    if (HoverUV && bHasView && Controller.IsValid() && Controller->GetBallPlacementPreview(Ground))
+    if (HoverUV && bHasView && Controller.IsValid() && Controller->GetBallPlacement()->GetPreview(Ground))
         PlacementPreview = FVector2D(Ground.ImpactPoint);
 }
 
@@ -253,7 +254,7 @@ FReply SHoleMinimap::OnMouseButtonDown(const FGeometry& Geometry, const FPointer
     // While placing, the ball goes on the ground at the clicked point; where it cannot go, placing carries on, as after
     // a click on the sky.
     if (Controller->IsPlacingBall())
-        Controller->PlaceBallOnMap(View.ToWorld(UV));
+        Controller->GetBallPlacement()->PlaceOnMap(View.ToWorld(UV));
     // A click on the ball's own pixel has no direction.
     else
         Controller->AimToward(View.ToWorld(UV), View.Length / Size.Y);

@@ -3,7 +3,7 @@
   "Version": 1,
   "VersionName": "0.1.0",
   "FriendlyName": "Open Golf Savanna",
-  "Description": "Shared open-licence art for every course: cut turf, desert ground, trees, tee markers and player avatars, with its build scripts. See NOTICE.md; third-party content keeps its own licences, not the repository's MIT licence.",
+  "Description": "Shared open-licence art for every course: cut turf, desert ground, trees and tee markers, with its build scripts. See NOTICE.md; third-party content keeps its own licences, not the repository's MIT licence.",
   "Category": "UOpenGolf",
   "CreatedBy": "uopengolf contributors",
   "CanContainContent": true,

@@ -36,6 +36,9 @@ matching completed tests; an empty or failed run is not a pass.
 | Input, shot recording, reset or scoring | Relevant tests under `UOpenGolf.Range` |
 | Bluetooth or Open Connect | `UOpenGolf.LaunchMonitor`; hardware checks remain separate |
 | Terrain, flag cloth or vegetation wind | `UOpenGolf.Course` and `UOpenGolf.Range.Terrain` |
+| Module layout: editor tools, and course content named by shared code | `python -B -m unittest Assets.Scripts.test_module_layout` (the editor tools are in `UOpenGolfEditor`, which only the editor target builds; the course plugin's C++ names no course's content), `UOpenGolfEditor.Module` (the Course Designer tab and the wind indicator command are registered) and `UOpenGolf.Course.BoundaryRebuildButton` (Rebuild Training Surfaces goes through the boundary subsystem, which runs the script `DefaultEditor.ini` names) |
+| Numbers and names shared by the C++ and the course scripts | `python -B -m unittest test_course_constants test_asset_naming` from `Plugins/OpenGolfCourse/Scripts` (`course_constants.py` holds the tile size and the splash drops' gravity and drag as the C++ defines them, and no script or C++ file keeps its own copy; `asset_naming.py` gives the names in `naming_cases.json`) and `UOpenGolf.Course.AssetNames` (`OpenGolfAssetNames.h` gives the same names) |
+| The game mode's and player controller's parts (round, play rules, recording, camera, ball placement, aim, screens) | Without a world: `UOpenGolf.Course.Play.CourseRound`, `.PlayRules`, `.PlayerAim` and `.NamedRules`, `UOpenGolf.Range.ShotRecordingComponent`, `.ShotCameraComponent` and `.BallPlacementComponent`, and `UOpenGolf.Menu.PlayerScreens`. In play: `UOpenGolf.Course`, `UOpenGolf.Range`, `UOpenGolf.Menu`, `UOpenGolf.Camera`, `UOpenGolf.Minimap` (`UOpenGolf.Range.CupZoomCamera` follows the camera), and with rendering `UOpenGolf.Visual.CourseScorecard` and `.CourseBrowser` |
 | Content names, folders or actor labels (any new or renamed asset) | `python3 Assets/Scripts/check_content_names.py` and `UOpenGolf.Content.Naming`; see [Content naming](ContentNaming.md) |
 | Course definitions, round scoring or travel | `UOpenGolf.Course` (its `Catalog` test checks Hunter Ranch's definition) and `UOpenGolf.Range.HolePlay`. Use `UOpenGolf.Visual.CourseBrowser` for rendered browser coverage. |
 | Club House (player tees, green speed slider, course information, wind, picked holes, scorecard) | `UOpenGolf.Course.Play.RoundSetup` (headless rules and the wind roll), `UOpenGolf.Menu.RoundSetup` (the page through its buttons), `UOpenGolf.Course.HunterRanch.BackNine`, `.PickedHoles` and `.RolledWind` (Play), and with rendering `UOpenGolf.Visual.CourseBrowser` (800×600 through 2560×1080, resizing across the column breakpoint, equal footer buttons, large-text Hunter Ranch captures, and starting its back nine) |
@@ -50,7 +53,10 @@ matching completed tests; an empty or failed run is not a pass.
 | Fairway speed or Gimmie choices | `UOpenGolf.Physics.FairwayStimp`, `UOpenGolf.Menu.PreferenceValidation` and `UOpenGolf.Menu.GimmieScoring` |
 | Hole minimap | `UOpenGolf.Minimap` covers framing, ground fields, compositing and labels headlessly. Its `RenderedClick` test uses rendering to check that a click aims at the selected point. `UOpenGolf.Range.Aim` checks the map's target. |
 | Aim and camera (A/D and Left/Right turn rates, the full turn, the camera behind the aim) | `UOpenGolf.Course.Play.Rules` (tap, ramp and sweep rates, the aim label), `UOpenGolf.Range.Aim` (Play: turning past 180°, the tee camera on the turned line, launch along the aim) and `UOpenGolf.Minimap.RenderedClick` |
-| In-game updates | `OpenGameUpdate` (run with `-Filter OpenGameUpdate`); the installer by hand, see [In-game updates](Releases.md#in-game-updates) |
+| Shared assets kept across travel (wind widget, ring and trail materials, water splash and ripples) | `UOpenGolf.Loading.SharedAssets` (travels Training to Hunter Ranch and fails if one is read from disk again), and `python -B -m unittest Assets.Scripts.test_check_package_start` for the packaged start check |
+| Out-of-bounds lines and stakes | `UOpenGolf.Course.OutOfBounds` (lines, drops, penalties) and `UOpenGolf.Course.OutOfBoundsGround` (stakes and points on the ground, and at a terrain's edge) |
+| Built-in player avatars | `UOpenGolf.Profile.Avatars` with `-Rendered` (headless, the textures have no size), and `python -B -m unittest Assets.Scripts.test_fetch_fluent_emoji` for the download pins |
+| In-game updates | `OpenGameUpdate` (run with `-Filter OpenGameUpdate`), and `OpenHash` for the SHA-256 both updates and course packs check; the installer by hand, see [In-game updates](Releases.md#in-game-updates) |
 | Course packs (cook, catalog, publishing, install) | `python3 -B -m unittest Assets.Scripts.test_course_catalog Assets.Scripts.test_package_course Assets.Scripts.test_publish_course Assets.Scripts.test_check_course_install` and `UOpenGolf.Course.CatalogAddress` (the packaged host address). The package workflows run `check_course_install.py` on every package, and against the live host for version tags; see [Course packs](Releases.md#course-packs) |
 | Ubuntu packaging | `python3 -B -m unittest Assets.Scripts.test_build_deb Assets.Scripts.test_check_package_runner`; requires `dpkg-deb` |
 
@@ -79,14 +85,15 @@ These tests exercise helpers without importing assets or rebuilding the map. The
 tests need GDAL's Python bindings and are skipped without them; tests of the Linux update script and installers are
 skipped on Windows or without their tools. On GitHub, the package workflows run only the release-script tests and the map
 building standard's, so run the rest locally.
-The default filter, `UOpenGolf`, leaves out the plugins' own suites: run `OpenGameUpdate` and `OpenGolf.Online` by those
+The default filter, `UOpenGolf`, leaves out the plugins' own suites: run `OpenGameUpdate`, `OpenHash` and `OpenGolf.Online` by those
 names. A full suite is useful after shared infrastructure changes; a focused suite is enough
 for an isolated change once its results are understood.
 
 ## Rendered and hardware checks
 
 `UOpenGolf.Visual.*`, `UOpenGolf.GreenGrid.Play`, `UOpenGolf.Minimap.Readback` and `UOpenGolf.Minimap.RenderedClick`
-require rendering and are excluded from NullRHI runs.
+require rendering and are excluded from NullRHI runs. `UOpenGolf.Profile.Avatars` runs headless too, but fails there:
+run it with `-Rendered`.
 On Windows, run `.\Assets\Scripts\ue.ps1 Test -Filter UOpenGolf.Visual.CourseScorecard -Rendered` in PowerShell.
 On Linux, `ue.sh test` always uses NullRHI. In a running editor with rendering enabled, enter
 `Automation RunTests UOpenGolf.Visual.CourseScorecard` in the Output Log console.

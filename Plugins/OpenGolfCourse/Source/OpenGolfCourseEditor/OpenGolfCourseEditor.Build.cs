@@ -14,7 +14,9 @@ public class OpenGolfCourseEditor : ModuleRules
             // The boundary subsystem: editor events, its settings page and its notifications.
             "EditorSubsystem", "DeveloperSettings", "Slate", "SlateCore",
             // UOpenGolfNiagaraAuthoring: the engine's Niagara external-edit API for scripts that build systems.
-            "Niagara", "NiagaraEditor"
+            "Niagara", "NiagaraEditor",
+            // UOpenGolf.Course.AssetNames reads the plugin's Scripts/naming_cases.json.
+            "Json", "Projects"
         });
     }
 }

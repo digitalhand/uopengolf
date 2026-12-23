@@ -253,7 +253,7 @@ bool UOpenGolfTerrainDefinition::ScatterTiles(const UOpenGolfVegetationPreset& P
     if (bOverBudget)
     {
         OutPoints.Reset();
-        Error = TEXT("Tiled vegetation exceeds 100,000 tiles per preset. Narrow its distance band or use larger tiles.");
+        Error = FString::Printf(TEXT("Tiled vegetation exceeds %s tiles per preset. Narrow its distance band or use larger tiles."), *FString::FormatAsNumber(MaxScatterPoints));
         return false;
     }
     return true;
@@ -285,7 +285,7 @@ bool UOpenGolfTerrainDefinition::ScatterBoundary(const UOpenGolfVegetationPreset
             Candidates += (Region.OutlineM[(I + 1) % Region.OutlineM.Num()] - Region.OutlineM[I]).Size() / Step;
     if (Candidates > MaxScatterPoints)
     {
-        Error = TEXT("Boundary grass exceeds 100,000 strips. Use longer strips.");
+        Error = FString::Printf(TEXT("Boundary grass exceeds %s strips. Use longer strips."), *FString::FormatAsNumber(MaxScatterPoints));
         return false;
     }
     // Distance to the nearest region on another surface; a strip must stay clear of every one, not just its own.
@@ -347,7 +347,7 @@ bool UOpenGolfTerrainDefinition::ScatterBoundary(const UOpenGolfVegetationPreset
         if (RowLength / Step + OutPoints.Num() > MaxScatterPoints)
         {
             OutPoints.Reset();
-            Error = TEXT("Boundary grass exceeds 100,000 strips. Use longer strips.");
+            Error = FString::Printf(TEXT("Boundary grass exceeds %s strips. Use longer strips."), *FString::FormatAsNumber(MaxScatterPoints));
             return false;
         }
         const int32 Count = FMath::Max(1, FMath::CeilToInt(RowLength / Step));

@@ -10,7 +10,7 @@ namespace AvatarCatalog
 {
     namespace
     {
-        // Ids match the manifest in Plugins/OpenGolfSavanna/Scripts/FetchFluentEmoji.py.
+        // Ids match the manifest in Assets/Scripts/FetchFluentEmoji.py.
         constexpr FAvatar Avatars[] = {
             {TEXT("Golfer"), TEXT("Golfer")},
             {TEXT("Flag"), TEXT("Flag in Hole")},
@@ -37,7 +37,7 @@ namespace AvatarCatalog
             {TEXT("LongHitter"), TEXT("Long Hitter")},
             {TEXT("HoleInOne"), TEXT("Hole-in-One")},
         };
-        const TCHAR* const Folder = TEXT("/OpenGolfSavanna/UI/Avatars");
+        const TCHAR* const Folder = TEXT("/Game/UOpenGolf/UI/Avatars");
     } // namespace
 
     TConstArrayView<FAvatar> All() { return Avatars; }

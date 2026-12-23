@@ -5,6 +5,9 @@
 
 namespace OpenGolfPlay
 {
+    /** A par 4 or 5: its tee shot is a drive, counted for driving distance and fairways hit. */
+    inline bool IsDrivingHole(int32 Par) { return Par == 4 || Par == 5; }
+
     struct FScoredHole
     {
         FOpenGolfHoleRound Score;

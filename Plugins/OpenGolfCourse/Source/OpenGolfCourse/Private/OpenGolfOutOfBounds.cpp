@@ -15,6 +15,43 @@ DEFINE_LOG_CATEGORY_STATIC(LogOpenGolfBounds, Log, All);
 
 const FName AOpenGolfOutOfBounds::BoundsTag(TEXT("OpenGolf.OutOfBounds"));
 
+/**
+ * The level's terrain areas, found once for a rebuild rather than for every point and stake: the ground (world Z, cm)
+ * under a plan point, from the terrain definition, and unset off every area.
+ */
+struct FOpenGolfBoundsGround
+{
+    explicit FOpenGolfBoundsGround(const UWorld* World)
+    {
+        if (World)
+            for (TActorIterator<AOpenGolfTerrainArea> It(const_cast<UWorld*>(World)); It; ++It)
+            {
+                bAnyArea = true;
+                if (It->Definition)
+                    Areas.Add(*It);
+            }
+    }
+
+    TOptional<double> At(FVector2D PointCm) const
+    {
+        for (const AOpenGolfTerrainArea* Area : Areas)
+        {
+            const UOpenGolfTerrainDefinition* Terrain = Area->Definition;
+            const FTransform& ToWorld = Area->GetActorTransform();
+            const FVector2D LocalM(ToWorld.InverseTransformPosition(FVector(PointCm, 0.0)) / 100.0);
+            if (FBox2D(Terrain->MinimumM, Terrain->MaximumM).IsInside(LocalM))
+                return ToWorld.TransformPosition(FVector(LocalM, Terrain->HeightAt(LocalM)) * 100.0).Z;
+        }
+        return {};
+    }
+
+    /** The level has built ground, even where none is under a point. */
+    bool bAnyArea = false;
+
+private:
+    TArray<const AOpenGolfTerrainArea*, TInlineAllocator<4>> Areas;
+};
+
 namespace
 {
     /** A spline point this close to its place on the ground is left where it is. */
@@ -87,10 +124,11 @@ void AOpenGolfOutOfBounds::SetOutline(const TArray<FVector2D>& PointsCm)
 {
     Modify();
     Outline->Modify();
+    const FOpenGolfBoundsGround Ground(GetWorld());
     TArray<FVector> Points;
     Points.Reserve(PointsCm.Num());
     for (const FVector2D& Point : PointsCm)
-        Points.Add(FVector(Point, GroundAt(Point).Get(GetActorLocation().Z) + PointLiftCm));
+        Points.Add(FVector(Point, Ground.At(Point).Get(GetActorLocation().Z) + PointLiftCm));
     Outline->SetSplinePoints(Points, ESplineCoordinateSpace::World, false);
     for (int32 Index = 0; Index < Points.Num(); ++Index)
         Outline->SetSplinePointType(Index, ESplinePointType::Linear, false);
@@ -103,7 +141,8 @@ void AOpenGolfOutOfBounds::RebuildBoundary()
 {
     if (IsTemplate() || HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad) || !Outline)
         return;
-    LayPointsOnGround();
+    const FOpenGolfBoundsGround Ground(GetWorld());
+    LayPointsOnGround(Ground);
     // Straight between every point, the points are the outline exactly; the engine's polyline would add each midpoint.
     const int32 Count = Outline->GetNumberOfSplinePoints();
     bool bStraight = true;
@@ -117,28 +156,10 @@ void AOpenGolfOutOfBounds::RebuildBoundary()
         OutlineCm = OpenGolfOutline::SampleSpline(*Outline);  // Samples stay within the default 5 cm of the curve.
     if (OutlineCm.Num() >= 3 && !OpenGolfOutline::IsSimple(OutlineCm))
         UE_LOG(LogOpenGolfBounds, Warning, TEXT("%s: the out-of-bounds line crosses itself; untangle its points."), *GetActorNameOrLabel());
-    PlaceStakes();
+    PlaceStakes(Ground);
 }
 
-TOptional<double> AOpenGolfOutOfBounds::GroundAt(FVector2D PointCm) const
-{
-    UWorld* World = GetWorld();
-    if (!World)
-        return {};
-    for (TActorIterator<AOpenGolfTerrainArea> It(World); It; ++It)
-    {
-        const UOpenGolfTerrainDefinition* Terrain = It->Definition;
-        if (!Terrain)
-            continue;
-        const FTransform& ToWorld = It->GetActorTransform();
-        const FVector2D LocalM(ToWorld.InverseTransformPosition(FVector(PointCm, 0.0)) / 100.0);
-        if (FBox2D(Terrain->MinimumM, Terrain->MaximumM).IsInside(LocalM))
-            return ToWorld.TransformPosition(FVector(LocalM, Terrain->HeightAt(LocalM)) * 100.0).Z;
-    }
-    return {};
-}
-
-void AOpenGolfOutOfBounds::LayPointsOnGround()
+void AOpenGolfOutOfBounds::LayPointsOnGround(const FOpenGolfBoundsGround& Ground)
 {
     // Only while editing: a play world keeps the line as the level saved it.
     const UWorld* World = GetWorld();
@@ -148,19 +169,19 @@ void AOpenGolfOutOfBounds::LayPointsOnGround()
     for (int32 Index = 0; Index < Outline->GetNumberOfSplinePoints(); ++Index)
     {
         const FVector Point = Outline->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::World);
-        const TOptional<double> Ground = GroundAt(FVector2D(Point));
-        if (!Ground.IsSet() || FMath::IsNearlyEqual(Point.Z, *Ground + PointLiftCm, PointToleranceCm))
+        const TOptional<double> GroundCm = Ground.At(FVector2D(Point));
+        if (!GroundCm.IsSet() || FMath::IsNearlyEqual(Point.Z, *GroundCm + PointLiftCm, PointToleranceCm))
             continue;
         if (!bMoved)
             Outline->Modify();
         bMoved = true;
-        Outline->SetLocationAtSplinePoint(Index, FVector(Point.X, Point.Y, *Ground + PointLiftCm), ESplineCoordinateSpace::World, false);
+        Outline->SetLocationAtSplinePoint(Index, FVector(Point.X, Point.Y, *GroundCm + PointLiftCm), ESplineCoordinateSpace::World, false);
     }
     if (bMoved)
         Outline->UpdateSpline();
 }
 
-void AOpenGolfOutOfBounds::PlaceStakes()
+void AOpenGolfOutOfBounds::PlaceStakes(const FOpenGolfBoundsGround& Ground)
 {
     if (!Stakes)
         return;
@@ -188,7 +209,6 @@ void AOpenGolfOutOfBounds::PlaceStakes()
     // float over the backdrop.
     const double SpacingCm = FMath::Max(StakeSpacingM, 2.0f) * 100.0;
     const FVector Scale(StakeWidthCm / 100.0, StakeWidthCm / 100.0, StakeHeightCm / 100.0);
-    const bool bHasGround = GetWorld() && TActorIterator<AOpenGolfTerrainArea>(GetWorld());
     TArray<FTransform> Transforms;
     double LastCm = -SpacingCm;
     for (int32 Index = 0; Index < Points; ++Index)
@@ -203,11 +223,11 @@ void AOpenGolfOutOfBounds::PlaceStakes()
                 continue;
             LastCm = AlongCm;
             const FVector At = Outline->GetLocationAtDistanceAlongSpline(AlongCm, ESplineCoordinateSpace::World);
-            const TOptional<double> Ground = GroundAt(FVector2D(At));
-            if (!Ground && bHasGround)
+            const TOptional<double> GroundCm = Ground.At(FVector2D(At));
+            if (!GroundCm && Ground.bAnyArea)
                 continue;
             // The mesh stands about its middle: lift it half its height.
-            Transforms.Emplace(FQuat::Identity, FVector(At.X, At.Y, Ground.Get(At.Z - PointLiftCm) + StakeHeightCm * 0.5), Scale);
+            Transforms.Emplace(FQuat::Identity, FVector(At.X, At.Y, GroundCm.Get(At.Z - PointLiftCm) + StakeHeightCm * 0.5), Scale);
         }
     }
     Stakes->AddInstances(Transforms, false, true);

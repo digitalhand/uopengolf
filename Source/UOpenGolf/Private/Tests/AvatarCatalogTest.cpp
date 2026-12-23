@@ -19,6 +19,8 @@ bool FAvatarCatalogTest::RunTest(const FString&)
         Ids.Add(Id);
         TestTrue(TEXT("Avatar has a name: ") + Id, FCString::Strlen(Avatar.Name) > 0);
         TestTrue(TEXT("Find returns the avatar: ") + Id, AvatarCatalog::Find(Id) == &Avatar);
+        TestTrue(TEXT("The avatar is the game's own content: ") + AvatarCatalog::TexturePath(Avatar).ToString(),
+            AvatarCatalog::TexturePath(Avatar).GetLongPackageName().StartsWith(TEXT("/Game/UOpenGolf/UI/Avatars/")));
         UTexture2D* Texture = AvatarCatalog::LoadTexture(Avatar);
         if (!TestNotNull(TEXT("Avatar texture is imported: ") + AvatarCatalog::TexturePath(Avatar).ToString(), Texture))
             continue;

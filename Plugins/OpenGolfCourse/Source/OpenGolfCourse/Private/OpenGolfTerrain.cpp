@@ -341,7 +341,7 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
             if (OutPoints.Num() > MaxScatterPoints)
             {
                 OutPoints.Reset();
-                Error = TEXT("Vegetation exceeds 100,000 instances per preset.");
+                Error = FString::Printf(TEXT("Vegetation exceeds %s instances per preset."), *FString::FormatAsNumber(MaxScatterPoints));
                 return false;
             }
         }
@@ -437,7 +437,7 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
         const double Requested = FMath::CeilToDouble(Area / FMath::Square(Step));
         if (Requested > MaxScatterPoints)
         {
-            Error = TEXT("Vegetation exceeds 100,000 candidates per preset. Increase spacing.");
+            Error = FString::Printf(TEXT("Vegetation exceeds %s candidates per preset. Increase spacing."), *FString::FormatAsNumber(MaxScatterPoints));
             return false;
         }
         const int32 Target = static_cast<int32>(Requested);
@@ -455,7 +455,7 @@ bool UOpenGolfTerrainDefinition::Scatter(const UOpenGolfVegetationPreset& Preset
                 Place(FVector2D(X + Random.FRandRange(-0.4f, 0.4f) * Step, Y + Random.FRandRange(-0.4f, 0.4f) * Step));
                 if (OutPoints.Num() > MaxScatterPoints)
                 {
-                    Error = TEXT("Vegetation exceeds 100,000 instances per preset. Increase spacing.");
+                    Error = FString::Printf(TEXT("Vegetation exceeds %s instances per preset. Increase spacing."), *FString::FormatAsNumber(MaxScatterPoints));
                     OutPoints.Reset();
                     return false;
                 }
@@ -943,6 +943,29 @@ bool AOpenGolfTerrainArea::GroundAt(FVector WorldPosition, FVector& GroundPositi
 
 bool AOpenGolfTerrainArea::GroundHitAt(FVector WorldPosition, FHitResult& Hit, TEnumAsByte<ECollisionChannel> Channel) const
 {
+    return TraceGround(WorldPosition, Hit, Channel, false);
+}
+
+TOptional<double> AOpenGolfTerrainArea::TerrainZAt(const FVector& WorldPosition) const
+{
+    FHitResult Hit;
+    if (TraceGround(WorldPosition, Hit, ECC_Visibility, true))
+        return Hit.ImpactPoint.Z;
+    if (!Definition)
+        return {};
+    const FTransform& ToWorld = GetActorTransform();
+    const FVector Local = ToWorld.InverseTransformPosition(WorldPosition);
+    return ToWorld.TransformPosition(FVector(Local.X, Local.Y, Definition->HeightAt(FVector2D(Local) / 100.0) * 100.0)).Z;
+}
+
+FVector AOpenGolfTerrainArea::KeepAbove(const FVector& WorldPosition, double ClearanceCm) const
+{
+    const TOptional<double> Ground = TerrainZAt(WorldPosition);
+    return Ground ? FVector(WorldPosition.X, WorldPosition.Y, FMath::Max(WorldPosition.Z, *Ground + ClearanceCm)) : WorldPosition;
+}
+
+bool AOpenGolfTerrainArea::TraceGround(const FVector& WorldPosition, FHitResult& Hit, ECollisionChannel Channel, bool bTerrainOnly) const
+{
     if (!GetWorld())
         return false;
     FCollisionQueryParams Params(SCENE_QUERY_STAT(OpenGolfTerrainGround), false);
@@ -963,7 +986,9 @@ bool AOpenGolfTerrainArea::GroundHitAt(FVector WorldPosition, FHitResult& Hit, T
     {
         if (!GetWorld()->LineTraceSingleByChannel(Hit, WorldPosition + FVector(0, 0, 50000), WorldPosition - FVector(0, 0, 50000), Channel, Params))
             return false;
-        if (!AOpenFairwayBall::IsObstacle(Hit.GetComponent()))
+        const AActor* Actor = Hit.GetActor();
+        const bool bTerrain = !bTerrainOnly || (Actor && Actor->ActorHasTag(GeneratedTag));
+        if (bTerrain && !AOpenFairwayBall::IsObstacle(Hit.GetComponent()))
             return true;
         if (Attempt == MaxObstacles)
             return false;

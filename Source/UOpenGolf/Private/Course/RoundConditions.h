@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "OpenFairway/Units.h"
 #include "Play/OpenGolfRoundSetup.h"
 
 class UGolfCourseDefinition;
@@ -15,7 +16,7 @@ namespace GolfSettings { struct FPreferences; }
 namespace RoundConditions
 {
     /** Scorecard yards to metres. */
-    inline constexpr float MetersPerYard = 0.9144f;
+    inline constexpr float MetersPerYard = OpenFairway::MetersPerYard;
 
     /** Holes in the course's layout; 0 for a course played on the range's own tee and cup. */
     int32 HoleCount(const UGolfCourseDefinition& Course);

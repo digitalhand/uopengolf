@@ -154,7 +154,8 @@ The subsystem only uses `IGameUpdateSource` (`GameUpdateSource.h`): `FetchLatest
 pass it to `Configure(Config, Source)`. Tests use the same call with a fake source and launcher.
 
 The pieces also work alone: `GameUpdate::IsNewer` (`GameUpdateVersion.h`), `ParseGitHubRelease` and `ParseChecksum`
-(`GameUpdateRelease.h`), `Sha256OfFile` (`GameUpdateHash.h`) and `FormatSize` and `ProgressLine` (`GameUpdateFormat.h`).
+(`GameUpdateRelease.h`) and `FormatSize` and `ProgressLine` (`GameUpdateFormat.h`). The SHA-256 is the OpenHash
+plugin's `OpenHash::Sha256OfFile` (`OpenHash/Sha256.h`), which the plugin requires.
 
 ### Limitations
 
@@ -166,7 +167,7 @@ The pieces also work alone: `GameUpdate::IsNewer` (`GameUpdateVersion.h`), `Pars
   `Assets/Installer/UOpenGolf.iss` for an Inno Setup example.
 - Installers are not signed by this plugin. An unsigned installer started by the game runs without a SmartScreen
   prompt, but the same file downloaded in a browser warns.
-- Tests: `OpenGameUpdate.*` (version order, release parsing, SHA-256 vectors, the state machine with a fake
+- Tests: `OpenGameUpdate.*` (version order, release parsing, the state machine with a fake
   source, Linux install detection, the signed-list downloads and helper arguments). UOpenGolf's `Assets/Scripts/test_apply_update.py`
-  runs the Linux helper itself against temporary folders. `OpenGameUpdate.Live` reads the real latest release only with `-OpenGameUpdateLive`; add
+  runs the Linux helper itself against temporary folders. OpenHash's `OpenHash.Sha256` checks the SHA-256 vectors. `OpenGameUpdate.Live` reads the real latest release only with `-OpenGameUpdateLive`; add
   `-OpenGameUpdateAsset=<name with {version}>` to check an asset other than the configured installer.

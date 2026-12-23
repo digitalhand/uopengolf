@@ -2,7 +2,6 @@
 #include "GameUpdateSubsystem.h"
 #include "Async/Async.h"
 #include "GameUpdateFormat.h"
-#include "GameUpdateHash.h"
 #include "GameUpdateInstall.h"
 #include "GameUpdateLog.h"
 #include "GameUpdateRelease.h"
@@ -15,6 +14,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "OpenHash/Sha256.h"
 
 namespace
 {
@@ -247,7 +247,7 @@ void UGameUpdateSubsystem::OnDownloaded(bool bOk, const FString& Error)
     const TWeakObjectPtr<UGameUpdateSubsystem> Weak(this);
     Async(EAsyncExecution::ThreadPool, [Weak, Path = DownloadPath, ForGeneration = Generation]
     {
-        const FString Hash = GameUpdate::Sha256OfFile(Path);
+        const FString Hash = OpenHash::Sha256OfFile(Path);
         AsyncTask(ENamedThreads::GameThread, [Weak, ForGeneration, Hash]
         {
             if (UGameUpdateSubsystem* This = Weak.Get()) This->OnVerified(ForGeneration, Hash);

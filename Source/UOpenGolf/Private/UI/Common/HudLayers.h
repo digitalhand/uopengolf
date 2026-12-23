@@ -17,6 +17,12 @@ namespace HudLayers
     inline constexpr int32 Controls = 6;
     /** The test-shot panel, bottom left; the rest of the HUD stays up while it is open. */
     inline constexpr int32 TestShotPanel = 10;
+    /** A drill's Exit/Restart dialog, which also reports a finished drill. */
+    inline constexpr int32 DrillDialog = 90;
+    /** The main menu, over everything in play. */
+    inline constexpr int32 MainMenu = 100;
+    /** A round's scorecard, which can open over the menu. The course loading screen covers even this. */
+    inline constexpr int32 Scorecard = 110;
 
     /** The shot HUD and controls show unless the main menu is open or showhud turned the HUD off. */
     inline bool IsShown(const AUOpenGolfPlayerController* Controller)

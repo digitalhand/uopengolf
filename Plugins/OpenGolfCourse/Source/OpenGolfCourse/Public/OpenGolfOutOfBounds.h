@@ -9,6 +9,7 @@ class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class USplineComponent;
 class UStaticMesh;
+struct FOpenGolfBoundsGround;
 
 /** Which side of an out-of-bounds outline is in play. New sides go at the end, so saved actors keep theirs. */
 UENUM(BlueprintType)
@@ -128,9 +129,7 @@ private:
     UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = "Out of Bounds")
     TArray<FVector2D> OutlineCm;
 
-    /** The ground (world Z, cm) under a plan point, from the terrain definition; unset off every terrain area. */
-    TOptional<double> GroundAt(FVector2D PointCm) const;
     /** Moves the spline's points onto the ground, keeping them where they are in plan. */
-    void LayPointsOnGround();
-    void PlaceStakes();
+    void LayPointsOnGround(const FOpenGolfBoundsGround& Ground);
+    void PlaceStakes(const FOpenGolfBoundsGround& Ground);
 };

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "OpenGolfWaterEffects.h"
 #include "OpenFairwayWater.h"
+#include "OpenGolfSharedAssets.h"
 #include "OpenGolfWaterLog.h"
 #include "OpenGolfWindSubsystem.h"
 #include "Engine/World.h"
@@ -300,7 +301,7 @@ bool UOpenGolfWaterEffects::DoesSupportWorldType(const EWorldType::Type WorldTyp
 void UOpenGolfWaterEffects::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
-    SplashSystem = LoadObject<UNiagaraSystem>(nullptr, SplashSystemPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+    SplashSystem = UOpenGolfSharedAssets::Get<UNiagaraSystem>(this, FSoftObjectPath(SplashSystemPath));
     if (!SplashSystem)
         UE_LOG(LogOpenGolfWater, Warning, TEXT("%s is missing: water entries will not splash. Build it with course_water.splash()."), SplashSystemPath);
     if (auto* Water = Collection.InitializeDependency<UOpenFairwayWaterSubsystem>())
@@ -331,7 +332,9 @@ AActor* UOpenGolfWaterEffects::EnsureRippleSim()
         return nullptr;
     if (!RippleSimClass)
     {
-        UClass* Class = LoadClass<AActor>(nullptr, OpenGolfRippleSim::ClassPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+        UClass* Class = UOpenGolfSharedAssets::Get<UClass>(this, FSoftObjectPath(OpenGolfRippleSim::ClassPath));
+        if (Class && !Class->IsChildOf<AActor>())
+            Class = nullptr;
         TArray<FString> Missing;
         if (!Class)
         {

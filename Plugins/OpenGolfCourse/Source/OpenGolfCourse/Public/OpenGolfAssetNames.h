@@ -5,7 +5,8 @@
 
 /**
  * Names the course tools give generated assets, actors and folders (Docs/ContentNaming.md). The Python generators
- * use the same rules from Plugins/OpenGolfCourse/Scripts/asset_naming.py; keep the two in step.
+ * use the same rules from Plugins/OpenGolfCourse/Scripts/asset_naming.py. Plugins/OpenGolfCourse/Scripts/naming_cases.json
+ * lists the names both must give, which UOpenGolf.Course.AssetNames and test_asset_naming.py check.
  *
  * Assets follow [Prefix]_[AssetName]_[Descriptor]_[Variant] with two-digit variants. A placed actor that shows one
  * asset carries that asset's name; any other actor is labelled <Kind>_<Descriptor>, such as Landscape_West.
@@ -19,6 +20,12 @@ namespace OpenGolfAssetNames
     inline FString Variant(int32 Number)
     {
         return FString::Printf(TEXT("%02d"), Number);
+    }
+
+    /** An ASCII letter or digit: the characters a name keeps (asset_naming.py drops every other one too). */
+    inline bool IsNameChar(TCHAR Char)
+    {
+        return (Char >= TEXT('A') && Char <= TEXT('Z')) || (Char >= TEXT('a') && Char <= TEXT('z')) || (Char >= TEXT('0') && Char <= TEXT('9'));
     }
 
     /** PascalCase segments from free text, keeping underscores: "turf fairway 0.5m" -> "TurfFairway05m", "SavannaTree_Near_00" stays. */
@@ -35,7 +42,7 @@ namespace OpenGolfAssetNames
                 bWordStart = true;
                 continue;
             }
-            if (!FChar::IsAlnum(Char))
+            if (!IsNameChar(Char))
             {
                 bWordStart = true;
                 continue;
@@ -47,14 +54,17 @@ namespace OpenGolfAssetNames
         return Result;
     }
 
-    /** Name without its type prefix: DA_SavannaTreeNear00 -> SavannaTreeNear00. */
+    /**
+     * Name without its type prefix, one to four ASCII capitals and an underscore: DA_SavannaTreeNear00 -> SavannaTreeNear00.
+     * A name with nothing after its prefix is returned as is.
+     */
     inline FString WithoutPrefix(const FString& Name)
     {
         int32 Underscore = INDEX_NONE;
-        if (!Name.FindChar(TEXT('_'), Underscore) || Underscore < 1 || Underscore > 4)
+        if (!Name.FindChar(TEXT('_'), Underscore) || Underscore < 1 || Underscore > 4 || Underscore == Name.Len() - 1)
             return Name;
         for (int32 I = 0; I < Underscore; ++I)
-            if (!FChar::IsUpper(Name[I]))
+            if (Name[I] < TEXT('A') || Name[I] > TEXT('Z'))
                 return Name;
         return Name.RightChop(Underscore + 1);
     }

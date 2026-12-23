@@ -14,6 +14,7 @@
 #include "OpenFairwayBall.h"
 #include "OpenGolfTerrain.h"
 #include "OpenLaunchMonitorSubsystem.h"
+#include "ShotCameraComponent.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
@@ -78,12 +79,12 @@ public:
         case 1:
             if (Ball->IsMoving())
             {
-                PeakZoom = FMath::Max(PeakZoom, Controller->GetCupZoom());
+                PeakZoom = FMath::Max(PeakZoom, Controller->GetShotCamera()->GetCupZoom());
                 const double FromCupCm = FVector::Dist(Ball->GetActorLocation(), Cup);
                 if (!bCheckedPast && Ball->GetActorLocation().X > Cup.X && FromCupCm > 400.0)
                 {
-                    Test->TestTrue(TEXT("The camera backs out once the ball rolls past 8 ft, still moving"), Controller->GetCupZoom() < 0.1f);
-                    Test->AddInfo(FString::Printf(TEXT("Rolling %.0f cm from the cup: zoom %.3f (closest %.2f)."), FromCupCm, Controller->GetCupZoom(), PeakZoom));
+                    Test->TestTrue(TEXT("The camera backs out once the ball rolls past 8 ft, still moving"), Controller->GetShotCamera()->GetCupZoom() < 0.1f);
+                    Test->AddInfo(FString::Printf(TEXT("Rolling %.0f cm from the cup: zoom %.3f (closest %.2f)."), FromCupCm, Controller->GetShotCamera()->GetCupZoom(), PeakZoom));
                     bCheckedPast = true;
                 }
                 return false;
@@ -107,7 +108,7 @@ public:
         case 3:
             if (Ball->IsMoving())
             {
-                PeakZoom = FMath::Max(PeakZoom, Controller->GetCupZoom());
+                PeakZoom = FMath::Max(PeakZoom, Controller->GetShotCamera()->GetCupZoom());
                 return false;
             }
             Test->TestFalse(TEXT("The putt misses"), Ball->IsHoled());
@@ -121,16 +122,16 @@ public:
             if (Now - StoppedAt < 2.0)
                 return false;
             Test->TestFalse(TEXT("The missed ball still lies where it stopped"), Mode->IsBallAtAddress());
-            Test->TestTrue(TEXT("The camera backs out after the ball stops"), Controller->GetCupZoom() < 0.1f);
+            Test->TestTrue(TEXT("The camera backs out after the ball stops"), Controller->GetShotCamera()->GetCupZoom() < 0.1f);
             Test->TestTrue(TEXT("The camera is back at the follow distance"), CameraToBallCm > 600.0);
-            Test->AddInfo(FString::Printf(TEXT("Missed putt at rest: zoom %.3f, camera %.0f cm from the ball."), Controller->GetCupZoom(), CameraToBallCm));
+            Test->AddInfo(FString::Printf(TEXT("Missed putt at rest: zoom %.3f, camera %.0f cm from the ball."), Controller->GetShotCamera()->GetCupZoom(), CameraToBallCm));
             ++Stage;
             return false;
         case 5:
             if (Now - StoppedAt < AUOpenGolfGameMode::ResetDelayS + 0.5)
                 return false;
             Test->TestTrue(TEXT("The practice ball is back at address"), Mode->IsBallAtAddress());
-            Test->TestEqual(TEXT("No zoom at address"), Controller->GetCupZoom(), 0.0f);
+            Test->TestEqual(TEXT("No zoom at address"), Controller->GetShotCamera()->GetCupZoom(), 0.0f);
             LaunchMonitor->OnShotReceivedNative.Broadcast(Putt(4.1f, 0.0f));
             Test->TestTrue(TEXT("The straight putt is hit"), Ball->IsMoving());
             ++Stage;
@@ -147,16 +148,16 @@ public:
             if (Now - HoledAt < 2.5)
                 return false;
             Test->TestTrue(TEXT("The ball is still in the cup"), Ball->IsHoled());
-            Test->TestTrue(TEXT("The camera stays zoomed in on a holed ball"), Controller->GetCupZoom() > 0.8f);
+            Test->TestTrue(TEXT("The camera stays zoomed in on a holed ball"), Controller->GetShotCamera()->GetCupZoom() > 0.8f);
             Test->TestTrue(TEXT("The camera is close to the cup"), CameraToBallCm < 400.0);
-            Test->AddInfo(FString::Printf(TEXT("Holed: zoom %.3f, camera %.0f cm from the ball."), Controller->GetCupZoom(), CameraToBallCm));
+            Test->AddInfo(FString::Printf(TEXT("Holed: zoom %.3f, camera %.0f cm from the ball."), Controller->GetShotCamera()->GetCupZoom(), CameraToBallCm));
             ++Stage;
             return false;
         case 8:
             if (Now - HoledAt < AUOpenGolfGameMode::ResetDelayS + 0.5)
                 return false;
             Test->TestTrue(TEXT("After the hole-out the ball is back at address"), Mode->IsBallAtAddress() && !Ball->IsHoled());
-            Test->TestEqual(TEXT("The zoom resets with the ball"), Controller->GetCupZoom(), 0.0f);
+            Test->TestEqual(TEXT("The zoom resets with the ball"), Controller->GetShotCamera()->GetCupZoom(), 0.0f);
             Test->TestEqual(TEXT("Practice stays in Training"), Mode->GetPlayMode(), EOpenGolfPlayMode::Range);
             return true;
         default:

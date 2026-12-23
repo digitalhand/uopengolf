@@ -189,6 +189,7 @@ choose the `Packaged` folder.
 | Startup map and game mode | `Config/DefaultEngine.ini`, `[/Script/EngineSettings.GameMapsSettings]` | `GameDefaultMap` and `GlobalDefaultGameMode` used by the packaged game |
 | Project name and version | `Config/DefaultGame.ini`, `[/Script/EngineSettings.GeneralProjectSettings]` | Package metadata and the HUD version label (`ProjectVersion`, shown with a leading **v**); CI release builds stamp it from the tag ([Versioning](Releases.md#versioning)) |
 | Game target | `Source/UOpenGolf.Target.cs` | The `UOpenGolf` game target that `-build` compiles |
+| Editor target | `Source/UOpenGolfEditor.Target.cs` | The editor: the game module plus `UOpenGolfEditor`, the game's editor tools, which the game target leaves out |
 | Build configuration | `-clientconfig=` | `Development` is verified; `Shipping` has not been tried |
 | Cook order logs | `Build/<platform>/FileOpenOrder/` | Written by packaging; ignored by Git |
 

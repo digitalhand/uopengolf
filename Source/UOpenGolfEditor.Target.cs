@@ -10,5 +10,6 @@ public class UOpenGolfEditorTarget : TargetRules
         DefaultBuildSettings = BuildSettingsVersion.V8;
         IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
         ExtraModuleNames.Add("UOpenGolf");
+        ExtraModuleNames.Add("UOpenGolfEditor");
     }
 }

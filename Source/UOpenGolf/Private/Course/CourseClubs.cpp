@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "Course/CourseClubs.h"
+#include "OpenFairway/Units.h"
 #include "Play/OpenGolfPlayRules.h"
 
 namespace CourseClubsDetail
 {
     using EClub = ELaunchMonitorClub;
-
-    constexpr float MetresPerYard = 0.9144f;
 
     /**
      * Carry in yards, Driver to Lob Wedge in ELaunchMonitorClub order: TrackMan's PGA Tour averages to the pitching wedge.
@@ -46,7 +45,7 @@ float CourseClubs::PgaCarryM(ELaunchMonitorClub Club)
 {
     using namespace CourseClubsDetail;
     const int32 Index = static_cast<int32>(Club);
-    return Index >= 0 && Index < static_cast<int32>(UE_ARRAY_COUNT(CarryYards)) ? CarryYards[Index] * MetresPerYard : 0.0f;
+    return Index >= 0 && Index < static_cast<int32>(UE_ARRAY_COUNT(CarryYards)) ? CarryYards[Index] * OpenFairway::MetersPerYard : 0.0f;
 }
 
 ELaunchMonitorClub CourseClubs::Recommend(const FAdvice& Advice)

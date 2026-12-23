@@ -1,5 +1,238 @@
 # Phase status
 
+## Anti-patterns, phase 8: loading once, and shared code free of one feature's content · 2026-12-22
+
+Assets every world uses are now read once per game instead of on every travel. The out-of-bounds stakes find the
+terrain once per rebuild. The player avatars are the game's own content, and course downloads check files without the
+game updater.
+
+### What changed
+
+- **Shared assets.** `UOpenGolfSharedAssets` (OpenGolfCourse, a game-instance subsystem) starts loading in the
+  background as the game starts and holds what it loaded until the game quits:
+  - the course kit's water splash and ripple simulation, which it lists itself;
+  - the wind indicator widget and the shot trail and target ring materials, which `UCourseLoadingSubsystem::Initialize`
+    adds.
+
+  The HUD, green grid, target rings and water effects take them with `UOpenGolfSharedAssets::Get<T>`. Before, each
+  read them with `LoadObject` or `LoadSynchronous` in every world, and after a travel the garbage collector could
+  have dropped them. A missing one logs `Shared asset ... did not load`, and `check_package_start.py` now fails a
+  package whose start log has that line. That covers the two materials, which had no warning of their own.
+- **Out of bounds.** `AOpenGolfOutOfBounds` found the terrain areas with an actor iterator for every stake and every
+  line point. `FOpenGolfBoundsGround` now collects them once per rebuild or outline change; the heights are the same.
+- **Avatars.** The 24 `T_Avatar_*` textures moved from `/OpenGolfSavanna/UI/Avatars` to `/Game/UOpenGolf/UI/Avatars`,
+  unchanged. `/Game/UOpenGolf/UI` was already always cooked, so the Savanna cook entry went.
+  - `FetchFluentEmoji.py`, `ImportAvatars.py` and their test moved to `Assets/Scripts`.
+  - The licence moved to `LICENSES/MIT-fluentui-emoji.txt`, and the notice to `THIRD_PARTY_NOTICES.md`.
+  - Saved preferences keep avatar ids, so profiles keep their pick.
+- **SHA-256.** It moved from OpenGameUpdate (`GameUpdateHash.h`) to a new plugin, `OpenHash` (`OpenHash/Sha256.h`).
+  Course downloads, the library move and the updater use it, and course packs no longer include the updater's headers.
+- **Layout checks.** `test_module_layout.py` fails if course pack code includes the updater, or if game code loads
+  anything from `/OpenGolfSavanna`.
+
+### Rulings
+
+- **Order:** SHA-256, out of bounds, shared assets, then avatars, smallest first.
+- **The stakes keep their own loads.** The plan said the stakes would take their assets from the shared handle. Their
+  loads run in `OnConstruction`, which a cooked game never runs: placed actors keep the assets the map saved. Only
+  the editor runs those loads.
+- **What is shared.** The plan named the wind widget, green grid, target rings, golf bag and stakes:
+  - The golf bag left the list, because the Training map saves its mesh.
+  - The water splash and ripple simulation joined it, because they were read the same way in every world.
+  - Constructor finders, course definitions and previews, the avatars, construction-time water, ocean, environment and
+    stake materials, and the wind material collection were reviewed and left: they load once, or only while editing.
+- **The subsystem lives in OpenGolfCourse**, so the water effects can use it, and the game adds its own paths.
+- **The test clears `RF_Standalone`.** The editor keeps every loaded asset, so "kept across travel" could not fail
+  there. `UOpenGolf.Loading.SharedAssets` clears the flag on the shared packages and records any sync load of them
+  during the travel.
+- **The break showed a gap.** When the subsystem's hold was removed on purpose, the HUD lost its wind widget: the
+  subsystem answered null for an asset it had listed but no longer held. It now reads such an asset again, once, and
+  keeps it. Absent paths are remembered, so each warns once.
+- **The out-of-bounds test pins today's heights.** It was written against the old code and passed there. Counting the
+  terrain lookups would have needed a counter in the game code just for the test.
+- **SHA-256 got its own plugin,** not a second module in OpenGameUpdate: course packs must not depend on the updater
+  plugin at all.
+- **No redirectors were kept for the avatars.** Nothing referenced the textures: the code loads them by path, and
+  profiles store ids.
+
+### Verified (Windows 11, UE 5.9)
+
+- Each new test failed before its code existed and passes now:
+  - `OpenHash.Sha256` and the layout check that course packs include nothing of the updater;
+  - `UOpenGolf.Loading.SharedAssets` and `check_package_start`'s shared-asset case;
+  - the avatar checks in `UOpenGolf.Profile.Avatars` (24 "is the game's own content" failures) and `test_module_layout`.
+- `UOpenGolf.Course.OutOfBoundsGround` passed on the old code and passes on the new.
+- Breaking the subsystem on purpose made `UOpenGolf.Loading.SharedAssets` fail on the wind widget, the ring material and
+  the splash.
+- The editor builds with `-DisableAdaptiveUnity` and with `ue.ps1 Build`, and the game target builds.
+- Every `UOpenGolf` test, headless: 242 of 244 passed. The two failures were known before this phase:
+  - `UOpenGolf.Profile.Avatars` fails headless (0×0 textures) and passes rendered.
+  - `CampestreSanJose.TurfStreamer` failed its 5 ms tick check (slowest tick 9.65 ms).
+- `OpenHash` 1 of 1 and `OpenGameUpdate` 7 of 7 passed.
+- The four Python suites: 853 tests without a failure (21 skipped).
+- **A fresh base cook with the new cook settings:**
+  - It holds the 24 avatars.
+  - Its start log shows both shared lists loaded with none missing (514 ms), and `check_package_start.py` passes.
+  - `package_course.py` cooks Hunter Ranch (137 MB) and Campestre (152 MB) against it.
+  - `check_course_install.py` passes every step for both packs.
+- **For the owner:** packages ship `LICENSE` and `THIRD_PARTY_NOTICES.md`, but not `LICENSES/`. The Fluent Emoji
+  licence text, which must go with copies of the avatars, was not shipped before this phase either.
+
+## Anti-patterns, phase 7: the game mode and player controller in parts · 2026-12-22
+
+The game mode runs the shot and the controller routes the keys. What each did besides now sits in its own part, and
+Training and a course hole each have a rules object instead of play-mode checks through the game mode.
+
+### What changed
+
+- **Game mode** (903 lines to 721, group file 76 to 47):
+  - `FCourseRound` (`Play/CourseRound.h`) holds the round: course, setup, hole order and position, tee set, the group's
+    card and the holes done, and the hole number, par and length.
+  - `IOpenGolfPlayRules` (`Play/PlayRules.h`), with `FRangeRules` and `FHoleRules`. They hold what differs between the
+    play modes: when the ball is at address, what a stopped shot does (Training tees up; a hole scores, penalises,
+    concedes and holes out), which shots are refused, where the next shot is played from, which lies are cut, the gimmie
+    ring, a hole's restart conditions and opening aim. 23 of the file's 25 play-mode checks are gone. The two left set
+    the play mode from the course and define `IsRoundComplete`.
+  - `UShotRecordingComponent` holds the file and online recorders. The five "cancel this shot" pairs are now one call.
+- **Player controller** (999 lines to 706):
+  - `UShotCameraComponent`: the address view, follow, glide back, cup zoom and the terrain and water clearance,
+    moved unchanged.
+  - `UBallPlacementComponent`: placing the ball from a click, the gamepad's A or the hole map.
+  - `FPlayerAim`: A/D taps and holds, Shift, and the hole map's target.
+  - `FPlayerScreens`: the menu, test-shot panel, drill dialog and scorecard on the viewport. Their layers are named in
+    `HudLayers`; before, three were literals.
+- **Callers.** The hole map, HUD and gamepad navigation place the ball through `GetBallPlacement()`. The camera tests
+  read `GetShotCamera()`. Seven controller forwards that nothing needed then went.
+- **Named.** `OpenGolfPlay::IsDrivingHole` (par 4 or 5) replaces two `== 4 || == 5` checks. `OpenFairway::MetersPerYard`
+  replaces two `0.9144f` copies.
+- **Test fix.** `UOpenGolf.Visual.CourseBrowser` opened the pause menu under the course loading screen, which since
+  Phase 4 can still wait on the turf round the tee. Its steps now wait while the loading screen takes clicks, as Escape
+  does for the player.
+
+### Rulings
+
+- **The public functions stayed.** 48 test files and 27 others use the game mode. Its round getters and the recording
+  `UFUNCTION`s are its API. Only the forwards whose callers needed a single part moved.
+- **The rules objects are friends of the game mode.** They are its play-mode halves and use its timers, ball and round.
+  They keep no state, so `OpenGolfPlayRules::For` returns one of each.
+- **The plan named `HasCupInPlay`, `GetPar` and `GetLineDeg` for the rules.** None of them checks the play mode any
+  more, so they stayed in the game mode.
+- **The hole-out line stays in `LogUOpenGolfGameMode`,** now shared through `Private/GameModeLog.h`, because
+  `DataDiagnostics` collects that category.
+- **Opening the scorecard now also lets go of Shift,** as the menu and the drill dialog did. Before, closing the
+  scorecard let go of it.
+- **The wind panel stays a flag on the controller.** It has no widget of the controller's.
+- **Placement repeats `IsInViewportClient`'s four lines,** because the engine's is protected.
+- **Tests ran per step on the suites each step can reach,** and every suite ran once at the end.
+
+### Verified (Windows 11, UE 5.9)
+
+- Each new test failed to build before its code existed and passes now: `UOpenGolf.Course.Play.CourseRound`,
+  `.PlayRules`, `.PlayerAim` and `.NamedRules`; `UOpenGolf.Range.ShotRecordingComponent`, `.ShotCameraComponent` and
+  `.BallPlacementComponent`; `UOpenGolf.Menu.PlayerScreens`.
+  - For the recording component, the failure was shown afterwards instead: with `SetRecording` broken for one run, the
+    test failed.
+- The editor builds with `-DisableAdaptiveUnity` and with `ue.ps1 Build`, and the game target builds.
+- Every `UOpenGolf` test, headless: 241 of 242 passed, including `CampestreSanJose.TurfStreamer`.
+  - `UOpenGolf.Profile.Avatars` failed headless, as in every full headless run since 2026-12-21 (textures read 0×0
+    without a GPU device). It passes rendered.
+- `UOpenGolf.Physics.GameplayPins` passes unchanged.
+- Rendered: `UOpenGolf.Visual.CourseScorecard` and `UOpenGolf.Visual.CourseBrowser` pass.
+  - `UOpenGolf.Visual.RangeHudControls` fails its "PlaceBall reachable" check, as it did on 2026-12-16 and 2026-12-17.
+- The four Python suites: 850 tests without a failure (21 skipped).
+- `CampestreSanJose.TurfStreamer` failed its 5 ms tick check in both full `UOpenGolf.Course` runs (slowest tick 9.34
+  and 5.01 ms) and in one five-test `CampestreSanJose` run (5.84 ms). It passed in the full `UOpenGolf` run (2.79 ms).
+  In the first Course run, `CampestreSanJose.RuntimeTurf` was about five times slower than usual while VS Code's C++
+  indexer was busy; alone it passes.
+
+## Anti-patterns, phase 6: one source for shared numbers and names · 2026-12-22
+
+The C++ defines the numbers the course scripts share with it, and the scripts import one copy of them that a test
+checks. The C++ and Python name helpers are checked against one table of cases.
+
+### What changed
+
+- **One tile size.** `UOpenGolfTerrainDefinition::SquareM` is the course grid's 64 m. The editor's
+  `OpenGolfTerrainTiles::TileM` is now `SquareM`, and the Course Designer finds the squares an edit touches with
+  `SquareAt` instead of dividing by 64.
+- **One copy for the scripts.** `Plugins/OpenGolfCourse/Scripts/course_constants.py` holds `TILE_M`, `GRAVITY_CM_S2`
+  and `DROP_DRAG_PER_S`, and names the C++ definition of each. `course_surroundings.py`, `course_water.py` and
+  `build_course.py` import them; before, `course_surroundings` and `course_water` each kept a 64 and `course_water`
+  kept the splash drops' gravity and drag ("change both together").
+- **`test_course_constants.py`** reads the C++ headers and fails when a copy differs, when a script or a C++ file keeps
+  its own, or when an error text writes the scatter cap out by hand.
+- **The scatter cap's error text comes from `MaxScatterPoints`.** Seven messages wrote "100,000".
+- **One table of name cases.** `Plugins/OpenGolfCourse/Scripts/naming_cases.json` lists, for each rule
+  `asset_naming.py` and `OpenGolfAssetNames.h` share, cases and the name each must give. `test_asset_naming.py` checks
+  the Python against it, and the new `UOpenGolf.Course.AssetNames` checks the C++.
+- **Left alone.** `build_course.py`'s 63 is a Landscape border, and `turf_mask.TILE` counts texels.
+
+### Rulings
+
+- **The C++ test is `UOpenGolf.Course.AssetNames`,** in `OpenGolfCourseEditor`, so the `UOpenGolf.Course` filter runs it.
+  That module now links `Json` and `Projects`.
+- **Where the two disagree, the C++ follows the Python.** `asset_naming.problems()` checks every name against ASCII
+  letters and digits, so a name the C++ made otherwise would fail the content check.
+
+### Verified (Windows 11, UE 5.9)
+
+- `test_course_constants.py` failed before the change (5 of 5, each on its own finding) and passes now. With
+  `DropDragPerS` set to 0.7 for one run, it failed on that value.
+- All 850 Python tests ran without a failure (21 skipped).
+- The game target builds with `-DisableAdaptiveUnity`.
+- `UOpenGolf.Course.AssetNames` failed before the C++ fix on three cases (`segment("San José")` kept the accent,
+  `without_prefix("DA_")` gave an empty name, `without_prefix("ÉA_X")` took `ÉA` for a prefix) and passes after it.
+- The editor builds with `-DisableAdaptiveUnity` and with `ue.ps1 Build`, and the game target builds.
+- `UOpenGolf.Course`, headless: 79 of 80 passed, twice. `CampestreSanJose.TurfStreamer` failed its 5 ms tick check
+  both times (slowest tick 9.88 and 6.30 ms), as in the Phase 5 run. It fails in every full `UOpenGolf.Course` run
+  since Phase 5 (3 of 3) and passes alone and in the five-test `CampestreSanJose` group (3 of 3, slowest tick under
+  3.2 ms), with the same tests before it in the same order. The last full run that passed was on 2026-12-21, before
+  Phase 5. The cause is not found: not a build just before the run, not the tests before it, not the editor's MCP
+  plugin.
+
+## Anti-patterns, phase 5: editor code out of the game module · 2026-12-22
+
+The first of the anti-pattern phases (5 to 9) that follow the audit: the modules the game ships hold no editor tools,
+and the shared course plugin names no course's content.
+
+### What changed
+
+- **The game's editor tools have their own module.** The Course Designer and `uopengolf.CreateWindIndicatorAsset`
+  moved from `Source/UOpenGolf/Private/Editor` to the editor-only module `Source/UOpenGolfEditor`. Only the editor
+  target builds it (`UOpenGolfEditor.Target.cs`, and `"Type": "Editor"` in `UOpenGolf.uproject`).
+- **The game module links editor modules only for its tests.** `UOpenGolf.Build.cs` no longer links `DesktopPlatform`,
+  `PythonScriptPlugin`, `ToolMenus`, `UMGEditor` or `AssetTools`. In editor builds the tests still need `UnrealEd`,
+  `OpenGolfCourseEditor`, `AssetRegistry` and `Water`.
+- **The Course Designer survives a missing course plugin.** It logs an error instead of dereferencing a null plugin.
+- **Rebuild Training Surfaces asks the editor.** The boundary actor in the runtime course module ran Savanna's
+  `TrainingSplines.py` itself. Now it broadcasts `AOpenGolfSurfaceBoundary::OnRebuildRequested`, and the boundary
+  subsystem queues a full rebuild.
+- **The project names the regeneration script.** The subsystem reads `RegenerationScript` from `Config/DefaultEditor.ini`
+  (`OpenGolfSavanna/Scripts/TrainingSplines.py`). Before, the path was hard-coded twice in the shared course plugin.
+
+### Rulings
+
+- **The tests stay in the game module.** Moving the 112 test files would mean exporting many private game symbols.
+- **The game module still links `OpenGolfCourseEditor` and `AssetRegistry` in editor builds**, besides `UnrealEd` and
+  `Water`. `CampestreRuntimeTurf` compares blades with the editor's bake, and three tests query the asset registry.
+- **Rebuild Training Surfaces now waits like an edit does:** for the delay (0.75 s), for any edit, transaction or Play
+  to end, and for a regeneration already running. Before, it started at once.
+- **The script is set for the project, not per map.** A per-map setting would mean saving the 66 MB Training map
+  again.
+
+### Verified (Windows 11, UE 5.9)
+
+- `test_module_layout.py` failed on the old layout (4 of 4) and passes now. `Course.BoundaryRebuildButton` failed with
+  the broadcast and the setting disabled (no script, no request), and passes with them. `UOpenGolfEditor.Module`
+  passes; the registrations it checks existed before the move.
+- The editor builds with `-DisableAdaptiveUnity` and with `ue.ps1 Build`, and the game target builds without the new
+  module.
+- All 842 Python tests ran without a failure (21 skipped).
+- `UOpenGolf.Course`, headless: 78 of 79 passed, with `BoundaryRegenerate` and `BoundaryRebuildButton`.
+  `CampestreSanJose.TurfStreamer` failed its 5 ms tick check once: one tick took 8.76 ms (p99 4.83 ms), right after
+  `CampestreSanJose.RuntimeTurf`. Run alone it passed twice, with the slowest ticks at 2.96 and 3.17 ms. Not fixed;
+  Phase 6 found it fails in every full run since Phase 5, and the cause is not found (see Phase 6).
+
 ## Audit fixes, phase 4: turf blades placed while playing · 2026-12-21
 
 The fourth phase of the audit plan. Campestre and Hunter Ranch no longer keep their grass blades in their maps: the

@@ -2,6 +2,8 @@
 #pragma once
 
 #include "GameFramework/GameModeBase.h"
+#include "Play/CourseRound.h"
+#include "Play/PlayRules.h"
 #include "Play/OpenGolfScorecard.h"
 #include "Play/OpenGolfLieRules.h"
 #include "Play/OpenGolfPlayRules.h"
@@ -16,16 +18,10 @@ class AGreenGrid;
 class UGolfGimmieIndicator;
 class AUOpenGolfRange;
 class UGolfCourseDefinition;
+class UShotRecordingComponent;
 enum class EGolfPenalty : uint8;
 struct FLaunchMonitorClubData;
 struct FLaunchMonitorShot;
-
-namespace OpenGolfOnline { class FCloudShotRecorder; }
-
-namespace ShotRecording
-{
-    class FShotRecorder;
-}
 
 /**
  * Runs Training (Range mode) and course rounds (Hole mode), receives launch-monitor shots and records device data.
@@ -72,7 +68,7 @@ public:
     void ResetBall();
 
     /** The course being played; null in Training. */
-    const UGolfCourseDefinition* GetCourse() const { return Course; }
+    const UGolfCourseDefinition* GetCourse() const { return Round.GetCourse(); }
     /** A scored course round (Hole mode), as opposed to Training. */
     bool IsCourseRound() const { return PlayMode == EOpenGolfPlayMode::Hole; }
     /**
@@ -80,16 +76,16 @@ public:
      * after the hole-out pause, once that hole's score is recorded, so the final card always has every hole.
      */
     bool IsRoundComplete() const;
-    int32 GetTeeIndex() const { return TeeIndex; }
+    int32 GetTeeIndex() const { return Round.GetTeeIndex(); }
     float GetOpeningAimDeg() const { return OpeningAimDeg; }
-    float GetHoleLengthM() const;
-    const TArray<FOpenGolfHoleRound>& GetCompletedHoles() const { return CompletedHoles; }
+    float GetHoleLengthM() const { return Round.GetHoleLengthM(); }
+    const TArray<FOpenGolfHoleRound>& GetCompletedHoles() const { return Round.GetCompletedHoles(); }
     /** The hole number of each completed hole, in the order of GetCompletedHoles. */
-    const TArray<int32>& GetCompletedHoleNumbers() const { return CompletedHoleNumbers; }
+    const TArray<int32>& GetCompletedHoleNumbers() const { return Round.GetCompletedHoleNumbers(); }
     /** The setup the course round plays (its conditions and holes); "Play again" starts another round with it. */
-    const OpenGolfPlay::FOpenGolfRoundSetup& GetRoundSetup() const { return RoundSetup; }
+    const OpenGolfPlay::FOpenGolfRoundSetup& GetRoundSetup() const { return Round.GetSetup(); }
     /** The number of the round's first hole. */
-    int32 GetFirstHoleNumber() const;
+    int32 GetFirstHoleNumber() const { return Round.GetFirstHoleNumber(); }
     /**
      * The wind a course round plays, fixed for the round: its speed and the world direction it comes from (as
      * AOpenFairwayBall::WindFromDeg). False in Training, which keeps the player's own wind.
@@ -104,20 +100,20 @@ public:
     float GetPenaltySeconds() const;
     static constexpr float PenaltyNoticeS = 4.0f;
     /** Par for the round: the course's in a course round, the range's in Training. */
-    int32 GetPar() const;
+    int32 GetPar() const { return Round.GetPar(); }
     /** The hole being played, from 1: its number on the course's scorecard. */
-    int32 GetHoleNumber() const;
-    int32 GetHoleLayoutIndex() const { return HoleIndex; }
+    int32 GetHoleNumber() const { return Round.GetHoleNumber(); }
+    int32 GetHoleLayoutIndex() const { return Round.GetHoleLayoutIndex(); }
 
     DECLARE_MULTICAST_DELEGATE(FOnRoundComplete);
     /** A course round has ended and its hole-out banner has been shown for HoleOutDelayS. */
     FOnRoundComplete OnRoundComplete;
     /** Changes whenever the course card does: a stroke, a hand-off or a new hole. */
-    int32 GetCardRevision() const { return CardRevision; }
+    int32 GetCardRevision() const { return Round.GetCardRevision(); }
     /** The course round's card: each golfer's holes, and whose turn it is (FCourseCard::Active). */
-    const OpenGolfPlay::FCourseCard& GetScorecard() const { return Card; }
+    const OpenGolfPlay::FCourseCard& GetScorecard() const { return Round.GetCard(); }
     /** A course round with more than one golfer: they take turns, and the HUD names whose it is. */
-    bool IsGroupRound() const { return Card.Players.Num() > 1; }
+    bool IsGroupRound() const { return Round.IsGroup(); }
     /** The golfer whose turn it is in a course round, from the setup's group; null in Training. */
     const OpenGolfPlay::FOpenGolfRoundPlayer* GetActiveGolfer() const;
 
@@ -130,6 +126,8 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Play")
     EOpenGolfPlayMode GetPlayMode() const { return PlayMode; }
+    /** What this play mode plays by: Training's rules or a hole's. */
+    const IOpenGolfPlayRules& GetPlayRules() const { return OpenGolfPlayRules::For(PlayMode); }
 
 #if WITH_DEV_AUTOMATION_TESTS
     /**
@@ -141,11 +139,7 @@ public:
 #endif
 
     /** The hole being played; strokes are only counted in Hole mode. */
-    const FOpenGolfHoleRound& GetHoleRound() const
-    {
-        const OpenGolfPlay::FScoredHole* Hole = Card.FindActiveHole(GetHoleNumber());
-        return Hole ? Hole->Score : PracticeHole;
-    }
+    const FOpenGolfHoleRound& GetHoleRound() const { return Round.ActiveHole(); }
 
     /**
      * Places the ball at rest on the ground at Location to practise from there (Training only), aimed at the cup. It
@@ -247,6 +241,8 @@ protected:
 
 private:
     friend class ATrainingSession;
+    friend class FRangeRules;
+    friend class FHoleRules;
     void CreateTrainingSession();
     void ResetToTeeForPlay();
     void ResetForPlay();
@@ -285,14 +281,9 @@ private:
     UPROPERTY()
     TObjectPtr<AOpenFairwayBall> Ball;
 
-    /** Set by InitGame for a course round; kept loaded for the round. */
-    UPROPERTY(Transient)
-    TObjectPtr<const UGolfCourseDefinition> Course;
-
-    // Shared, not unique: generated code destroys the mode where the recorder type is incomplete.
-    TSharedPtr<ShotRecording::FShotRecorder> Recorder;
-    TSharedPtr<OpenGolfOnline::FCloudShotRecorder> CloudRecorder;
-    FDelegateHandle CloudReadHandle, CloudAccountHandle;
+    /** Training's shots saved to files and, signed in, to the online profile. */
+    UPROPERTY(VisibleAnywhere, Category = "UOpenGolf|Recording")
+    TObjectPtr<UShotRecordingComponent> Recording;
     FDelegateHandle ShotHandle;
     FDelegateHandle ClubDataHandle;
     FTimerHandle ResetTimer;
@@ -301,33 +292,17 @@ private:
     void ActivateCourseHole();
     /** Holed: the turf round the next hole's tee is placed while the hole-out banner shows. */
     void PrepareNextHole();
-    /** The layout index of the hole being played. */
-    int32 HoleIndex = 0;
-    /** Layout indices in play order, from the round's setup; empty for a course without a layout. */
-    TArray<int32> HoleOrder;
-    /** How far through HoleOrder the round is. */
-    int32 OrderPosition = 0;
     /** The travel URL's options, read once the player's preferences are loaded. */
     FString RoundOptions;
-    /** The round's setup, with its random wind fixed in the world. */
-    OpenGolfPlay::FOpenGolfRoundSetup RoundSetup;
-    TArray<int32> CompletedHoleNumbers;
-    int32 TeeIndex = 0;
-    FName TeeSet;
+    /** The course (set by InitGame for a course round) and the round played on it, with its random wind fixed in the world. */
+    UPROPERTY(Transient)
+    FCourseRound Round;
     FVector PreviousLie = FVector::ZeroVector;
     EGolfPenalty LastPenalty{};  // None
     double LastPenaltyTime = -1;
     float OpeningAimDeg = 0;
-    TArray<FOpenGolfHoleRound> CompletedHoles;
-    OpenGolfPlay::FCourseCard Card;
-    FOpenGolfHoleRound PracticeHole;
-    FOpenGolfHoleRound& ActiveHole();
-    const FOpenGolfHoleRound& ActiveHole() const { return GetHoleRound(); }
-    /**
-     * Starts the card for the setup's group. A round started without one (the Course Designer, the command line, tests)
-     * gets one golfer: the account signed in here, or a guest.
-     */
-    void StartGroup();
+    FOpenGolfHoleRound& ActiveHole() { return Round.ActiveHole(); }
+    const FOpenGolfHoleRound& ActiveHole() const { return Round.ActiveHole(); }
     /**
      * A group round: gives the turn to the golfer the card names next (FCourseCard::NextPlayer), with the ball at their
      * lie or on the tee. False when the turn stays. bSelectClub false keeps the club in hand, as while a shot arrives.
@@ -335,7 +310,6 @@ private:
     bool HandOff(bool bSelectClub = true);
     /** A group round's stopped shot is still being shown (AddressTimer), and the turn has yet to pass. */
     bool IsHandOffPending() const;
-    int32 CardRevision = 0;
     FVector PracticeOrigin = FVector::ZeroVector;
     bool bAddressReady = true;
     bool bShotFromGreen = false;

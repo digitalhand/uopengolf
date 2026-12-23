@@ -2,6 +2,8 @@
 #pragma once
 
 #include "GameFramework/PlayerController.h"
+#include "PlayerAim.h"
+#include "PlayerScreens.h"
 #include "Play/OpenGolfRoundSetup.h"
 #include "Play/OpenGolfWindSetting.h"
 #include "UOpenGolfPlayerController.generated.h"
@@ -9,12 +11,13 @@
 class ACameraActor;
 class AOpenFairwayBall;
 class AUOpenGolfGameMode;
+class UBallPlacementComponent;
 class SWidget;
-class SHoleMinimap;
 class SMainMenu;
 class UGolfCourseDefinition;
 class UInputAction;
 class UInputMappingContext;
+class UShotCameraComponent;
 class UShotFastForward;
 struct FInputActionValue;
 struct FKey;
@@ -38,12 +41,9 @@ struct UOPENGOLF_API FOpenGolfCustomShot
  * Play controls, course travel and the shot camera. Keys: C connect, T disconnect, H hit selected shot, P presets, Tab
  * next club, R tee up the ball again, B place the ball in Training (then click the ground), hold A/D to turn the aim
  * left/right, W the wind controls (Training), F9 record shots on/off, hold Space to fast-forward a rolling ball or tap
- * it to skip to where it stops (UShotFastForward), Escape menu (or cancel placing, or close the wind controls). A course round opens the final scorecard when the game mode announces OnRoundComplete. The camera
- * waits behind the ball along the aim line, holds that view for half a second after the hit, then follows low behind the
- * ball in flight and at rest, then glides back to the address view when the ball is ready for the next shot. On or near
- * the green the address view is lower and closer, looking along the putt. Within 8 ft of the cup the follow view slowly
- * closes in on the ball and backs out as it rolls away, by 8 ft past or once it stops; a holed ball keeps the close
- * view until it is teed up again.
+ * it to skip to where it stops (UShotFastForward), Escape menu (or cancel placing, or close the wind controls). A course
+ * round opens the final scorecard when the game mode announces OnRoundComplete. The view is the shot camera
+ * (UShotCameraComponent).
  */
 UCLASS()
 class UOPENGOLF_API AUOpenGolfPlayerController : public APlayerController
@@ -121,40 +121,21 @@ public:
     void SetPlacingBall(bool bPlacing);
 
     UFUNCTION(BlueprintCallable, Category = "UOpenGolf|Play")
-    void TogglePlacingBall() { SetPlacingBall(!bPlacingBall); }
+    void TogglePlacingBall() { SetPlacingBall(!IsPlacingBall()); }
 
     UFUNCTION(BlueprintPure, Category = "UOpenGolf|Play")
-    bool IsPlacingBall() const { return bPlacingBall; }
+    bool IsPlacingBall() const;
 
     void CancelPlacingBall() { SetPlacingBall(false); }
 
-    /** Places the ball on the ground under a viewport position, in Training; false when no ground is there. */
-    bool PlaceBallAtScreen(const FVector2D& ScreenPosition);
-
     /**
-     * While placing, places the ball where the pointer is and ends placing; false, still placing, where it cannot go.
-     * Over the hole map that is the ground at the point the map shows, not the world behind it. A left click on the
-     * world and the gamepad's A both place the ball here.
+     * Placing the ball in Training (UBallPlacementComponent): where the pointer, a click, the gamepad's A or the hole map
+     * puts it. Start and stop placing with SetPlacingBall, which keeps it off while the menu is open.
      */
-    bool PlaceBallAtPointer();
+    UBallPlacementComponent* GetBallPlacement() const { return Placement; }
 
-    /** Finds where the ball would land at the current pointer, without placing it: over the hole map, the map's point. */
-    bool GetBallPlacementPreview(FHitResult& Ground) const;
-
-    /**
-     * While placing, places the ball on the ground under a world XY position picked on the hole map and ends placing;
-     * false, still placing, where it cannot go there.
-     */
-    bool PlaceBallOnMap(const FVector2D& World);
-
-    /** The HUD's hole map: while the pointer is over it, placing the ball uses the point it shows. */
-    void SetHoleMap(const TSharedRef<SHoleMinimap>& Map) { HoleMap = Map; }
-
-    /** Lower, closer address view along the putt, for a short-game shot (OpenGolfPlay::IsShortGame) in Hole mode. */
-    bool IsShortGameView() const;
-
-    /** How far the follow view has closed in on a ball near the cup: 0 at the normal distance, 1 fully in. */
-    float GetCupZoom() const { return CupZoom; }
+    /** The view: see UShotCameraComponent. */
+    const UShotCameraComponent* GetShotCamera() const { return ShotCamera; }
 
     /**
      * Turns the aim line, and the camera behind the ball, to Degrees clockwise (seen from above) from world +X, in any
@@ -212,13 +193,13 @@ public:
     /** Escape: cancels the current tool, otherwise opens the menu. */
     void HandleEscape();
     bool InputKey(const FInputKeyEventArgs& Params) override;
-    bool IsDrillDialogOpen() const { return DrillDialog.IsValid(); }
+    bool IsDrillDialogOpen() const { return Screens.DrillDialog.IsValid(); }
     /** The Exit/Restart dialog of the active drill, which also reports a finished drill's result. */
     void OpenDrillDialog();
     void CloseDrillDialog();
-    void ClearMapAim() { AimTargetLie.Reset(); }
+    void ClearMapAim() { Aim.ClearMapTarget(); }
     void HandleMenuBack();
-    bool IsScorecardOpen() const { return Scorecard.IsValid(); }
+    bool IsScorecardOpen() const { return Screens.Scorecard.IsValid(); }
     void ShowFinishedRound();
     void CloseScorecard();
 
@@ -239,71 +220,44 @@ protected:
     virtual void SetupInputComponent() override;
 
 private:
-    void UpdateShotCamera(float DeltaTime, bool bSnap);
-    void UpdateCupZoom(const AOpenFairwayBall& Ball, float DeltaTime, bool bSnap);
     void HandleLeftClick();
-    bool FindBallPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& ScreenPosition, FHitResult& Ground) const;
-    /** Level enough ground for the ball under Point, through any trees. */
-    bool FindGroundBelow(const AUOpenGolfGameMode& Mode, const FVector& Point, FHitResult& Ground) const;
-    /** The ground under a hole map pick at World, traced from the map's sampled height there. */
-    bool FindMapPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& World, FHitResult& Ground) const;
-    /** The world XY the pointer is over on the hole map; unset while it is elsewhere. */
-    TOptional<FVector2D> GetMapPointer() const;
     /** A or D going down: one exact step, its sign the turn direction. */
     void StartTurn(const FInputActionValue& Value);
     /** While A or D is held, every frame: the direction PlayerTick turns the aim in. */
     void HoldTurn(const FInputActionValue& Value);
-    void StopTurn() { TurnInput = 0.0f; }
-    void StartFineAim() { bFineAimHeld = true; }
-    void StopFineAim() { bFineAimHeld = false; }
-    bool IsFineAim() const { return bFineAimHeld; }
+    void StopTurn() { Aim.Release(); }
+    void StartFineAim() { Aim.SetFine(true); }
+    void StopFineAim() { Aim.SetFine(false); }
+    bool IsFineAim() const { return Aim.IsFine(); }
     /** Writes the HUD's wind to the range. */
     void ApplyWind();
     /** Takes wind the range got elsewhere (the map, Details, the console) into the HUD's setting. */
     void AdoptRangeWind();
-    TSharedPtr<class SCourseScorecard> Scorecard;
     int32 CardRevision = 0;
     void ClearScoreWidgets();
     /** Opens the default map with one URL option (the main menu, or the Courses browser). */
     void TravelToMenu(const TCHAR* Option);
     FDelegateHandle RoundCompleteHandle;
 
-    UPROPERTY()
-    TObjectPtr<ACameraActor> ShotCamera;
+    UPROPERTY(VisibleAnywhere, Category = "UOpenGolf")
+    TObjectPtr<UShotCameraComponent> ShotCamera;
+
+    UPROPERTY(VisibleAnywhere, Category = "UOpenGolf")
+    TObjectPtr<UBallPlacementComponent> Placement;
 
     UPROPERTY(VisibleAnywhere, Category = "UOpenGolf")
     TObjectPtr<UShotFastForward> FastForward;
 
-    // Glide back to the tee view after the ball is teed up again.
-    FVector ReturnStartLocation = FVector::ZeroVector;
-    FQuat ReturnStartRotation = FQuat::Identity;
-    float ReturnElapsed = 0.0f;
-    bool bReturningToTee = false;
-    bool bCameraAtTee = true;
-    // Time since the ball left the tee, for the delay before the camera follows it.
-    float FollowDelayElapsed = 0.0f;
-    // Near the cup: how far the follow view has closed in.
-    float CupZoom = 0.0f;
-
     TSharedPtr<class FHudNavigation> HudNavigation;
-    TSharedPtr<SMainMenu> MainMenu;
-    TSharedPtr<SWidget> DrillDialog;
+    // The menu, the test-shot panel, a drill's dialog and the scorecard on the viewport.
+    FPlayerScreens Screens;
     bool bMainMenuOpen = false;
-    TSharedPtr<SWidget> ReplayPanel;
     int32 SelectedReplayIndex = 0;
     FOpenGolfCustomShot CustomShot;
     bool bCustomShotSelected = false;
     bool bReplayPanelOpen = false;
-    bool bPlacingBall = false;
-    TWeakPtr<SHoleMinimap> HoleMap;
-    // The hole map's target distance (cm), set by AimToward, and the lie it was set from.
-    double AimTargetDistanceCm = 0.0;
-    TOptional<FVector2D> AimTargetLie;
-    // How long A or D has been held, for the turn-rate ramp.
-    float AimHeldSeconds = 0.0f;
-    // -1 while A is held, +1 while D is held, 0 otherwise.
-    float TurnInput = 0.0f;
-    bool bFineAimHeld = false;
+    // A/D turns, Shift, and the hole map's target.
+    FPlayerAim Aim;
     bool bConsumedFrameRateKey = false;
 
     UPROPERTY(Transient)

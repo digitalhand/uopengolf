@@ -5,7 +5,8 @@ Rules (Docs/ContentNaming.md): [Prefix]_[AssetName]_[Descriptor]_[Variant]. Segm
 digits, variants are two digits (_01), a texture ends with its role suffix (_D, _N, _R, ...). A placed actor is
 labelled like the asset it shows (SM_, BP_) or, for an actor with no asset, by its kind (Landscape_West).
 
-This module imports nothing from Unreal, so it runs in plain Python tests and in the editor alike.
+This module imports nothing from Unreal, so it runs in plain Python tests and in the editor alike. The C++ builders
+follow the same rules (OpenGolfAssetNames.h); naming_cases.json lists the names both must give.
 """
 import re
 

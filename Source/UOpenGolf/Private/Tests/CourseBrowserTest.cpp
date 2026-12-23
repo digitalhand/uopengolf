@@ -9,6 +9,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
+#include "Course/CourseLoadingSubsystem.h"
 #include "Course/GolfCourseSubsystem.h"
 #include "Course/RoundConditions.h"
 #include "Engine/GameInstance.h"
@@ -52,6 +53,11 @@ namespace
             if (!Window)
                 return false;
             const TSharedRef<SWindow> Root = Window.ToSharedRef();
+            // As for the player, nothing is clicked or opened under the course loading screen. It can still wait on the
+            // turf round the tee (ECourseLoadStage::Turf) once the course is up, and lets clicks through as it fades.
+            if (const auto* Loading = Player->GetGameInstance()->GetSubsystem<UCourseLoadingSubsystem>();
+                Loading && Loading->IsShowing() && Loading->GetStage() != ECourseLoadStage::Done)
+                return false;
             const auto Click = [&](const TCHAR* Label) { return RenderedPlay::ClickLabelled(Test, Label); };
             const auto CardShown = [&] { return RenderedPlay::FindButton(Root, TEXT("Hunter Ranch")).IsValid(); };
             switch (Step)

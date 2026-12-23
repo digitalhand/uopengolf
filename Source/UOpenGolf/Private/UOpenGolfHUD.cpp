@@ -2,6 +2,7 @@
 #include "UOpenGolfHUD.h"
 #include "OpenGolfSettings.h"
 #include "UI/Common/HudStyle.h"
+#include "BallPlacementComponent.h"
 #include "OpenFairwayBall.h"
 
 #include "Engine/Canvas.h"
@@ -20,6 +21,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "OpenGolfFlagstickComponent.h"
+#include "OpenGolfSharedAssets.h"
 #include "OpenGolfWindIndicator.h"
 #include "OpenGolfWindSubsystem.h"
 #include "UI/Wind/WindDebug.h"
@@ -53,7 +55,7 @@ void AUOpenGolfHUD::RefreshTheme()
         AUOpenGolfPlayerController* Controller = Cast<AUOpenGolfPlayerController>(GetOwningPlayerController());
         UOpenGolfWindIndicator* Indicator = nullptr;
         TSharedPtr<SWidget> WindContent;
-        if (UClass* WindClass = WindWidgetClass.LoadSynchronous())
+        if (UClass* WindClass = UOpenGolfSharedAssets::Get<UClass>(this, WindWidgetClass.ToSoftObjectPath()))
         {
             WindWidget = CreateWidget<UUserWidget>(Controller, WindClass);
             if (WindWidget)
@@ -109,7 +111,7 @@ FString AUOpenGolfHUD::GetFlagDistanceLabel(const AUOpenGolfGameMode& Mode, cons
     if (!Mode.IsCourseRound() && Player.IsPlacingBall())
     {
         FHitResult Ground;
-        if (!Player.GetBallPlacementPreview(Ground) || !Mode.HasCupInPlayFrom(Ground.ImpactPoint))
+        if (!Player.GetBallPlacement()->GetPreview(Ground) || !Mode.HasCupInPlayFrom(Ground.ImpactPoint))
             return {};
         const bool bOnGreen = Ball->ResolveSurface(Ground.GetComponent(), Ground.PhysMaterial.Get()) == EOpenFairwaySurface::Green;
         return GolfSettings::RoundDistance(Mode.DistanceToCupFromM(Ground.ImpactPoint), GolfSettings::ShortOnGreen(bOnGreen));

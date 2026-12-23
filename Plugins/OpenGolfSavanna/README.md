@@ -1,9 +1,9 @@
 # OpenGolfSavanna
 
 The base game's shared open-licence art: the cut turf every course and the Training range use, desert ground, trees and
-shrubs, tee markers, pond water, and the built-in player avatars (Fluent Emoji, MIT; see
-[NOTICE.md](NOTICE.md#player-avatars-fluent-emoji-mit)). This content plugin includes the scripts used to import, build
-and apply its assets. The name comes from the savanna range it was first made for, which was removed on 2026-12-21.
+shrubs, tee markers and pond water. This content plugin includes the scripts used to import, build and apply its assets.
+The name comes from the savanna range it was first made for, which was removed on 2026-12-21. The built-in player avatars
+are the game's own content, in `Content/UOpenGolf/UI/Avatars`.
 
 ## Use
 

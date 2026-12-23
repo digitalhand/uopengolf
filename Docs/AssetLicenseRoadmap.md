@@ -74,11 +74,10 @@ The single 3 ft, 6 ft, or 10 ft ring uses the existing project materials `M_Shot
 
 The 24 built-in player avatars are Microsoft's Fluent Emoji 3D images (MIT, Copyright (c) Microsoft
 Corporation), pinned at commit `1ffb34c752ecf5d402f04cfb4b392c77f57c54bc`. They are imported unchanged as
-256 px UI textures in `Plugins/OpenGolfSavanna/Content/UI/Avatars/`, renamed for their golf use (for example
-`T_Avatar_Bogey` for the ghost). The MIT licence text must accompany copies; it is in
-`Plugins/OpenGolfSavanna/LICENSES/MIT-fluentui-emoji.txt`, with the source and pins in
-[the plugin notice](../Plugins/OpenGolfSavanna/NOTICE.md#player-avatars-fluent-emoji-mit) and
-[third-party notices](../THIRD_PARTY_NOTICES.md). Downloaded originals stay in the art root
+256 px UI textures in `Content/UOpenGolf/UI/Avatars/` (in `Plugins/OpenGolfSavanna/Content/UI/Avatars/` until
+2026-12-22), renamed for their golf use (for example `T_Avatar_Bogey` for the ghost). The MIT licence text must
+accompany copies; it is in `LICENSES/MIT-fluentui-emoji.txt`, with the source and pins in
+[third-party notices](../THIRD_PARTY_NOTICES.md#player-avatars-fluent-emoji-mit). Downloaded originals stay in the art root
 (`FluentEmoji/`). No map, turf, vegetation, lighting or 3D material asset was modified.
 
 A signed-in player's own account picture is downloaded at run time from the address their login

@@ -18,6 +18,10 @@ Generators get their names from shared helpers, so new content follows the rules
 
 When you add a generator, use these helpers rather than writing names by hand.
 
+Where both helpers make the same kind of name, `Plugins/OpenGolfCourse/Scripts/naming_cases.json` lists cases and the
+name each must give. `test_asset_naming.py` checks the Python against it and `UOpenGolf.Course.AssetNames` the C++.
+When you change a rule both share, change both helpers and add a case.
+
 ## Asset names
 
 Asset names use the pattern `Prefix_AssetName_Descriptor_Variant`:
@@ -86,10 +90,10 @@ name as it is:
 - **Folder names** are PascalCase, with no spaces.
 - **Game content** lives under `/Game/UOpenGolf`:
   - `Effects/` holds the overlay materials.
-  - `UI/` holds the widgets.
+  - `UI/` holds the widgets, and `UI/Avatars/` the built-in player avatars.
 - **Shared kits** are plugins of the base game:
   - `/OpenGolfCourse` holds the course kit.
-  - `/OpenGolfSavanna` holds the shared open-licence art: turf, ground, trees, tee markers and avatars.
+  - `/OpenGolfSavanna` holds the shared open-licence art: turf, ground, trees and tee markers.
   - `/OpenGolfEnvironment` holds the sky and daylight.
   - `/TrainingRange` holds the Training map and its ground.
 - **Downloadable courses** each have their own plugin, mounted under the course's name. See

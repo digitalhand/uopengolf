@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "UOpenGolfPlayerController.h"
+#include "BallPlacementComponent.h"
+#include "ShotCameraComponent.h"
 #include "ShotFastForward.h"
 #include "Course/CourseLoadingSubsystem.h"
 #include "Course/GolfCourseSubsystem.h"
@@ -13,12 +15,9 @@
 #include "UI/Menu/CourseScorecard.h"
 #include "Course/RoundConditions.h"
 #include "UI/Hud/HudNavigation.h"
-#include "UI/Hud/HoleMinimap.h"
 #include "UI/Hud/FrameRateDisplay.h"
 #include "UI/Hud/TrainingControls.h"
 
-#include "Camera/CameraActor.h"
-#include "Camera/CameraComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -40,6 +39,7 @@
 #include "LaunchMonitorLimits.h"
 #include "OpenLaunchMonitorSubsystem.h"
 #include "UOpenGolfBall.h"
+#include "UOpenGolfCameraManager.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfRange.h"
 #include "UI/Common/HudLayers.h"
@@ -47,8 +47,6 @@
 #include "Training/TrainingSession.h"
 #include "UI/Hud/ReplayShotPanel.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/Application/SlateUser.h"
-#include "Widgets/SViewport.h"
 
 namespace
 {
@@ -73,51 +71,15 @@ namespace
         return World ? World->GetAuthGameMode<AUOpenGolfGameMode>() : nullptr;
     }
 
-    // Camera placement in centimeters.
-    const FVector TeeCameraOffset(-600.0f, 0.0f, 220.0f);
-    const FVector TeeCameraTarget(6000.0f, 0.0f, 0.0f);
-    // Low behind the ball, in flight and at rest.
-    const FVector FollowOffset(-700.0f, 0.0f, 135.0f);
-    // Degrees the follow view is tilted up from the ball, so the ball sits below the frame centre
-    // with the horizon in view.
-    constexpr float FollowFramingPitch = 8.0f;
-    constexpr float FollowSpeed = 2.5f;
-    // Respond promptly near the cup, where a firm putt can cross the zoom region in under a second.
-    const FVector CupZoomOffset(-250.0f, 0.0f, 80.0f);
-    constexpr float CupZoomInSpeed = 6.0f;
-    // Fast enough that a ball rolling on past the cup is back at the follow distance by about 8 ft past.
-    constexpr float CupZoomOutSpeed = 3.0f;
-    constexpr float CupCameraFollowSpeed = 10.0f;
-    // The camera holds the tee view this long after the ball leaves the tee.
-    constexpr float FollowDelaySeconds = 0.5f;
-    constexpr float TeeReturnSeconds = 2.0f;
-    // Short game: low and close behind the ball, looking along the putt at the cup's height.
-    const FVector ShortGameCameraOffset(-280.0f, 0.0f, 95.0f);
-    constexpr float ShortGameMinLookCm = 300.0f;
-    // Clicks reach this far to place the ball.
-    constexpr float PlaceReachCm = 100000.0f;
-    // The follow camera never goes nearer the water than this, so it never looks from below the surface.
-    constexpr float WaterCameraClearanceCm = 60.0f;
 
-    // At rest and waiting for the next shot.
-    bool IsBallOnTee(const AUOpenGolfGameMode& Mode, const AOpenFairwayBall&)
-    {
-        return Mode.IsBallAtAddress();
-    }
-
-    // The line the aim is read against (GetAimOffsetDeg): the range's target line, a course tee's opening aim, or the
-    // line to the cup.
-    float AimCenterDeg(const AUOpenGolfGameMode& Mode)
-    {
-        if (Mode.IsCourseRound() && Mode.IsBallOnTee())
-            return Mode.GetOpeningAimDeg();
-        return (Mode.IsCourseRound() || Mode.IsPractice() || Mode.IsDrillActive()) ? Mode.GetLineDeg() : 0.0f;
-    }
 } // namespace
 
 AUOpenGolfPlayerController::AUOpenGolfPlayerController()
 {
+    PlayerCameraManagerClass = AUOpenGolfCameraManager::StaticClass();
     FastForward = CreateDefaultSubobject<UShotFastForward>(TEXT("FastForward"));
+    ShotCamera = CreateDefaultSubobject<UShotCameraComponent>(TEXT("ShotCamera"));
+    Placement = CreateDefaultSubobject<UBallPlacementComponent>(TEXT("BallPlacement"));
 }
 
 void AUOpenGolfPlayerController::BeginPlay()
@@ -141,22 +103,12 @@ void AUOpenGolfPlayerController::BeginPlay()
         RoundCompleteHandle = Mode->OnRoundComplete.AddUObject(this, &ThisClass::ShowFinishedRound);
     }
 
-    FActorSpawnParameters Params;
-    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    ShotCamera = GetWorld()->SpawnActor<ACameraActor>(Params);
     // There is no pawn; the shot camera stays the view target.
     bAutoManageActiveCameraTarget = false;
-    if (ShotCamera)
-    {
-        ShotCamera->GetCameraComponent()->SetFieldOfView(70.0f);
-        ShotCamera->GetCameraComponent()->bConstrainAspectRatio = false;
-        UpdateShotCamera(0.0f, true);
-        SetViewTarget(ShotCamera);
-    }
+    ShotCamera->Start();
     if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
     {
-        ReplayPanel = SNew(SReplayShotPanel).Controller(this);
-        Viewport->AddViewportWidgetContent(ReplayPanel.ToSharedRef(), HudLayers::TestShotPanel);
+        Screens.Show(Viewport, Screens.ReplayPanel, SNew(SReplayShotPanel).Controller(this), HudLayers::TestShotPanel);
         bShowMouseCursor = true;
         // Placing a ball sets the crosshair pointer; it shows as the HUD's ball icon.
         Viewport->SetSoftwareCursorWidget(EMouseCursor::Crosshairs, HudPointer::MakeBall());
@@ -166,8 +118,8 @@ void AUOpenGolfPlayerController::BeginPlay()
         SetInputMode(InputMode);
         HudNavigation=MakeShared<FHudNavigation>(this);
         FSlateApplication::Get().RegisterInputPreProcessor(HudNavigation);
-        MainMenu = SNew(SMainMenu).Controller(this);
-        Viewport->AddViewportWidgetContent(MainMenu.ToSharedRef(), 100);
+        const TSharedRef<SMainMenu> MainMenu = SNew(SMainMenu).Controller(this);
+        Screens.Show(Viewport, Screens.MainMenu, MainMenu, HudLayers::MainMenu);
         const AGameModeBase* Mode = GetWorld()->GetAuthGameMode();
         const bool bReturnedToMenu = Mode && UGameplayStatics::HasOption(Mode->OptionsString, ReturnToMainMenuOption);
         if (IsCourseRound())
@@ -194,21 +146,9 @@ void AUOpenGolfPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReaso
         Mode->OnRoundComplete.Remove(RoundCompleteHandle);
     if(HudNavigation && FSlateApplication::IsInitialized())FSlateApplication::Get().UnregisterInputPreProcessor(HudNavigation);
     HudNavigation.Reset();
-    ClearScoreWidgets();
+    // Closing a drill's dialog also lets go of a drill picked while another ran.
     CloseDrillDialog();
-    if (MainMenu.IsValid())
-    {
-        if (auto* Viewport = GetWorld()->GetGameViewport()) Viewport->RemoveViewportWidgetContent(MainMenu.ToSharedRef());
-        MainMenu.Reset();
-    }
-    if (ReplayPanel.IsValid())
-    {
-        if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
-        {
-            Viewport->RemoveViewportWidgetContent(ReplayPanel.ToSharedRef());
-        }
-        ReplayPanel.Reset();
-    }
+    Screens.CloseAll(GetWorld()->GetGameViewport());
     Super::EndPlay(EndPlayReason);
 }
 
@@ -286,7 +226,7 @@ void AUOpenGolfPlayerController::StartTurn(const FInputActionValue& Value)
 
 void AUOpenGolfPlayerController::HoldTurn(const FInputActionValue& Value)
 {
-    TurnInput = FMath::Sign(Value.Get<float>());
+    Aim.Hold(Value.Get<float>());
 }
 
 bool AUOpenGolfPlayerController::ForwardUIKey(const FKey& Key, bool bPressed)
@@ -313,7 +253,7 @@ void AUOpenGolfPlayerController::HandleEscape()
     AUOpenGolfGameMode* Mode = GetRangeMode(*this);
     if (Mode && Mode->IsDrillActive() && !bMainMenuOpen)
         OpenDrillDialog();
-    else if (bPlacingBall)
+    else if (IsPlacingBall())
         SetPlacingBall(false);
     else if (bWindPanelOpen)
         SetWindPanelOpen(false);
@@ -331,14 +271,11 @@ void AUOpenGolfPlayerController::OpenDrillDialog()
         return;
     SetWindPanelOpen(false);
     SetReplayPanelOpen(false);
-    TurnInput = 0;
-    AimHeldSeconds = 0;
-    bFineAimHeld = false;
+    Aim.Stop();
     if (PlayerInput) PlayerInput->FlushPressedKeys();
     FSlateApplication::Get().DismissAllMenus();
-    auto Dialog = SNew(SDrillDialog).Player(this);
-    DrillDialog = Dialog;
-    Viewport->AddViewportWidgetContent(Dialog, 90);
+    const auto Dialog = SNew(SDrillDialog).Player(this);
+    Screens.Show(Viewport, Screens.DrillDialog, Dialog, HudLayers::DrillDialog);
     FInputModeUIOnly InputMode;
     InputMode.SetWidgetToFocus(Dialog->FirstButton());
     InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
@@ -347,12 +284,11 @@ void AUOpenGolfPlayerController::OpenDrillDialog()
 
 void AUOpenGolfPlayerController::CloseDrillDialog()
 {
-    if (!DrillDialog) return;
+    if (!IsDrillDialogOpen()) return;
     // A game picked while another ran waits only in the open prompt.
     if (AUOpenGolfGameMode* Mode = GetRangeMode(*this); Mode && Mode->GetTrainingSession())
         Mode->GetTrainingSession()->CancelPendingDrill();
-    if (auto* Viewport = GetWorld()->GetGameViewport()) Viewport->RemoveViewportWidgetContent(DrillDialog.ToSharedRef());
-    DrillDialog.Reset();
+    Screens.Close(GetWorld()->GetGameViewport(), Screens.DrillDialog);
     SetMainMenuOpen(false);
 }
 
@@ -415,7 +351,7 @@ void AUOpenGolfPlayerController::ShowFinishedRound()
     auto* Mode = GetRangeMode(*this);
     auto* Viewport = GetWorld()->GetGameViewport();
     if (!Mode || !Mode->GetCourse() || !Viewport) return;
-    if (MainMenu && MainMenu->IsOpen()) MainMenu->EnterSession();
+    if (Screens.MainMenu && Screens.MainMenu->IsOpen()) Screens.MainMenu->EnterSession();
     ClearScoreWidgets();
     const auto& Course=*Mode->GetCourse();
     const auto& Setup=Mode->GetRoundSetup();
@@ -443,9 +379,9 @@ void AUOpenGolfPlayerController::ShowFinishedRound()
         {auto Next=M->GetRoundSetup();RoundConditions::RollWind(Next);StartCourse(*M->GetCourse(),Next);}});
     }
     CardRevision=Mode->GetCardRevision();
-    SAssignNew(Scorecard,SCourseScorecard,Mode->GetScorecard(),Pars,Mode->GetHoleNumber(),Mode->IsRoundComplete()).Presentation(Info);
-    Viewport->AddViewportWidgetContent(Scorecard.ToSharedRef(),110);
-    TurnInput=0; AimHeldSeconds=0;
+    const TSharedRef<SCourseScorecard> Scorecard = SNew(SCourseScorecard, Mode->GetScorecard(), Pars, Mode->GetHoleNumber(), Mode->IsRoundComplete()).Presentation(Info);
+    Screens.Show(Viewport, Screens.Scorecard, Scorecard, HudLayers::Scorecard);
+    Aim.Stop();
     if(PlayerInput)PlayerInput->FlushPressedKeys();
     FInputModeUIOnly Input;
     Input.SetWidgetToFocus(Scorecard); Input.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
@@ -454,14 +390,12 @@ void AUOpenGolfPlayerController::ShowFinishedRound()
 
 void AUOpenGolfPlayerController::ClearScoreWidgets()
 {
-    if(auto* Viewport=GetWorld()->GetGameViewport();Viewport && Scorecard)
-        Viewport->RemoveViewportWidgetContent(Scorecard.ToSharedRef());
-    Scorecard.Reset();
+    Screens.Close(GetWorld()->GetGameViewport(), Screens.Scorecard);
 }
 
 void AUOpenGolfPlayerController::CloseScorecard()
 {
-    if(!Scorecard)return;
+    if (!IsScorecardOpen()) return;
     ClearScoreWidgets();
     SetMainMenuOpen(false);
 }
@@ -479,123 +413,17 @@ void AUOpenGolfPlayerController::TravelToMenu(const TCHAR* Option)
 
 void AUOpenGolfPlayerController::SetPlacingBall(bool bPlacing)
 {
-    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    const bool bCanPlace = bPlacing && !bMainMenuOpen && Mode && Mode->CanPlaceTrainingBall();
-    if (bPlacingBall == bCanPlace)
-        return;
-    bPlacingBall = bCanPlace;
-    CurrentMouseCursor = bPlacingBall ? EMouseCursor::Crosshairs : EMouseCursor::Default;
-    if (ULocalPlayer* LocalPlayer = GetLocalPlayer(); LocalPlayer && FSlateApplication::IsInitialized())
-    {
-        auto& Slate = FSlateApplication::Get();
-        if (bPlacingBall && LocalPlayer->ViewportClient)
-        {
-            // The viewport queries the controller's cursor only while it has focus or mouse capture.
-            // Clicking the Place Ball button can leave focus on the toolbar until the next ground click.
-            const TSharedPtr<SViewport> Viewport = LocalPlayer->ViewportClient->GetGameViewportWidget();
-            const TSharedPtr<FSlateUser> User = LocalPlayer->GetSlateUser();
-            if (Viewport && User)
-                Slate.SetUserFocus(User->GetUserIndex(), Viewport, EFocusCause::SetDirectly);
-        }
-        Slate.OnCursorSet();
-    }
+    Placement->SetPlacing(bPlacing && !bMainMenuOpen);
+}
+
+bool AUOpenGolfPlayerController::IsPlacingBall() const
+{
+    return Placement->IsPlacing();
 }
 
 void AUOpenGolfPlayerController::HandleLeftClick()
 {
-    PlaceBallAtPointer();
-}
-
-bool AUOpenGolfPlayerController::PlaceBallAtPointer()
-{
-    if (!bPlacingBall)
-        return false;
-    if (const TOptional<FVector2D> OnMap = GetMapPointer())
-        return PlaceBallOnMap(*OnMap);
-    FVector2D ScreenPosition;
-    if (!GetMousePosition(ScreenPosition.X, ScreenPosition.Y) || !PlaceBallAtScreen(ScreenPosition))
-        return false;
-    SetPlacingBall(false);
-    return true;
-}
-
-TOptional<FVector2D> AUOpenGolfPlayerController::GetMapPointer() const
-{
-    const TSharedPtr<SHoleMinimap> Map = HoleMap.Pin();
-    return Map ? Map->GetPointerWorld() : TOptional<FVector2D>();
-}
-
-bool AUOpenGolfPlayerController::PlaceBallAtScreen(const FVector2D& ScreenPosition)
-{
-    AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    FHitResult Ground;
-    return Mode && FindBallPlacementGround(*Mode, ScreenPosition, Ground) && Mode->PlaceBallAt(Ground.ImpactPoint);
-}
-
-bool AUOpenGolfPlayerController::GetBallPlacementPreview(FHitResult& Ground) const
-{
-    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-    if (!IsPlacingBall() || !Ball || Ball->IsMoving() || !Mode->CanPlaceTrainingBall())
-        return false;
-    // Over the hole map, the ground at the point the map shows, as a click or A there places it; not the world behind it.
-    if (const TOptional<FVector2D> OnMap = GetMapPointer())
-        return FindMapPlacementGround(*Mode, *OnMap, Ground) && Mode->CanPlaceBallAt(Ground.ImpactPoint);
-    FVector2D ScreenPosition;
-    return IsInViewportClient(GetWorld()->GetGameViewport()) && GetMousePosition(ScreenPosition.X, ScreenPosition.Y) &&
-        FindBallPlacementGround(*Mode, ScreenPosition, Ground) && Mode->CanPlaceBallAt(Ground.ImpactPoint);
-}
-
-bool AUOpenGolfPlayerController::FindBallPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& ScreenPosition, FHitResult& Ground) const
-{
-    const AUOpenGolfRange* Range = Mode.GetRange();
-    FVector Origin, Direction;
-    if (!Range || !IsValid(Range->Terrain) || !DeprojectScreenPositionToWorld(ScreenPosition.X, ScreenPosition.Y, Origin, Direction))
-        return false;
-    FCollisionQueryParams Params(SCENE_QUERY_STAT(UOpenGolfPlaceBall), false, Mode.GetBall());
-    FHitResult Hit;
-    if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Direction * PlaceReachCm, ECC_Visibility, Params))
-        return false;
-    return FindGroundBelow(Mode, Hit.ImpactPoint, Ground);
-}
-
-bool AUOpenGolfPlayerController::FindGroundBelow(const AUOpenGolfGameMode& Mode, const FVector& Point, FHitResult& Ground) const
-{
-    // Find the ground under the point, through any trees.
-    const AUOpenGolfRange* Range = Mode.GetRange();
-    return Range && IsValid(Range->Terrain) && Range->Terrain->GroundHitAt(Point, Ground, AUOpenGolfBall::ContactChannel)
-        && Ground.ImpactNormal.Z > 0.7;
-}
-
-bool AUOpenGolfPlayerController::FindMapPlacementGround(const AUOpenGolfGameMode& Mode, const FVector2D& World, FHitResult& Ground) const
-{
-    // The ground query traces well above and below the point, so the map's sampled height only has to be close.
-    const AUOpenGolfRange* Range = Mode.GetRange();
-    const AOpenFairwayBall* Ball = Mode.GetBall();
-    if (!Range || !Ball)
-        return false;
-    const FHoleMapField& Heights = Range->GetHoleMapHeights();
-    const double Z = Heights.IsValid() ? Heights.At(World) : Ball->GetActorLocation().Z;
-    return FindGroundBelow(Mode, FVector(World, Z), Ground);
-}
-
-bool AUOpenGolfPlayerController::PlaceBallOnMap(const FVector2D& World)
-{
-    AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    FHitResult Ground;
-    if (!bPlacingBall || !Mode || !FindMapPlacementGround(*Mode, World, Ground) || !Mode->PlaceBallAt(Ground.ImpactPoint))
-        return false;
-    SetPlacingBall(false);
-    return true;
-}
-
-bool AUOpenGolfPlayerController::IsShortGameView() const
-{
-    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-    if (!Ball || (!Mode->IsCourseRound() && !Mode->IsPractice()) || !Mode->HasCupInPlay())
-        return false;
-    return OpenGolfPlay::IsShortGame(Mode->GetDistanceToCupM(), Ball->GetResult().Surface == EOpenFairwaySurface::Green);
+    Placement->PlaceAtPointer();
 }
 
 void AUOpenGolfPlayerController::QuitGame()
@@ -606,116 +434,21 @@ void AUOpenGolfPlayerController::QuitGame()
 
 void AUOpenGolfPlayerController::PlayerTick(float DeltaTime)
 {
-    // Input runs first (Super), so TurnInput is this frame's A/D.
+    // Input runs first (Super), so the turn is this frame's A/D.
     Super::PlayerTick(DeltaTime);
-    if(Scorecard)
-        if(auto* M=GetRangeMode(*this);M && M->GetCardRevision()!=CardRevision)
-        { CardRevision=M->GetCardRevision();Scorecard->UpdateScores(M->GetScorecard(),M->GetHoleNumber()); }
+    if (Screens.Scorecard)
+        if (auto* M = GetRangeMode(*this); M && M->GetCardRevision() != CardRevision)
+        {
+            CardRevision = M->GetCardRevision();
+            Screens.Scorecard->UpdateScores(M->GetScorecard(), M->GetHoleNumber());
+        }
     if (bReplayPanelOpen && !CanUseManualShots()) SetReplayPanelOpen(false);
-    AimHeldSeconds = TurnInput != 0.0f ? AimHeldSeconds + DeltaTime : 0.0f;
-    if (TurnInput != 0.0f)
-    {
-        SetAimYaw(GetAimYaw() + TurnInput * OpenGolfPlay::AimTurnDegPerSecond(AimHeldSeconds, IsFineAim()) * DeltaTime);
-    }
-    UpdateShotCamera(DeltaTime, false);
+    if (const float TurnDeg = Aim.Turn(DeltaTime); TurnDeg != 0.0f)
+        SetAimYaw(GetAimYaw() + TurnDeg);
+    ShotCamera->Update(DeltaTime, false);
     AdoptRangeWind();
     if (const AUOpenGolfGameMode* Mode = GetRangeMode(*this); Mode && Mode->GetRange() && Mode->GetBall())
         Mode->GetRange()->UpdatePinLift(Mode->GetBall()->GetActorLocation(), DeltaTime);
-}
-
-void AUOpenGolfPlayerController::UpdateShotCamera(float DeltaTime, bool bSnap)
-{
-    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-    if (!ShotCamera || !Ball)
-    {
-        return;
-    }
-
-    bSnap = bSnap || GolfSettings::Get().ReducedMotion;
-    // A ball in the water is watched where it went in, never followed down under the surface.
-    const FVector BallLocation = Ball->IsInWater() ? Ball->GetWaterEntryLocation() : Ball->GetActorLocation();
-    // Both views sit behind the ball along the aim line.
-    const FRotator Aim(0.0f, Ball->AimYawDeg, 0.0f);
-    if (IsBallOnTee(*Mode, *Ball))
-    {
-        const bool bShortGame = IsShortGameView();
-        const FVector Desired = BallLocation + Aim.RotateVector(bShortGame ? ShortGameCameraOffset : TeeCameraOffset);
-        // Along the putt, at the cup's height, so the ball sits low in the frame with the cup ahead.
-        const FVector LookAt = bShortGame ? BallLocation + Aim.Vector() * FMath::Max(Mode->GetDistanceToCupM() * 100.0f, ShortGameMinLookCm) +
-                                                FVector(0, 0, Mode->GetCupLocation().Z - BallLocation.Z)
-                                          : BallLocation + Aim.RotateVector(TeeCameraTarget);
-        // Aim from the final camera spot, never from the camera's path, so the view cannot flip
-        // while the camera passes over the aim point on its way back.
-        const FQuat TeeRotation = (LookAt - Desired).Rotation().Quaternion();
-        if (bSnap)
-        {
-            bReturningToTee = false;
-        }
-        else if (!bCameraAtTee)
-        {
-            bReturningToTee = true;
-            ReturnElapsed = 0.0f;
-            ReturnStartLocation = ShotCamera->GetActorLocation();
-            ReturnStartRotation = ShotCamera->GetActorQuat();
-        }
-        bCameraAtTee = true;
-        // The glide starts from wherever the cup zoom left the camera.
-        CupZoom = 0.0f;
-
-        if (!bReturningToTee)
-        {
-            // The teed ball is still, so the camera holds its spot exactly and A/D turns orbit without lag.
-            ShotCamera->SetActorLocationAndRotation(Desired, TeeRotation);
-            return;
-        }
-        ReturnElapsed += DeltaTime;
-        const float Alpha = FMath::SmoothStep(0.0f, 1.0f, ReturnElapsed / TeeReturnSeconds);
-        bReturningToTee = Alpha < 1.0f;
-        ShotCamera->SetActorLocationAndRotation(FMath::Lerp(ReturnStartLocation, Desired, Alpha), FQuat::Slerp(ReturnStartRotation, TeeRotation, Alpha));
-        return;
-    }
-
-    if (GolfSettings::Get().FixedCamera || GolfSettings::Get().ReducedMotion) return;
-    if (bCameraAtTee)
-    {
-        FollowDelayElapsed = 0.0f;
-    }
-    bCameraAtTee = false;
-    bReturningToTee = false;
-    if (!bSnap && FollowDelayElapsed < FollowDelaySeconds)
-    {
-        FollowDelayElapsed += DeltaTime;
-        return;
-    }
-    UpdateCupZoom(*Ball, DeltaTime, bSnap);
-    const FVector Desired = BallLocation + Aim.RotateVector(FMath::Lerp(FollowOffset, CupZoomOffset, CupZoom));
-    const float CameraSpeed = FMath::Lerp(FollowSpeed, CupCameraFollowSpeed, CupZoom);
-    FVector Location = bSnap ? Desired : FMath::VInterpTo(ShotCamera->GetActorLocation(), Desired, DeltaTime, CameraSpeed);
-    if (Ball->IsInWater())
-        Location.Z = FMath::Max(Location.Z, Ball->GetWaterLevelCm() + WaterCameraClearanceCm);
-    // Aim at the ball so it stays in frame while the camera catches up, then tilt up to frame it low.
-    FRotator DesiredRotation = (BallLocation - Location).Rotation();
-    DesiredRotation.Pitch += FollowFramingPitch;
-    const FRotator Rotation = bSnap ? DesiredRotation : FMath::RInterpTo(ShotCamera->GetActorRotation(), DesiredRotation, DeltaTime, CameraSpeed * 2.0f);
-    ShotCamera->SetActorLocationAndRotation(Location, Rotation);
-}
-
-void AUOpenGolfPlayerController::UpdateCupZoom(const AOpenFairwayBall& Ball, float DeltaTime, bool bSnap)
-{
-    // Close on a holed ball until it is teed up again. A moving ball only within CupZoomStartM of a cup, so the view
-    // backs out as it rolls away, to the normal distance by 8 ft past, and once a miss stops.
-    if (!GolfSettings::Get().CupZoom) { CupZoom = 0; return; }
-    float Target = Ball.IsHoled() ? 1.0f : 0.0f;
-    if (!Ball.IsHoled() && Ball.IsMoving())
-    {
-        // In 3D, so a shot flying over the flag does not close in.
-        double NearestCm = TNumericLimits<double>::Max();
-        for (const FVector& Cup : Ball.GetCupLocations())
-            NearestCm = FMath::Min(NearestCm, FVector::Dist(Ball.GetActorLocation(), Cup));
-        Target = OpenGolfPlay::CupZoomAmount(static_cast<float>(NearestCm / 100.0));
-    }
-    CupZoom = bSnap ? Target : FMath::FInterpTo(CupZoom, Target, DeltaTime, Target > CupZoom ? CupZoomInSpeed : CupZoomOutSpeed);
 }
 
 void AUOpenGolfPlayerController::ConnectLaunchMonitor()
@@ -832,65 +565,33 @@ void AUOpenGolfPlayerController::ResetBallToTee()
 
 bool AUOpenGolfPlayerController::SetAimYaw(float Degrees)
 {
-    if (bMainMenuOpen) return false;
-    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-    // Turning mid-shot or under a stopped ball's result would change how its offline is measured.
-    if (!Ball || !IsBallOnTee(*Mode, *Ball))
-    {
-        return false;
-    }
-    // Any direction: round a dogleg, out of trees, or back past the ball.
-    Ball->AimYawDeg = FRotator::NormalizeAxis(Degrees);
-    // Face the teed ball along the new line, as a re-tee does.
-    Ball->SetActorRotation(FRotator(0.0f, Ball->AimYawDeg, 0.0f));
-    return true;
+    return !bMainMenuOpen && FPlayerAim::AimBall(GetRangeMode(*this), Degrees);
 }
 
 bool AUOpenGolfPlayerController::NudgeAim(int32 Direction)
 {
-    return SetAimYaw(GetAimYaw() + FMath::Sign(Direction) * (IsFineAim() ? OpenGolfPlay::FineAimTapStepDeg : OpenGolfPlay::AimTapStepDeg));
+    return SetAimYaw(GetAimYaw() + Aim.TapStepDeg(Direction));
 }
 
 bool AUOpenGolfPlayerController::AimToward(const FVector2D& WorldPoint, double MinDistanceCm)
 {
-    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-    // While placing, a click chooses the lie; SetAimYaw refuses the rest (menu open, ball not at address).
-    if (!Ball || bPlacingBall)
-        return false;
-    const FVector2D Delta = WorldPoint - FVector2D(Ball->GetActorLocation());
-    if (Delta.Size() <= MinDistanceCm || !SetAimYaw(FMath::RadiansToDegrees(FMath::Atan2(Delta.Y, Delta.X))))
-        return false;
-    AimTargetDistanceCm = Delta.Size();
-    AimTargetLie = FVector2D(Ball->GetActorLocation());
-    return true;
+    // While placing, a click chooses the lie; the menu holds the aim as it is.
+    return !IsPlacingBall() && !bMainMenuOpen && Aim.AimToward(GetRangeMode(*this), WorldPoint, MinDistanceCm);
 }
 
 double AUOpenGolfPlayerController::GetAimTargetDistanceCm() const
 {
-    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-    if (!Ball)
-        return 0.0;
-    // Within a centimetre is the same lie: the re-tee puts the ball back exactly.
-    if (AimTargetLie && AimTargetLie->Equals(FVector2D(Ball->GetActorLocation()), 1.0))
-        return AimTargetDistanceCm;
-    return Mode->GetDistanceToCupM() * 100.0;
+    return Aim.GetTargetDistanceCm(GetRangeMode(*this));
 }
 
 float AUOpenGolfPlayerController::GetAimOffsetDeg() const
 {
-    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-    return Ball ? FRotator::NormalizeAxis(Ball->AimYawDeg - AimCenterDeg(*Mode)) : 0.0f;
+    return FPlayerAim::GetOffsetDeg(GetRangeMode(*this));
 }
 
 float AUOpenGolfPlayerController::GetAimYaw() const
 {
-    const AUOpenGolfGameMode* Mode = GetRangeMode(*this);
-    const AOpenFairwayBall* Ball = Mode ? Mode->GetBall() : nullptr;
-    return Ball ? Ball->AimYawDeg : 0.0f;
+    return FPlayerAim::GetYaw(GetRangeMode(*this));
 }
 
 void AUOpenGolfPlayerController::SetWindOn(bool bOn)
@@ -956,17 +657,17 @@ void AUOpenGolfPlayerController::ToggleRecordShots()
 void AUOpenGolfPlayerController::OpenMainMenu()
 {
     if (IsScorecardOpen()) return;
-    if (MainMenu.IsValid()) MainMenu->Open();
+    if (Screens.MainMenu) Screens.MainMenu->Open();
 }
 
 void AUOpenGolfPlayerController::OpenGeneralSettings()
 {
-    if (MainMenu.IsValid()) MainMenu->OpenGeneralSettings();
+    if (Screens.MainMenu) Screens.MainMenu->OpenGeneralSettings();
 }
 
 bool AUOpenGolfPlayerController::IsPauseMenu() const
 {
-    return MainMenu.IsValid() && MainMenu->IsPauseMenu();
+    return Screens.MainMenu && Screens.MainMenu->IsPauseMenu();
 }
 
 void AUOpenGolfPlayerController::ReturnToMainMenu()
@@ -978,13 +679,13 @@ void AUOpenGolfPlayerController::ReturnToMainMenu()
 void AUOpenGolfPlayerController::SetMainMenuOpen(bool bOpen)
 {
     bMainMenuOpen = bOpen;
-    TurnInput = 0; AimHeldSeconds = 0; bFineAimHeld = false;
+    Aim.Stop();
     if (PlayerInput) PlayerInput->FlushPressedKeys();
     if (bOpen)
     {
         SetPlacingBall(false); SetWindPanelOpen(false); SetReplayPanelOpen(false);
         FInputModeUIOnly Mode;
-        if (MainMenu.IsValid()) Mode.SetWidgetToFocus(MainMenu);
+        if (Screens.MainMenu) Mode.SetWidgetToFocus(Screens.MainMenu);
         Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
         SetInputMode(Mode);
     }
@@ -996,4 +697,10 @@ void AUOpenGolfPlayerController::SetMainMenuOpen(bool bOpen)
     bShowMouseCursor = true;
 }
 
-void AUOpenGolfPlayerController::HandleMenuBack() { if(Scorecard)CloseScorecard();else if(MainMenu.IsValid()) MainMenu->NavigateBack(); }
+void AUOpenGolfPlayerController::HandleMenuBack()
+{
+    if (IsScorecardOpen())
+        CloseScorecard();
+    else if (Screens.MainMenu)
+        Screens.MainMenu->NavigateBack();
+}

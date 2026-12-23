@@ -500,7 +500,11 @@ public:
     bool Scatter(const UOpenGolfVegetationPreset& Preset, const TArray<FVector2D>* AreaOutlineM, FGroundQuery Ground,
         TArray<FOpenGolfScatterPoint>& OutPoints, FString& Error, double TerrainYawDeg = 0, const TSet<FIntPoint>* Squares = nullptr) const;
 
-    /** Grid squares (OpenGolfTerrainTiles::TileM wide) a tiled preset can be placed again in, one at a time. */
+    /**
+     * Width of the course grid's squares: the editor builds a course's ground in them (OpenGolfTerrainTiles::TileM), a
+     * tiled preset can be placed again in them one at a time, and the turf streams in by them. The course scripts copy
+     * it as course_constants.TILE_M, which test_course_constants.py checks.
+     */
     static constexpr double SquareM = 64.0;
     static FIntPoint SquareAt(FVector2D PointM);
 
@@ -693,7 +697,17 @@ public:
     /** The same ground query, with the component and physical material for surface lookup. */
     bool GroundHitAt(FVector WorldPosition, FHitResult& Hit, TEnumAsByte<ECollisionChannel> Channel) const;
 
+    /**
+     * World height of the terrain itself at WorldPosition's XY, looking through anything built or growing on it (roofs,
+     * bridges, trees); from the definition where no ground collides, and unset without either.
+     */
+    TOptional<double> TerrainZAt(const FVector& WorldPosition) const;
+    /** WorldPosition, raised if needed to ClearanceCm above the terrain. */
+    FVector KeepAbove(const FVector& WorldPosition, double ClearanceCm) const;
+
 private:
+    /** GroundHitAt; with bTerrainOnly, anything but the generated ground is looked through too. */
+    bool TraceGround(const FVector& WorldPosition, FHitResult& Hit, ECollisionChannel Channel, bool bTerrainOnly) const;
     /**
      * The trunk colliders among GeneratedActors, which ground queries look through. Only editor tools change that list,
      * so in play it is gathered again only when its length changes; in the editor, on every query.

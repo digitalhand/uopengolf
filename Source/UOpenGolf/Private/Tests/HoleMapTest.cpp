@@ -14,6 +14,7 @@
 #include "Tests/TestCourses.h"
 #include "Tests/LieSearch.h"
 #include "UOpenGolfGameMode.h"
+#include "BallPlacementComponent.h"
 #include "UOpenGolfPlayerController.h"
 #include "UOpenGolfRange.h"
 #include "Tests/PermissionTestAccess.h"
@@ -171,7 +172,7 @@ namespace
                     Test.TestTrue(TEXT("A map click during placement puts the ball at the point the map shows"),
                         FVector2D::Distance(FVector2D(Mode->GetBall()->GetActorLocation()), Spot) < 2.0 * View.Length / MapSize.Y);
 
-                    // With the pointer over the map, the flag's distance preview and the gamepad's A (PlaceBallAtPointer)
+                    // With the pointer over the map, the flag's distance preview and the gamepad's A (UBallPlacementComponent::PlaceAtPointer)
                     // use the point the map shows too, not the world behind the panel.
                     Test.TestTrue(TEXT("Practice lie placed for the pointer"), Mode->PlaceBallAt(Lie));
                     Player->SetPlacingBall(true);
@@ -179,9 +180,9 @@ namespace
                     FSlateApplication::Get().RoutePointerMoveEvent(RenderedPlay::PathAt(Window.ToSharedRef(), At),
                         RenderedPlay::MouseAt(At, At, false, EKeys::Invalid), false);
                     FHitResult Preview;
-                    Test.TestTrue(TEXT("Over the map, the placement preview is the point the map shows"), Player->GetBallPlacementPreview(Preview)
+                    Test.TestTrue(TEXT("Over the map, the placement preview is the point the map shows"), Player->GetBallPlacement()->GetPreview(Preview)
                         && FVector2D::Distance(FVector2D(Preview.ImpactPoint), Spot) < 2.0 * View.Length / MapSize.Y);
-                    Test.TestTrue(TEXT("A over the map places the ball"), Player->PlaceBallAtPointer() && !Player->IsPlacingBall());
+                    Test.TestTrue(TEXT("A over the map places the ball"), Player->GetBallPlacement()->PlaceAtPointer() && !Player->IsPlacingBall());
                     Test.TestTrue(TEXT("A over the map puts the ball at the point the map shows"),
                         FVector2D::Distance(FVector2D(Mode->GetBall()->GetActorLocation()), Spot) < 2.0 * View.Length / MapSize.Y);
 

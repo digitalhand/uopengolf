@@ -13,7 +13,7 @@ required by CC0 and is recorded here for provenance. Other rows name their own l
 | Leafy Grass / Poly Haven (2026-10-21) | [Source](https://polyhaven.com/a/leafy_grass), [CC0 terms](https://polyhaven.com/license) | `Plugins/OpenGolfSavanna/Content/Ground/Textures/LeafyGrass/`; ground under the rough, [notice](Plugins/OpenGolfSavanna/NOTICE.md#desert-ground-poly-haven-ambientcg) |
 | Red Sand / Poly Haven and Rock029 / ambientCG (2026-10-21) | [Red Sand](https://polyhaven.com/a/red_sand), [Rock029](https://ambientcg.com/view?id=Rock029), CC0 ([Poly Haven](https://polyhaven.com/license), [ambientCG](https://docs.ambientcg.com/license/)) | `Plugins/OpenGolfSavanna/Content/Ground/Textures/{RedSand,Rock029}/`; desert ground, [notice](Plugins/OpenGolfSavanna/NOTICE.md#desert-ground-poly-haven-ambientcg) |
 | Ground079L / ambientCG (2026-12-14) | [Ground079L](https://ambientcg.com/view?id=Ground079L), [CC0 terms](https://docs.ambientcg.com/license/) | `Plugins/OpenGolfSavanna/Content/Ground/Textures/Ground079L/`; the desert ground of Club Campestre and the Training range, [notice](Plugins/OpenGolfSavanna/NOTICE.md#desert-ground-poly-haven-ambientcg) |
-| Fluent Emoji (3D) / Microsoft (2026-11-24) | [Source at `1ffb34c`](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc), MIT (licence text must accompany copies) | `Plugins/OpenGolfSavanna/Content/UI/Avatars/T_Avatar_*.uasset`; 24 built-in player avatars, [notice](Plugins/OpenGolfSavanna/NOTICE.md#player-avatars-fluent-emoji-mit), [full licence](Plugins/OpenGolfSavanna/LICENSES/MIT-fluentui-emoji.txt) |
+| Fluent Emoji (3D) / Microsoft (2026-11-24) | [Source at `1ffb34c`](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc), MIT (licence text must accompany copies) | `Content/UOpenGolf/UI/Avatars/T_Avatar_*.uasset`; 24 built-in player avatars, [notice](#player-avatars-fluent-emoji-mit), [full licence](LICENSES/MIT-fluentui-emoji.txt) |
 | Hunter Ranch course layout / OpenStreetMap contributors (2026-11-24) | [OpenStreetMap](https://www.openstreetmap.org/copyright), [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) (attribution and share-alike for the derived layout; not covered by the MIT licence) | Course outlines, hole routes and lakes in the downloadable `Plugins/HunterRanch` content; author corrections in `Assets/Data/CourseDesign/HunterRanch/`, [notice](Plugins/HunterRanch/NOTICE.md). The derived layout is published under ODbL beside each course pack |
 | Hunter Ranch elevation / USGS 3D Elevation Program (2026-11-24) | [1 m DEM tile](https://www.sciencebase.gov/catalog/item/60d16eecd34e86b938ac09cf), US public domain | Ground heights of the downloadable `Plugins/HunterRanch` course; the source tile is cached outside the repository |
 | Training range layout / OpenStreetMap contributors (2026-12-16) | [OpenStreetMap](https://www.openstreetmap.org/copyright), [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) (attribution and share-alike for the derived layout; not covered by the MIT licence) | Outlines of Club Campestre San José's practice range and nearby holes in the base game's `Plugins/TrainingRange`; the derived layout is in `Assets/Data/CourseDesign/TrainingRange/`, [notice](Plugins/TrainingRange/NOTICE.md) |
@@ -62,3 +62,17 @@ Purchased assets and their derivatives must not enter public Git or Git LFS hist
 unless their license explicitly permits that redistribution.
 
 See [licensing and asset policy](Docs/Licensing.md).
+
+## Player avatars (Fluent Emoji, MIT)
+
+`Content/UOpenGolf/UI/Avatars/T_Avatar_*` are 24 images from
+[Fluent Emoji by Microsoft](https://github.com/microsoft/fluentui-emoji) (the 3D style, 256 px PNGs), at commit
+`1ffb34c752ecf5d402f04cfb4b392c77f57c54bc`. They are MIT licensed, Copyright (c) Microsoft Corporation; the
+licence text is in [LICENSES/MIT-fluentui-emoji.txt](LICENSES/MIT-fluentui-emoji.txt) and must accompany copies
+of these images. The game offers them as built-in player avatars (Settings › Player).
+
+`Assets/Scripts/FetchFluentEmoji.py` lists each avatar's upstream file and pins it by size and SHA-256; it downloads
+them into the Blender art root, outside the repository. `Assets/Scripts/ImportAvatars.py` imports them unchanged as UI
+textures (one mip, uncompressed sRGB). Only the names differ from upstream: each avatar is named for its use, such as
+`T_Avatar_Bogey` for the ghost. The 2026-11-24 import used the editor's texture import tool with the same settings.
+They moved here from the OpenGolfSavanna plugin on 2026-12-22, unchanged.

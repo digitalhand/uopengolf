@@ -52,16 +52,3 @@ baked with those shaders onto a 1,936-triangle mesh: one 2K colour map per paint
 occlusion-roughness-metallic map. The instances use `M_SavannaSolid`, which has no metallic input, so the spikes
 are not metallic in Unreal. No Poly Haven file is distributed as downloaded. The Blender project and the
 downloaded maps stay outside the repository.
-
-## Player avatars (Fluent Emoji, MIT)
-
-`Content/UI/Avatars/T_Avatar_*` are 24 images from
-[Fluent Emoji by Microsoft](https://github.com/microsoft/fluentui-emoji) (the 3D style, 256 px PNGs), at commit
-`1ffb34c752ecf5d402f04cfb4b392c77f57c54bc`. They are MIT licensed, Copyright (c) Microsoft Corporation; the
-licence text is in [LICENSES/MIT-fluentui-emoji.txt](LICENSES/MIT-fluentui-emoji.txt) and must accompany copies
-of these images. The game offers them as built-in player avatars (Settings › Player).
-
-`Scripts/FetchFluentEmoji.py` lists each avatar's upstream file and pins it by size and SHA-256; it downloads them
-into the Blender art root, outside the repository. `Scripts/ImportAvatars.py` imports them unchanged as UI textures
-(one mip, uncompressed sRGB). Only the names differ from upstream: each avatar is named for its use, such as
-`T_Avatar_Bogey` for the ghost. The 2026-11-24 import used the editor's texture import tool with the same settings.

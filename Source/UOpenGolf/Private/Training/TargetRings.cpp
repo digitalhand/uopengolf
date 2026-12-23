@@ -5,6 +5,7 @@
 #include "Components/TextRenderComponent.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
+#include "OpenGolfSharedAssets.h"
 #include "OpenGolfTerrain.h"
 #include "ProceduralMeshComponent.h"
 
@@ -30,8 +31,8 @@ namespace
 UTargetRings* UTargetRings::Create(AActor& Owner, const FText& RadiusText)
 {
     auto* Rings = NewObject<UTargetRings>(&Owner);
-    Rings->Material = LoadObject<UMaterialInterface>(nullptr, UOpenGolfAssetPaths::ShotTrailMaterial);
-    Rings->LineMaterial = LoadObject<UMaterialInterface>(nullptr, UOpenGolfAssetPaths::TargetRingLineMaterial);
+    Rings->Material = UOpenGolfSharedAssets::Get<UMaterialInterface>(&Owner, FSoftObjectPath(UOpenGolfAssetPaths::ShotTrailMaterial));
+    Rings->LineMaterial = UOpenGolfSharedAssets::Get<UMaterialInterface>(&Owner, FSoftObjectPath(UOpenGolfAssetPaths::TargetRingLineMaterial));
     if (!Rings->Material || !Rings->LineMaterial)
         return nullptr;
     Rings->Mesh = MakeComponent<UTargetRingMesh>(Owner);

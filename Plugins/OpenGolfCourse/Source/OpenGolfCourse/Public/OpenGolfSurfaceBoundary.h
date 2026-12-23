@@ -98,7 +98,10 @@ public:
 
     virtual void OnConstruction(const FTransform& Transform) override;
 
-    /** Rebuilds every surface of the level from scratch, with a full grass bake, and saves the level. */
+    /**
+     * Rebuilds every surface of the level from scratch, with a full grass bake, and saves the level. The editor's
+     * boundary subsystem (UOpenGolfBoundaryEditorSubsystem) runs it, through OnRebuildRequested.
+     */
     UFUNCTION(CallInEditor, Category="Boundary")
     void RebuildTrainingSurfaces();
 
@@ -122,6 +125,10 @@ public:
     /** A finished edit of a boundary: a moved, turned or scaled actor, a changed point or tangent, or a changed setting. */
     DECLARE_MULTICAST_DELEGATE_OneParam(FOnBoundaryEdited, AOpenGolfSurfaceBoundary*);
     static FOnBoundaryEdited OnBoundaryEdited;
+
+    /** Rebuild Training Surfaces was selected on a boundary: the editor runs a full rebuild of its level. */
+    DECLARE_MULTICAST_DELEGATE_OneParam(FOnRebuildRequested, AOpenGolfSurfaceBoundary*);
+    static FOnRebuildRequested OnRebuildRequested;
 
     virtual void PostEditMove(bool bFinished) override;
     virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;

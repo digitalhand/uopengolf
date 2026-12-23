@@ -2,7 +2,8 @@
 
 ## Current foundation
 
-The game module is `UOpenGolf`. Its C++ GameMode uses the map's saved range controller
+The game module is `UOpenGolf`. Its editor tools, the Course Designer and `uopengolf.CreateWindIndicatorAsset`, are
+in the editor-only module `UOpenGolfEditor` (`Source/UOpenGolfEditor`), so the game ships none of them. Its C++ GameMode uses the map's saved range controller
 (`AUOpenGolfRange`) and spawns a game-side `AUOpenGolfBall` on its tee. The terrain owns the ground. The flagstick and lighting are saved actors, selectable before Play. Multiple controllers are rejected to prevent duplicate
 scenes. Training (Range mode) shots start from the tee; a course round (Hole mode) uses the current lie and counts
 strokes and putts. In range mode, the GameMode returns a stopped ball to the tee after the configured delay; the ball keeps
@@ -29,7 +30,7 @@ it before Play. Select its WindIndicator child and edit Wind Speed Mph, Wind Fro
 View Yaw Deg to try directions. The default preview is 10 mph from the right. The saved
 Canvas sets the top-center position; gameplay embeds this same asset in the Slate HUD.
 The native `UOpenGolfWindIndicator` wraps `SWindIndicator`, sharing the drawing in both views.
-The editor command `uopengolf.CreateWindIndicatorAsset` creates the asset only if missing.
+The editor command `uopengolf.CreateWindIndicatorAsset` (in `UOpenGolfEditor`) creates the asset only if missing.
 
 ### Training games
 
@@ -69,6 +70,39 @@ where it would at normal speed. The component sets the world's `MaxGlobalTimeDil
 returns it to 1x synchronously on `OnBallAtRest` and `OnBallHoled`, so rest timers start in real time. It also drops to
 1x on a new shot number, when the ball leaves `Rollout`, and while the menu or drill dialog is open. Vegetation sway uses
 the material `Time` node, so it runs fast during a skip.
+
+### Game mode and player controller
+
+`AUOpenGolfGameMode` runs the shot: it takes a launch-monitor shot, checks it, launches the ball and acts when it stops.
+`AUOpenGolfPlayerController` binds the keys and routes them. Each keeps what it does in its own parts:
+
+| Part | Where | What it holds |
+| --- | --- | --- |
+| `FCourseRound` | game mode | The course, its setup, the hole order and the hole played, the tee set, the group's card and the holes done. |
+| `IOpenGolfPlayRules` | game mode | What differs between Training (`FRangeRules`) and a hole (`FHoleRules`): when the ball is at address, which lies are cut, what a stopped shot does, which shots are refused and where the next one is played from. `OpenGolfPlayRules::For` gives the play mode's rules; they keep no state. |
+| `UShotRecordingComponent` | game mode | Training's shots saved to files and, signed in, to the online profile. |
+| `UShotCameraComponent` | controller | The shot camera: address view, follow, glide back, cup zoom, and the terrain and water clearance. |
+| `UBallPlacementComponent` | controller | Placing the ball in Training, from a click, the gamepad or the hole map. |
+| `FPlayerAim` | controller | A/D turns, Shift, and the hole map's target. |
+| `FPlayerScreens` | controller | The menu, test-shot panel, drill dialog and scorecard on the viewport, at the layers in `HudLayers`. |
+
+The game mode and controller keep their public functions, so most callers did not change. A caller that needs only one
+part, such as the hole map placing the ball, uses that part (`GetBallPlacement`, `GetShotCamera`).
+
+### Shared assets
+
+Assets that every world uses, but that no level saves, are loaded once per game. `UOpenGolfSharedAssets`
+(OpenGolfCourse, a game-instance subsystem) starts loading them in the background when the game starts and holds them
+until it quits, so travelling to a course or back to Training reads none of them again. The course kit adds the water
+splash and the ripple simulation; the game (`UCourseLoadingSubsystem::Initialize`) adds the wind indicator widget and the
+shot trail and target ring materials. A feature takes its asset with `UOpenGolfSharedAssets::Get<T>(this, Path)`, which
+waits for a load still running. A path nothing preloaded is read on first use and then kept. Outside a game, such as in
+the editor, `Get` loads the asset as before. A missing asset warns once with `Shared asset ... did not load`, and
+`check_package_start.py` fails a package whose log has that line.
+
+The built-in player avatars are the game's own content (`/Game/UOpenGolf/UI/Avatars`), not course art. Saved preferences
+keep an avatar's id, not its path. Course downloads and the game updater check files with the `OpenHash` plugin's
+SHA-256 (`OpenHash/Sha256.h`), so course packs need nothing from the updater.
 
 ### Courses and rounds
 
@@ -455,12 +489,12 @@ on the course.
   - In between, the map tool (`SHoleMinimap::SetHeatMapShown`) decides. The choice is not saved.
 
 **Placing from the map.** While placing the ball, a left click on the minimap calls
-`AUOpenGolfPlayerController::PlaceBallOnMap` with the clicked world point.
+`UBallPlacementComponent::PlaceOnMap` with the clicked world point.
 - It traces for the ground from the hole map's sampled height there. The same test as a world click applies: through
   trees, at most about 45°, and `CanPlaceBallAt`.
 - It then places the ball with `PlaceBallAt` and ends placement. A spot the ball cannot take leaves placement on.
-- The minimap registers with the controller (`SetHoleMap`). While the pointer is over it,
-  `GetBallPlacementPreview` and `PlaceBallAtPointer` use the map's point instead of the world behind the panel. So the
+- The minimap registers with the placement component (`SetHoleMap`). While the pointer is over it, `GetPreview` and
+  `PlaceAtPointer` use the map's point instead of the world behind the panel. So the
   faint ball under the crosshair, the flag's distance label and the gamepad's **A** all match the map.
 - The map and its panel also take double-clicks. Slate sends a double-click's second click as its own event, and the
   game viewport would read it as a press in the world.
@@ -615,6 +649,7 @@ Gameplay remains native C++. Python is used only by developer utilities.
 | Course/surface layer | Geometry, collision, lies, contact surface resolution and green configuration | Duplicate impact/rollout formulas |
 | Presentation/content | Ball visuals, HUD, camera and optional content packs | Authoritative simulation calculations |
 | Game updates | The OpenGameUpdate plugin: release check, verified installer download and start | Menus and screens, which the game draws from its state |
+| File hashes | The OpenHash plugin: SHA-256 of a file or bytes, for course downloads and game updates | Either feature's rules |
 
 These are architectural responsibilities, not frozen APIs. The launch-monitor
 adapter, OpenFairway core and Unreal physics wrapper now exist as the two plugins
@@ -636,6 +671,11 @@ flowchart LR
 Every node exists in a first form: replay is built in, physics is the OpenFairway
 plugin, course geometry is the saved terrain built from the OpenGolfCourse kit, and presentation
 is the ball, tracer, shot camera and Slate HUD (shot tiles, course header, and play controls).
+
+No view goes under the terrain. `AUOpenGolfCameraManager` raises the final view of any camera to at least 10 cm above it,
+so a new camera needs no check of its own. The shot camera keeps 60 cm, and is lifted before it aims, so the ball stays in
+frame. Both use `AOpenGolfTerrainArea::KeepAbove`, which looks through roofs, bridges and trees. `UOpenGolf.Camera.AboveTerrain`
+tests it.
 
 ## Reference projects
 

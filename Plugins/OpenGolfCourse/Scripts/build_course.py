@@ -27,6 +27,7 @@ import unreal as ue
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from course_coordinates import AXES_TAG, EAST_SOUTH, GRID_FILE, unreal_xy  # noqa: E402
 import asset_naming as names  # noqa: E402
+import course_constants  # noqa: E402
 import course_corrections  # noqa: E402
 import course_hole  # noqa: E402
 import course_recipe_turf  # noqa: E402
@@ -44,7 +45,7 @@ PRESET_FOLDER = "/OpenGolfCourse/Terrain/Presets"
 SPACING_M = {"rough": 2.0, "fairway": 1.0, "tee": 1.0, "fringe": 0.5, "green": 0.5, "bunker": 0.5}
 OUTSIDE_SPACING_M = 4.0  # Rough beyond the play area, which is out of play and seen from afar.
 PLAY_AREA_NAME = "PlayArea"  # No separator, so SaveCourseCorrections.py skips it: it is built, not map data.
-TILE_M = course_surroundings.TILE_M
+TILE_M = course_constants.TILE_M
 REGION_NAME_SEPARATOR = "|"  # SaveCourseCorrections.py splits "<surface>|<source id>".
 
 

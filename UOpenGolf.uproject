@@ -8,6 +8,11 @@
 			"Name": "UOpenGolf",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "UOpenGolfEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
@@ -87,6 +92,10 @@
 		},
 		{
 			"Name": "OpenGameUpdate",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenHash",
 			"Enabled": true
 		}
 	],
