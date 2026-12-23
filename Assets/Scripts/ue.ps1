@@ -7,6 +7,9 @@ param(
     [string]$EngineRoot = $env:UE_ROOT,
     [ValidateSet('Editor', 'Game')]
     [string]$Target = 'Editor',
+    # Build only: DebugGame keeps project modules unoptimized for the debugger.
+    [ValidateSet('Development', 'DebugGame')]
+    [string]$Configuration = 'Development',
     [ValidateRange(1, 3600)]
     [int]$TimeoutSeconds = 600,
     # Test only: automation test name prefix to run, such as UOpenGolf.LaunchMonitor.
@@ -22,6 +25,7 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $project = Join-Path $projectRoot 'UOpenGolf.uproject'
 if ($ReleaseVersion -and $Action -ne 'Package') { throw '-ReleaseVersion only applies to Package.' }
+if ($PSBoundParameters.ContainsKey('Configuration') -and $Action -ne 'Build') { throw '-Configuration only applies to Build.' }
 
 try {
     $resolver = Join-Path $PSScriptRoot 'resolve_engine.ps1'
@@ -61,7 +65,8 @@ try {
         }
         'Build' {
             $buildTarget = if ($Target -eq 'Editor') { 'UOpenGolfEditor' } else { 'UOpenGolf' }
-            & $build $buildTarget Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE "-Log=$logs\Build$Target.log"
+            $logName = if ($Configuration -eq 'Development') { "Build$Target" } else { "Build$Target-$Configuration" }
+            & $build $buildTarget Win64 $Configuration "-Project=$project" -WaitMutex -NoHotReloadFromIDE "-Log=$logs\$logName.log"
             if ($LASTEXITCODE -ne 0) { throw "Unreal build failed (exit $LASTEXITCODE)." }
         }
         'Package' {
