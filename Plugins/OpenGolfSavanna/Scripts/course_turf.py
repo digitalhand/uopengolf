@@ -12,6 +12,7 @@ under /<Course>/Turf. The shared /OpenGolfSavanna/CutTurf instances stay bound t
 - Tees have their own preset and material: a child of the fairway turf whose analytic tee box covers everything, so
   the surface shader draws the finely cut Tee look on the tee pads. Tees stay out of the field's FAIRWAY channel, so
   no mowing passes or first cut grow round them. They still play as fairway.
+- A practice range in TEE_WEAR has a worn, sandy tee (tee_wear.py), drawn by its own copy of the shared material.
 - The rough is a child of the Training rough with the savanna desert mask replaced by plain white: rough everywhere.
 """
 import argparse
@@ -22,9 +23,13 @@ import sys
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parents[1] / 'OpenGolfCourse' / 'Scripts'))
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'blender'))
 import course_corrections  # noqa: E402
 import course_recipe_turf  # noqa: E402
 from course_coordinates import unreal_xy  # noqa: E402
+import tee_wear  # noqa: E402
+import training_turf  # noqa: E402
 
 RECIPES = PROJECT / 'Assets/Data/CourseDesign'
 
@@ -50,6 +55,11 @@ GROUND = {'rough': ('Rough', 'MI_TurfRough', 'ROUGH'), 'fairway': ('Fairway', 'M
 # Layout surfaces whose presets keep every blade off, as Training's tee box does: tee pads play as fairway but have
 # no fairway blades, and no rough crosses onto them (UOpenGolfSurfacePreset::bKeepVegetationOff).
 VEGETATION_FREE = frozenset({'tee'})
+# Practice ranges whose tee is worn to sandy patches (tee_wear.py). Only the range's own tee is worn, never the tees of
+# the holes round it. Campestre draws the same range tee, but keeps the shared look until the owner approves this one.
+TEE_WEAR = frozenset({'TrainingRange'})
+# Maps whose fairways show no mowing passes: both pass tones are the light one, on the ground and the blades.
+UNMOWN = frozenset({'TrainingRange'})
 # Blade families the course's blades use, with their shared instances (Training's presets, Primary rough).
 BLADES = {'Fairway': 'MI_TurfFairwayBlades', 'Collar': 'MI_TurfCollarBlades',
           'FirstCutTraining': 'MI_TurfFirstCutTrainingBlades', 'RoughPrimary': 'MI_TurfRoughPrimaryBlades',
@@ -94,6 +104,20 @@ def blade_remap(course):
     """Shared blade instance -> the course's own instance, for every blade material BLADE_PRESETS can place."""
     shared = {instance: family for family, instance in BLADES.items()}
     return {instance: blade_name(course, family) for instance, family in {**shared, **EDGE_FOLDED_BLADES}.items()}
+
+
+def worn_material_name(course):
+    """The course's own copy of the shared turf material, with the worn tee's layers."""
+    return f'M_{course}_WornTee'
+
+
+def worn_tee_box(course, layout):
+    """tee_wear.box round the range's own tee, in terrain metres; None for a course without a worn tee."""
+    if course not in TEE_WEAR:
+        return None
+    tee = layout['practice_range']['parts']['tee']
+    outline = next(r['outline_m'] for r in layout['regions'] if r['id'] == tee and r['surface'] == 'tee')
+    return tee_wear.box([unreal_xy(p) for p in outline])
 
 
 def preset_name(course, surface):
@@ -215,6 +239,11 @@ def field_overrides(surface):
     textures = {'CourseMask': WHITE_MASK} if surface == 'rough' else {}
     scalars = {'NativeOnly': 0.0} if surface == 'rough' else {}
     return vectors, textures, scalars
+
+
+def mowing_overrides(course):
+    """Instance settings that take the mowing passes off a map in UNMOWN, leaving the light pass everywhere."""
+    return {'TrainingFairwayDark': (*training_turf.TONES['FairwayLight'], 1.0)} if course in UNMOWN else {}
 
 
 def bake(course):

@@ -152,6 +152,13 @@ class PracticeRangeTurfTest(unittest.TestCase):
         # ApplyTrainingTurf.presets() rebuilds and saves every shared preset, for every course and Training.
         self.assertNotIn('ApplyTrainingTurf', (HERE / 'ApplyCourseTurf.py').read_text(encoding='utf-8'))
 
+    def test_only_training_is_unmown_and_keeps_the_light_pass(self):
+        self.assertEqual(turf.UNMOWN, {'TrainingRange'})
+        self.assertEqual(turf.mowing_overrides('TrainingRange'),
+                         {'TrainingFairwayDark': (*training.TONES['FairwayLight'], 1.0)})
+        for course in set(turf.COURSES) - turf.UNMOWN:
+            self.assertEqual(turf.mowing_overrides(course), {})
+
     def test_the_range_is_a_course_the_turf_tools_know(self):
         self.assertEqual(turf.COURSES['TrainingRange']['map'], '/TrainingRange/Course/L_TrainingRange')
 

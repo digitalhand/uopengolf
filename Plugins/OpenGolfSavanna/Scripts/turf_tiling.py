@@ -64,13 +64,15 @@ def _sampler_hlsl(shared_sampler):
     return 'SamplerState s=TexSampler;\n'
 
 
-def color_hlsl(shared_sampler=False):
+def color_hlsl(shared_sampler=False, alpha=False):
     """Custom-node code for a colour map: inputs Tex (texture object), UV (texture repeats) and M (the texture's
-    mean, linear RGB). Returns the hex-tiled colour, with the same mean and grain contrast as a single sample."""
+    mean, linear RGB). Returns the hex-tiled colour, with the same mean and grain contrast as a single sample. With
+    alpha, M and the result have a fourth channel, tiled the same way."""
+    kind, channels = ('float4', '') if alpha else ('float3', '.rgb')
     return (_grid_hlsl() + _sampler_hlsl(shared_sampler) +
-            'float3 acc=0;\n'
+            f'{kind} acc=0;\n'
             '[unroll] for(int i=0;i<3;i++){\n' + _offset_hlsl() +
-            'acc+=w[i]*(Texture2DSampleGrad(Tex,s,UV+o,dx,dy).rgb-M);}\n'
+            f'acc+=w[i]*(Texture2DSampleGrad(Tex,s,UV+o,dx,dy){channels}-M);}}\n'
             'return max(M+acc*norm,0);')
 
 

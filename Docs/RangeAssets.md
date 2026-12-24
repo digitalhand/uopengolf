@@ -18,8 +18,8 @@ Use the Unreal console (**~**) during play:
 | `uopengolf.WindDebug 1` | Shows the wind against the Beaufort scale and the flag's measured droop and flap rate |
 | `uopengolf.GreenStimp 8`–`15` | Green speed as a stimp reading in feet (default 10), from the next shot |
 
-The map holds baked fairway, collar, first-cut and rough grass. These meshes have no collision. The fairway texture,
-mowing bands and physical ground remain when grass is off. The first-cut and rough materials use a fixed blade offset
+The map holds baked fairway, collar, first-cut and rough grass. These meshes have no collision. The fairway texture
+and physical ground remain when grass is off. The first-cut and rough materials use a fixed blade offset
 to trim the cut edges. The trees move in the wind.
 
 The flag is simulated cloth: gravity drops it, and the wind flies and flaps it (see the
@@ -47,16 +47,16 @@ The pole mesh contains no flag faces, and the cloth material has no vertex defor
 
 Open `L_TrainingRange` to see the turf in the level viewport with Play stopped. It follows the
 [course turf recipe](CourseTurf.md):
-- **Palette.** Fairway passes use `#4A6330` and `#41572A`, the first cut uses `#334520`, and primary rough uses
+- **Palette.** Fairways use `#4A6330`, the first cut uses `#334520`, and primary rough uses
   `#344721`. See [the full palette](TurfWorkflow.md#current-turf-palette).
-- **Fairway.** 3.2 m light and dark mowing passes along the target line.
+- **Fairway.** One light green, with no mowing passes (`course_turf.UNMOWN`). The other courses keep theirs.
 - **First cut.** A 1.5 m band of 34 mm grass beside the 15 mm fairway. Its 32–36 mm tips and rough-like color
   give the edge a visible height step. The separate fringe around the green uses 20 mm grass.
 - **Rough.** The [rough kit](TurfWorkflow.md#rough-kit--2026-11-30)'s primary rough: PGA-height tufted rough,
   66–100 mm, rising out of the first cut, with scattered tufts at its mowing height. It has no mow lines; rough
   never does.
-- **Passes.** They switch as you look from the opposite end and fade when you look across the cut or when they span
-  too few pixels on screen. The tee and green have no passes, and green stripe contrast stays zero.
+- **Hitting area.** Worn to sand in patches, with pale and dark grass between. See
+  [the range's grass](CourseDesign/training_range.md#the-grass-on-the-range).
 - **Mowing lines.** Blades are folded where they grow outside their cut, so the lines follow the course outlines.
 
 `ApplyTrainingTurf.py --light reference|day` sets the reference screenshots' late sun in the editor only.

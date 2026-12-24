@@ -413,7 +413,8 @@ The panel's header names the lie. It also shows `GetLieCut`:
 The hole and par are only in the course heading. The header never names the ball's motion: in the air it keeps the lie
 and cuts the shot was hit with, and from the first bounce it names the surface under the ball. Its footer shows the pin's elevation above or below the ball in feet
 and inches (`▲ 3"`, `▼ 5' 1"`, or Level). Elevations are measured on the height field at both ends, so a level target
-reads level. Framing is set on the range actor (**UOpenGolf › Minimap**: end margin,
+reads level (`AUOpenGolfRange::GetHeightChangeM`). The marker over the flag (`SPinMarker`) takes its elevation from the
+same call and shows it rounded to one unit. Framing is set on the range actor (**UOpenGolf › Minimap**: end margin,
 minimum width, side offset, minimum view length).
 
 **Map tools.** Small toggles sit in a column on the map's left edge, top first (`SHoleMapPanel::MakeMapTool`). Each is
@@ -495,7 +496,7 @@ on the course.
 - It then places the ball with `PlaceBallAt` and ends placement. A spot the ball cannot take leaves placement on.
 - The minimap registers with the placement component (`SetHoleMap`). While the pointer is over it, `GetPreview` and
   `PlaceAtPointer` use the map's point instead of the world behind the panel. So the
-  faint ball under the crosshair, the flag's distance label and the gamepad's **A** all match the map.
+  faint ball under the crosshair, the flag's marker and the gamepad's **A** all match the map.
 - The map and its panel also take double-clicks. Slate sends a double-click's second click as its own event, and the
   game viewport would read it as a press in the world.
 
@@ -620,8 +621,8 @@ by path from `Private` (`#include "UI/Club/ClubPicker.h"`):
 
 | Folder | Contents |
 | --- | --- |
-| `Common/` | Styles and shared widgets: `HudStyle`, `MenuStyle`, `HudScale`, `HudLayers`, `FHudPen` (outlined lines for self-drawn widgets), icon button, slider, switch, choice chips (`SChoiceChips`), status glyph, HUD tooltip, page header, and `FolderPicker` (the system's folder chooser: the shell dialog on Windows, SDL's portal or zenity chooser on Linux) |
-| `Hud/` | The play HUD: `SRangeHud` (shot tiles and course header), club and play toolbar, recording, and hole tiles, the hole map (`SHoleMapPanel`, `SHoleMinimap`, `HoleMapOverlay`), shot formatting, ball-ready glow, test-shot list, keyboard/gamepad navigation (`FHudNavigation`) |
+| `Common/` | Styles and shared widgets: `HudStyle`, `MenuStyle`, `HudScale`, `HudLayers`, `FHudPen` (outlined lines for self-drawn widgets), `DistanceMarker` (the callout with a distance, a line and an elevation), `HudProjection` (world points to widget units), icon button, slider, switch, choice chips (`SChoiceChips`), status glyph, HUD tooltip, page header, and `FolderPicker` (the system's folder chooser: the shell dialog on Windows, SDL's portal or zenity chooser on Linux) |
+| `Hud/` | The play HUD: `SRangeHud` (shot tiles and course header), club and play toolbar, recording, and hole tiles, the hole map (`SHoleMapPanel`, `SHoleMinimap`, `HoleMapOverlay`), shot formatting, ball-ready glow, flag marker (`SPinMarker`), test-shot list, keyboard/gamepad navigation (`FHudNavigation`) |
 | `Club/` | Club picker and club-face glyph |
 | `Wind/` | Wind indicator, its controls and readout, the `uopengolf.WindDebug` overlay, and the UMG wrapper `UOpenGolfWindIndicator` (its UCLASS header stays in `Public/`) |
 | `Menu/` | `SMainMenu` (home with its launch buttons, pause, Settings, Shot history, dialogs, the final scorecard; each Settings page has its builder, such as `MainMenuGame.cpp` for Settings › Game), the Courses browser (`SCourseBrowser`), the Club House (`SRoundSetup`) and display-mode options |

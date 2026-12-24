@@ -134,6 +134,27 @@ bool FHoleMapLabelsTest::RunTest(const FString&)
     TestEqual(TEXT("Metres keep a decimal"), HoleMapLabels::HeightChange(1.55, true), FString(TEXT("▲ 1.6 m")));
     TestEqual(TEXT("Under 0.1 m reads level"), HoleMapLabels::HeightChange(-0.04, true), FString());
 
+    // The flag marker's amount: one unit, rounded, without the arrow.
+    using HoleMapLabels::EFeet;
+    TestEqual(TEXT("Rounded to whole feet"), HoleMapLabels::HeightAmount(1.55, false, EFeet::Rounded), FString(TEXT("5'")));
+    TestEqual(TEXT("Rounded up to whole feet"), HoleMapLabels::HeightAmount(3.3, false, EFeet::Rounded), FString(TEXT("11'")));
+    TestEqual(TEXT("A drop has the same amount"), HoleMapLabels::HeightAmount(-0.0254, false, EFeet::Rounded), FString(TEXT("1\"")));
+    TestEqual(TEXT("Eleven inches stay inches"), HoleMapLabels::HeightAmount(0.29, false, EFeet::Rounded), FString(TEXT("11\"")));
+    TestEqual(TEXT("Twelve inches are a foot"), HoleMapLabels::HeightAmount(0.295, false, EFeet::Rounded), FString(TEXT("1'")));
+    TestEqual(TEXT("Rounded level is empty"), HoleMapLabels::HeightAmount(0.01, false, EFeet::Rounded), FString());
+    TestEqual(TEXT("Rounding leaves metres alone"), HoleMapLabels::HeightAmount(1.55, true, EFeet::Rounded), FString(TEXT("1.6 m")));
+
+    // The flag marker's distance: feet and inch marks only where the green reads in feet.
+    const GolfSettings::FPreferences& Units = GolfSettings::Get();
+    if (Units.GreenUnits == 0 && Units.PuttingUnits == 0 && Units.DistanceUnits == 0)
+    {
+        TestEqual(TEXT("On the green in feet"), HoleMapLabels::PinDistance(5.2f, true), FString(TEXT("17'")));
+        TestEqual(TEXT("A tap-in in inches"), HoleMapLabels::PinDistance(0.2f, true), FString(TEXT("8\"")));
+        TestEqual(TEXT("Off the green in yards"), HoleMapLabels::PinDistance(38.4f, false), FString(TEXT("42 yd")));
+    }
+    else
+        AddInfo(TEXT("The marker's distances were not checked: the saved units are not the defaults."));
+
     // The footer always says something: an arrow and an amount, or Level.
     TestEqual(TEXT("The footer shows a rise"), HoleMapLabels::ElevationText(0.082, false), FString(TEXT("▲ 3\"")));
     TestEqual(TEXT("The footer reads level"), HoleMapLabels::ElevationText(0.01, false), FString(TEXT("Level")));

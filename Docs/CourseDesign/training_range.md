@@ -35,6 +35,34 @@ Two rules apply to the range, here and on the course:
 - **Rough inside the fairway.** The rough round the tee lies inside the range's fairway, so it is drawn over the fairway
   and under the tee.
 
+## The grass on the range
+
+Two things differ from the shared course turf. No fairway on this map has mowing passes: both pass tones are the light
+one (`course_turf.UNMOWN`), on the ground and the blades, the nearby holes included. And the hitting area is worn.
+
+### The worn hitting area
+
+The range's tee is olive grass worn to sand, as on a real practice tee: about a third of the ground is bare along the
+hitting line, thinning to scattered scrapes at the front and back. It still plays as fairway, and the tees of the holes
+round it are not worn. The grass between is a blend: pale, thin turf beside the sand and darker patches away from it.
+
+Noise decides only where each kind of ground lies. What you see close up comes from three ground scans, each covering 1.4 to
+2 m, so their blades and clods stay larger than a pixel from standing height; the shared turf's own 50 cm bake averages out
+to flat green there. Sand fills the hollows between the blades first, so its edges are ragged. There are no 3D blades.
+
+- **Settings.** [tee_wear.py](../../Plugins/OpenGolfSavanna/Scripts/tee_wear.py) holds the colours, the hitting line, the
+  thresholds that set how much is bare, the patch sizes, the pale and dark blend and the scans (`SCANS`). `test_tee_wear.py` checks them.
+- **Material.** `M_TrainingRange_WornTee` is this map's own copy of the shared `M_CutTurfSurface` with the wear laid over it,
+  so no other course changes.
+- **Scans.** Short turf, bleached thin turf and cloddy bare ground, recoloured to the settings' tones. To make them again, run
+  `FetchPolyHaven.py withered_grass farm_soil`, `FetchAmbientCG.py Grass004` and `PrepareTeeScans.py` (NumPy and Pillow),
+  then apply. Their sources and licence are in the plugin's
+  [notice](../../Plugins/TrainingRange/NOTICE.md).
+- **Apply a change.** In the editor, with Play stopped:
+  `py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course TrainingRange --look`. It backs up the old
+  assets to `Saved/TurfAssetBackups` and logs `OPEN_GOLF_COURSE_LOOK_COMPLETE`. A full rebuild applies it too. Run it again
+  after a change to the shared turf material.
+
 ## Rebuild it
 
 Run from the project folder, with the editor closed. `<gis>` is `Saved/Python/CourseGis/Scripts/python.exe`

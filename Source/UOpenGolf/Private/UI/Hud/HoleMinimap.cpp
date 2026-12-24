@@ -231,9 +231,8 @@ void SHoleMinimap::PaintAim(const FHudPen& Pen, int32 ChipLayer, const AUOpenGol
     Pen.OutlinedLine(HoleMapOverlay::Circle(Target, TargetRadius), Ink, 3.5f, White, 1.5f);
 
     // The height change is measured on the sampled ground at both ends, so a level target reads level.
-    const FHoleMapField& Heights = Range.GetHoleMapHeights();
-    const FString Rise = Heights.IsValid() ? HoleMapLabels::HeightChange((Heights.At(TargetXY) - Heights.At(BallXY)) / 100.0, HoleMapLabels::MetricHeights())
-        : FString();
+    const TOptional<double> RiseM = Range.GetHeightChangeM(BallXY, TargetXY);
+    const FString Rise = RiseM ? HoleMapLabels::HeightChange(*RiseM, HoleMapLabels::MetricHeights()) : FString();
     const HoleMapOverlay::FChip Chip{
         GolfSettings::RoundDistance(float(TargetCm / 100.0), GolfSettings::ShortOnGreen(Ball.GetResult().Surface == EOpenFairwaySurface::Green)), Rise};
     const HoleMapOverlay::FChipLayout Layout = HoleMapOverlay::LayOutChip(Chip);

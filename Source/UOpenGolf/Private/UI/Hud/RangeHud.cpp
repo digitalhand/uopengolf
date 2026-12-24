@@ -3,6 +3,7 @@
 #include "GolfCourseDefinition.h"
 #include "UI/Hud/BallReadyGlow.h"
 #include "UI/Hud/HoleMapPanel.h"
+#include "UI/Hud/PinMarker.h"
 #include "UI/Common/HudStatusGlyph.h"
 #include "Widgets/Input/SButton.h"
 #include "RangePerformance.h"
@@ -85,6 +86,11 @@ void SRangeHud::Construct(const FArguments& Args)
             + SOverlay::Slot()
             [
                 SNew(SBallReadyGlow).Controller(Controller).Ready_Lambda([this] { return bBallReady; })
+            ]
+            // The distance and elevation over the flag, also behind the panels.
+            + SOverlay::Slot()
+            [
+                SNew(SPinMarker).Controller(Controller)
             ]
             + SOverlay::Slot()
             [

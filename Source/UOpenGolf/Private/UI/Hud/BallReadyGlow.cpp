@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "OpenFairwayBall.h"
 #include "Rendering/DrawElements.h"
+#include "UI/Common/HudProjection.h"
 #include "UI/Common/HudStyle.h"
 #include "UOpenGolfGameMode.h"
 #include "UOpenGolfPlayerController.h"
@@ -59,19 +60,13 @@ bool SBallReadyGlow::FindBall(const FGeometry& Geometry, FVector2D& OutCentre, f
     // The mesh's bounds include the ball's visual scale; a sphere's outline is a circle of its radius around its centre.
     const FVector Centre = Mesh->Bounds.Origin;
     const FVector Edge = Centre + Player->PlayerCameraManager->GetCameraRotation().Quaternion().GetRightVector() * Mesh->Bounds.SphereRadius;
-    FVector2D CentrePixels;
-    FVector2D EdgePixels;
-    int32 ViewportX = 0;
-    int32 ViewportY = 0;
-    Player->GetViewportSize(ViewportX, ViewportY);
-    if (ViewportX <= 0 || ViewportY <= 0 || !Player->ProjectWorldLocationToScreen(Centre, CentrePixels, true) ||
-        !Player->ProjectWorldLocationToScreen(Edge, EdgePixels, true))
+    const TOptional<FVector2D> LocalCentre = HudProjection::ToLocal(*Player, Geometry, Centre);
+    const TOptional<FVector2D> LocalEdge = HudProjection::ToLocal(*Player, Geometry, Edge);
+    if (!LocalCentre || !LocalEdge)
         return false;
 
-    // Viewport pixels to this widget's units, whatever DPI scale it sits under.
-    const FVector2D PixelToLocal = Geometry.GetLocalSize() / FVector2D(ViewportX, ViewportY);
-    OutCentre = CentrePixels * PixelToLocal;
-    OutRadius = FMath::Max(static_cast<float>(FVector2D::Distance(CentrePixels, EdgePixels) * PixelToLocal.X), BallReadyGlowDetail::MinRadius);
+    OutCentre = *LocalCentre;
+    OutRadius = FMath::Max(static_cast<float>(FVector2D::Distance(*LocalCentre, *LocalEdge)), BallReadyGlowDetail::MinRadius);
     return true;
 }
 

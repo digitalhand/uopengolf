@@ -22,6 +22,9 @@
 #include "UI/Common/HudStyle.h"
 #include "UI/Common/HudToolTip.h"
 #include "UI/Hud/BallReadyGlow.h"
+#include "UI/Hud/PinMarker.h"
+#include "HoleMap/HoleMapLabels.h"
+#include "BallPlacementComponent.h"
 #include "UI/Hud/ShotDisplay.h"
 #include "GameFramework/HUD.h"
 #include "Widgets/IToolTip.h"
@@ -577,7 +580,9 @@ private:
             return Wait(1.5);
         case 16:
             Test->TestTrue(TEXT("A placed ball makes the hole practice"), Mode->IsPractice());
-            Test->TestEqual(TEXT("A placed ball on the green uses putting units"), FlagDistanceLabel(), GolfSettings::RoundDistance(Mode->GetDistanceToCupM(), true));
+            Test->TestEqual(TEXT("A placed ball on the green uses putting units"), FlagDistanceLabel(), HoleMapLabels::PinDistance(Mode->GetDistanceToCupM(), true));
+            Test->TestTrue(TEXT("The flag marker is in the HUD"), IsShown(Window.ToSharedRef(), TEXT("PinMarker")));
+            CheckFlagElevation(TEXT("the placed ball"), Mode->GetBall()->GetActorLocation());
             Test->TestTrue(TEXT("The practice hole is titled"), ShowsText(Window.ToSharedRef(), PlacingHeading));
             Test->TestFalse(TEXT("Stroke, To Pin and Putts hide on a practice hole"), IsShown(Window.ToSharedRef(), TEXT("HoleTiles")));
             Test->TestFalse(TEXT("No glow on a practice hole"), IsShown(Window.ToSharedRef(), TEXT("BallReadyGlow")));
@@ -590,15 +595,20 @@ private:
                 return Wait(0.5);
             }
         case 160:
-            Test->TestEqual(TEXT("A green preview uses putting units before placement"), FlagDistanceLabel(), GolfSettings::RoundDistance(1.5f, true));
+            Test->TestEqual(TEXT("A green preview uses putting units before placement"), FlagDistanceLabel(), FString(TEXT("5'")));
             if (!Test->TestTrue(TEXT("The green nearer the ball is in view"), PointAtGreen(240)))
                 return true;
             Stage = 161;
             return Wait(0.5);
         case 161:
-            Test->TestEqual(TEXT("Moving the pointer over the green changes the distance"), FlagDistanceLabel(), GolfSettings::RoundDistance(2.4f, true));
+            Test->TestEqual(TEXT("Moving the pointer over the green changes the distance"), FlagDistanceLabel(), FString(TEXT("8'")));
+            {
+                FHitResult Ground;
+                if (Test->TestTrue(TEXT("The placement preview has ground"), Player->GetBallPlacement()->GetPreview(Ground)))
+                    CheckFlagElevation(TEXT("the placement preview"), Ground.ImpactPoint);
+            }
             Player->CancelPlacingBall();
-            Test->TestEqual(TEXT("Cancel restores the placed ball distance"), FlagDistanceLabel(), GolfSettings::RoundDistance(Mode->GetDistanceToCupM(), true));
+            Test->TestEqual(TEXT("Cancel restores the placed ball distance"), FlagDistanceLabel(), HoleMapLabels::PinDistance(Mode->GetDistanceToCupM(), true));
             Stage = 16;
             return Capture(TEXT("practice"));
         case 17:
@@ -678,8 +688,21 @@ private:
 
     FString FlagDistanceLabel() const
     {
-        const auto* Hud = CastChecked<AUOpenGolfHUD>(Player->GetHUD());
-        return Hud->GetFlagDistanceLabel(*Mode, *Player);
+        const TOptional<DistanceMarker::FLabel> Label = PinMarker::Read(*Mode, *Player);
+        return Label ? Label->Distance : FString();
+    }
+
+    /** The marker's elevation is the hole map's height change from From to the cup, rounded, with a chevron the same way. */
+    void CheckFlagElevation(const TCHAR* What, const FVector& From) const
+    {
+        const AUOpenGolfRange& Range = *Mode->GetRange();
+        const TOptional<double> RiseM = Range.GetHeightChangeM(FVector2D(From), FVector2D(Range.GetCupLocation()));
+        const TOptional<DistanceMarker::FLabel> Label = PinMarker::Read(*Mode, *Player);
+        if (!Test->TestTrue(FString::Printf(TEXT("The hole map has heights and the flag a marker for %s"), What), RiseM.IsSet() && Label.IsSet()))
+            return;
+        const FString Amount = HoleMapLabels::HeightAmount(*RiseM, HoleMapLabels::MetricHeights(), HoleMapLabels::EFeet::Rounded);
+        Test->TestEqual(FString::Printf(TEXT("The marker shows the elevation from %s"), What), Label->Elevation, Amount.IsEmpty() ? FString(TEXT("0")) : Amount);
+        Test->TestEqual(FString::Printf(TEXT("The chevron points the right way from %s"), What), Label->Direction, Amount.IsEmpty() ? 0 : *RiseM > 0 ? 1 : -1);
     }
 
     void MovePointer(const FVector2D& At) const

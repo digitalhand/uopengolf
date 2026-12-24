@@ -114,6 +114,9 @@ public:
      */
     const FHoleMapField& GetHoleMapHeights() const { return HoleMapHeights; }
 
+    /** Height (m) of the ground at To above the ground at From, both from GetHoleMapHeights, so a flat green reads level; unset without heights. */
+    TOptional<double> GetHeightChangeM(const FVector2D& From, const FVector2D& To) const;
+
     /** The frame the hole map was captured in: maps world positions to the picture's UV and back. */
     const FHoleMapFrame& GetHoleMapFrame() const { return HoleMapFrame; }
 

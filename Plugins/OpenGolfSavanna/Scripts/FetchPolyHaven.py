@@ -66,6 +66,21 @@ ASSETS = {
         ("maps/red_sand_rough_2k.jpg", _TEXTURES + "jpg/2k/red_sand/red_sand_rough_2k.jpg",
          "054f39db62d74feaa767c86c707b61ae", 2271870),
     ],
+    # The Training range's worn tee (PrepareTeeScans.py): bleached, thin turf and cloddy bare ground.
+    "withered_grass": [
+        ("maps/withered_grass_diff_2k.jpg", _TEXTURES + "jpg/2k/withered_grass/withered_grass_diff_2k.jpg",
+         "503d5c7262c46351e5b0acdcc90dd30b", 4632786),
+        ("maps/withered_grass_disp_2k.jpg", _TEXTURES + "jpg/2k/withered_grass/withered_grass_disp_2k.jpg",
+         "79a099429fb43c8557d223ba4fed887b", 2432965),
+    ],
+    "farm_soil": [
+        ("maps/farm_soil_diff_2k.jpg", _TEXTURES + "jpg/2k/farm_soil/farm_soil_diff_2k.jpg",
+         "e3e04001c421396999827980615096b0", 2841569),
+        ("maps/farm_soil_nor_dx_2k.jpg", _TEXTURES + "jpg/2k/farm_soil/farm_soil_nor_dx_2k.jpg",
+         "2cefac9632de63ac62b317850eaa0af0", 5891348),
+        ("maps/farm_soil_disp_2k.jpg", _TEXTURES + "jpg/2k/farm_soil/farm_soil_disp_2k.jpg",
+         "fa76120863c176194f21c4f97ecb049d", 1570471),
+    ],
 }
 
 

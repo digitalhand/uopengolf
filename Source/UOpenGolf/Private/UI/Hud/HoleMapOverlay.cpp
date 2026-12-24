@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "UI/Hud/HoleMapOverlay.h"
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
-#include "Rendering/SlateRenderer.h"
 #include "Styling/WidgetStyle.h"
 #include "UI/Common/HudStyle.h"
+#include "UI/Common/HudText.h"
 
 namespace HoleMapOverlayDetail
 {
@@ -19,13 +17,6 @@ namespace HoleMapOverlayDetail
 
     FSlateFontInfo DistanceFont() { return HudStyle::Font("Bold", 10); }
     FSlateFontInfo HeightFont() { return HudStyle::Font("Regular", 9); }
-
-    FVector2f Measure(const FString& Text, const FSlateFontInfo& Font)
-    {
-        if (Text.IsEmpty() || !FSlateApplication::IsInitialized())
-            return FVector2f::ZeroVector;
-        return FVector2f(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font));
-    }
 } // namespace HoleMapOverlayDetail
 
 TArray<FVector2f> HoleMapOverlay::Circle(FVector2f Center, float Radius)
@@ -44,8 +35,8 @@ HoleMapOverlay::FChipLayout HoleMapOverlay::LayOutChip(const FChip& Chip)
 {
     using namespace HoleMapOverlayDetail;
     FChipLayout Layout;
-    Layout.DistanceSize = Measure(Chip.Distance, DistanceFont());
-    Layout.HeightSize = Measure(Chip.Height, HeightFont());
+    Layout.DistanceSize = HudText::Measure(Chip.Distance, DistanceFont());
+    Layout.HeightSize = HudText::Measure(Chip.Height, HeightFont());
     const float TextWidth = Layout.DistanceSize.X + (Chip.Height.IsEmpty() ? 0.0f : Spacing + Layout.HeightSize.X);
     Layout.Size = FVector2f(TextWidth + 2 * PaddingX, FMath::Max(Layout.DistanceSize.Y, Layout.HeightSize.Y) + 2 * PaddingY);
     return Layout;

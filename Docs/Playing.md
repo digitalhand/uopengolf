@@ -154,6 +154,8 @@ checked.
     and D, or the Left and Right arrows, turn the aim and keep the target's distance.
   - **Footer:** the elevation to the pin: how far above (▲) or below (▼) the ball it is, in feet and inches (for
     example `▲ 3"` or `▼ 5' 1"`), or Level.
+    The marker over the flag on the course shows the same elevation rounded to one unit (`11'`, or `1"` under a foot)
+    below the distance, or `0` when level. On the green its distance reads the same way (`17'`); off it, in yards (`42 yd`).
   - **Left edge:** map tools, top first. The grid icon switches the **green grid** on and off. It is lit while the
     grid is on, which it is whenever you start Training or a course; the choice lasts until you leave. The green grid
     is a 1 m grid laid over the hole's green:
@@ -175,7 +177,7 @@ checked.
       not saved.
   - **Placing the ball:** while placing (**B** or the ball button), click any point on the map to put the ball on the
     ground there, even ground you cannot see from the camera. Over the map the pointer is a crosshair, with a faint
-    ball where it can go, and the flag shows the distance from there. With a gamepad, move the pointer onto the map
+    ball where it can go, and the marker over the flag shows the distance and elevation from there. With a gamepad, move the pointer onto the map
     and press **A**. A click where it cannot go (too steep, off the course, or too close to the hole) leaves you
     placing; right-click cancels. Outside placement, map clicks aim and never place the ball.
   - When the ball is off the map, an arrow on the edge points to it, and the map shrinks to fit short windows.

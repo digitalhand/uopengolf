@@ -293,8 +293,7 @@ void SHoleMapPanel::Refresh()
     }
 
     // Measured on the sampled ground at both ends, so a flat green reads level rather than a stray inch.
-    const FHoleMapField& Heights = Range->GetHoleMapHeights();
-    const double DeltaM = (Heights.At(FVector2D(Mode->GetCupLocation())) - Heights.At(FVector2D(Location))) / 100.0;
-    SetIfChanged(Elevation, Ball->IsMoving() || Ball->IsHoled() || !Heights.IsValid() || !Mode->HasCupInPlay() ? FString(TEXT("—"))
-        : HoleMapLabels::ElevationText(DeltaM, HoleMapLabels::MetricHeights()));
+    const TOptional<double> RiseM = Range->GetHeightChangeM(FVector2D(Location), FVector2D(Mode->GetCupLocation()));
+    SetIfChanged(Elevation, Ball->IsMoving() || Ball->IsHoled() || !RiseM || !Mode->HasCupInPlay() ? FString(TEXT("—"))
+        : HoleMapLabels::ElevationText(*RiseM, HoleMapLabels::MetricHeights()));
 }

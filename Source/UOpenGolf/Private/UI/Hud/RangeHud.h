@@ -10,7 +10,7 @@
 class AUOpenGolfPlayerController;
 class UOpenGolfWindIndicator;
 
-/** Shot data, course header and settings, wind, version label and ball-ready glow. */
+/** Shot data, course header and settings, wind, version label, ball-ready glow and flag marker. */
 class SRangeHud : public SCompoundWidget
 {
 public:

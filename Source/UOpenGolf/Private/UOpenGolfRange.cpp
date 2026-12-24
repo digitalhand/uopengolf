@@ -130,6 +130,11 @@ FVector AUOpenGolfRange::GetCupLocation() const
     return IsValid(Flagstick) ? Flagstick->GetComponentLocation() : GetTeeLocation();
 }
 
+TOptional<double> AUOpenGolfRange::GetHeightChangeM(const FVector2D& From, const FVector2D& To) const
+{
+    return HoleMapHeights.IsValid() ? (HoleMapHeights.At(To) - HoleMapHeights.At(From)) / CmPerM : TOptional<double>();
+}
+
 FVector AUOpenGolfRange::GetTargetLineEnd() const
 {
     if (IsPracticeRange())

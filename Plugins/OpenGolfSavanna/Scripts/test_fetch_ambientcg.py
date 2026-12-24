@@ -11,11 +11,11 @@ import FetchAmbientCG as fetch
 
 class AmbientCGDownloadTests(unittest.TestCase):
     def test_every_asset_is_pinned(self):
-        self.assertEqual(set(fetch.ASSETS), {'Ground079L', 'Rock029'})
+        self.assertEqual(set(fetch.ASSETS), {'Grass004', 'Ground079L', 'Rock029'})
         for asset, sha256 in fetch.ASSETS.items():
             self.assertEqual(len(sha256), 64, asset)
             int(sha256, 16)
-        self.assertLessEqual(set(fetch.RESOLUTIONS), set(fetch.ASSETS))
+        self.assertLessEqual(set(fetch.RESOLUTIONS) | set(fetch.EXTRA_ROLES), set(fetch.ASSETS))
 
     def test_an_asset_fetched_at_4k_names_its_archive_and_maps_4k(self):
         self.assertEqual(fetch.url('Ground079L'), 'https://ambientcg.com/get?file=Ground079L_4K-JPG.zip')

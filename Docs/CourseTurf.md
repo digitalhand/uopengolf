@@ -38,7 +38,7 @@ What makes the look:
 - **Tufted rough.** About half the blades grow in tufts. The blades stand upright and bend near the tip. Scattered
   larger tufts break up the far rough.
 - **Crisp edges.** Every grass line follows the course's smooth outlines, not the placement tiles.
-- **Passes on the fairway only.** Never mow lines on rough, on any course.
+- **Passes on the fairway only.** Never mow lines on rough, on any course. Training's fairways have none.
 
 ## Look specification
 
@@ -139,6 +139,9 @@ listed in `course_turf.COURSES` (map and source folder). The course gets child i
    - It makes a surface preset for each ground instance, `DA_<Course>_Turf<Surface>`.
    - The tee instance's tee box covers the whole pad, so the ground draws the Tee cut. The tee preset plays as fairway
      and sets `bKeepVegetationOff`, so every blade keeps off tee pads.
+   - A practice range in `course_turf.TEE_WEAR` (Training) has a worn, sandy tee on its own copy of the shared material
+     ([The worn hitting area](CourseDesign/training_range.md#the-worn-hitting-area)). Its
+     fairways have no mowing passes (`course_turf.UNMOWN`). `--look` applies only these two.
 3. **Recipe.** List the presets and `MPC_TurfMowing` in the site recipe's `turf` block
    (`course_turf.recipe_turf(<Course>)` gives it):
 

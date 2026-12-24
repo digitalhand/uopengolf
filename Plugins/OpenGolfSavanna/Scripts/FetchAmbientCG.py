@@ -20,10 +20,13 @@ ROLES = ('Color', 'NormalDX', 'Roughness')
 # asset -> SHA-256 of its reviewed JPG archive, at the asset's resolution.
 ASSETS = {
     'Ground079L': '94d7aa2b2a3fa23e4a6212c0e4050ec62fd4fb23e3fe1c598bdae9b6de06a935',  # Club Campestre's desert ground
+    'Grass004': 'd7d3f08e8bb1e59aed0c3dbb85ea0b46d5308481f89b6a3fd62c0ec9e862245b',  # the worn tee's short turf
     'Rock029': '88ae30780d19bda3577503df76fda3e2e1c01076f1e76a1d76d6dcd630d48fe2',  # desert rock layer
 }
 # Assets fetched larger than 2K. Ground079L covers whole waste areas seen from a few metres, so it keeps 4K detail.
 RESOLUTIONS = {'Ground079L': '4K'}
+# Maps an asset needs besides ROLES: the worn tee blends by height (PrepareTeeScans.py).
+EXTRA_ROLES = {'Grass004': ('Displacement',)}
 DESTINATION = Path(__file__).resolve().parents[3] / 'Saved/AssetImport'
 
 
@@ -53,7 +56,7 @@ def extract(asset, archive, destination):
     if hashlib.sha256(archive.read_bytes()).hexdigest() != ASSETS[asset]:
         raise ValueError(f'{asset} archive checksum does not match the reviewed version')
     with ZipFile(archive) as source:
-        images = {map_name(asset, role): source.read(map_name(asset, role)) for role in ROLES}
+        images = {map_name(asset, role): source.read(map_name(asset, role)) for role in (*ROLES, *EXTRA_ROLES.get(asset, ()))}
     destination.mkdir(parents=True, exist_ok=True)
     for name, data in images.items():
         (destination / name).write_bytes(data)

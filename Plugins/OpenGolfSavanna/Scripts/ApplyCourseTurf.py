@@ -10,6 +10,7 @@ First bake the field outside Unreal, then run this in the editor:
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --blades
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --remove-blades
     py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course HunterRanch --bake-blades
+    py "<project>/Plugins/OpenGolfSavanna/Scripts/ApplyCourseTurf.py" --course TrainingRange --look
 
 It opens the course map, checks the field was baked from the built outlines, and writes everything under
 /<Course>/Turf. The shared /OpenGolfSavanna/CutTurf assets are only read. The ground squares take the new presets
@@ -29,12 +30,16 @@ recipe's turf "blades" says (course_recipe_turf.blades), and saves the map:
 The range's 3D grass switch hides either. --remove-blades takes the baked ones out; --bake-blades bakes them whatever
 the recipe says, to compare the two.
 
+--look applies only a course's own changes to the shared look: a worn tee (course_turf.TEE_WEAR, tee_wear.py) and
+fairways without mowing passes (course_turf.UNMOWN). It needs no field bake, and the map and blades stay as they are.
+
 --preview-hole places the same blades around one hole only, as instanced actors in the map's TurfPreview folder.
 --remove-preview takes them out again. A course rebuild also removes them.
 """
 import argparse
 import json
 from pathlib import Path
+import shutil
 import sys
 
 import unreal as ue
@@ -49,6 +54,9 @@ import course_turf as turf  # noqa: E402
 from course_coordinates import unreal_xy  # noqa: E402
 import savanna_assets as s  # noqa: E402
 import training_shore as shore  # noqa: E402
+import backups  # noqa: E402
+import tee_wear as wear  # noqa: E402
+import turf_field as field  # noqa: E402
 import turf_shading as shading  # noqa: E402
 
 OWNER = 'OpenGolfSavanna.ApplyCourseTurf.v1'
@@ -98,6 +106,139 @@ def ground_instance(a, course, surface, settings, texture):
     for name, value in scalars.items():
         a.MAT.set_material_instance_scalar_parameter_value(instance, name, value)
     return shading.configure_field(instance, {**settings, **vectors}, texture)
+
+
+def tee_scan(a, course, name, role):
+    """A prepared scan of the worn tee, imported again when PrepareTeeScans.py has written a new one; the committed
+    texture when it has not run here."""
+    folder, asset = f'{turf.FOLDER}/Textures', f'T_{course}_{name}{role}'
+    source = PROJECT / wear.SCAN_FOLDER / f'{name}{role}.png'
+    if not source.is_file():
+        return s.required(f'{a.MOUNT}/{folder}/{asset}')
+    return s.import_texture(str(source), folder, 'normal' if role == '_N' else 'albedo', opengl_normals=False, name=asset)
+
+
+def worn_material(a, course):
+    """The course's copy of the shared turf material, with the worn tee laid over its colour, normal and roughness. The
+    shared material and every other course's turf stay as they are. Its turf graph is rebuilt from the shared code each
+    run, so the copy follows the shared turf."""
+    folder, name = f'{turf.FOLDER}/Materials', turf.worn_material_name(course)
+    material = a.check_owned(a.asset_path(folder, name))
+    if not material:
+        material = a.TOOLS.duplicate_asset(name, f'{a.MOUNT}/{folder}', s.required(turf.SHARED + 'M_CutTurfSurface'))
+        if not material:
+            raise RuntimeError(f'Could not copy the shared turf material to {name}')
+    color = shading.surface_color(material)
+    normal = field.surface_normal(material, 'Fairway', 'TurfNormal')
+    roughness = a.node(material, ue.MaterialExpressionCustom, 'SurfaceRoughness')
+    kinds = ue.CustomMaterialOutputType
+    float4, float3, float1 = kinds.CMOT_FLOAT4, kinds.CMOT_FLOAT3, kinds.CMOT_FLOAT1
+    position = a.node(material, ue.MaterialExpressionWorldPosition, 'TurfWorldPosition'), ''
+
+    def tone(parameter, rgb):
+        return a.vector(material, parameter, (*rgb, 1), 'Tee wear'), 'RGB'
+    mask = a.custom(material, 'TeeWearMask', wear.mask_hlsl(), {
+        'P': position, 'O': (a.vector(material, 'FieldOriginCm', (0, 0, 0, 0), field.GROUP), 'RGBA'),
+        'F': (a.vector(material, 'FieldForward', (1, 0, 0, 0), field.GROUP), 'RGBA'),
+        'Box': (a.vector(material, 'WornBoxM', (0, 0, 0, 0), 'Tee wear'), 'RGBA')}, float4)
+    samplers = ue.MaterialSamplerType
+    mean = a.node(material, ue.MaterialExpressionConstant4Vector, 'TeeScanMean',
+                  constant=ue.LinearColor(wear.SCAN_MEAN, wear.SCAN_MEAN, wear.SCAN_MEAN, .5))
+
+    def scan(name, role, hexed=False):
+        """A scan's colour and height ('_D') or normal ('_N'), hex tiled for the turf that covers most of the tee."""
+        uv = a.custom(material, name + 'UV', wear.uv_hlsl(wear.SCANS[name]), {'P': position},
+                      ue.CustomMaterialOutputType.CMOT_FLOAT2)
+        normal_map = role == '_N'
+        kind = samplers.SAMPLERTYPE_NORMAL if normal_map else samplers.SAMPLERTYPE_COLOR
+        texture = tee_scan(a, course, name, role)
+        if hexed:
+            code = field.tiling.relief_hlsl() if normal_map else field.tiling.color_hlsl(alpha=True)
+            inputs = {'UV': (uv, '')} if normal_map else {'UV': (uv, ''), 'M': (mean, '')}
+            return field.hex_tiled(material, name + role, name + role, texture, kind, code, inputs,
+                                   float3 if normal_map else float4), ''
+        sample = a.node(material, ue.MaterialExpressionTextureSampleParameter2D, name + role, parameter_name=name + role,
+                        texture=texture, sampler_type=kind, group='Tee wear',
+                        sampler_source=ue.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+        a.connect(uv, sample, 'UVs')
+        return sample, 'RGB' if normal_map else 'RGBA'
+    scans = {'G': scan('TeeTurf', '_D', hexed=True), 'K': scan('TeeThinTurf', '_D'), 'B': scan('TeeBare', '_D')}
+    blend = a.custom(material, 'TeeWearBlend', wear.BLEND_HLSL, {'M': (mask, ''), **scans}, float4), ''
+    a.output(material, a.custom(material, 'TeeWearColor', wear.COLOR_HLSL, {
+        'C': (color, ''), 'M': (mask, ''), 'W': blend, **scans, 'T': field._training_tone(material, 'Tee'),
+        'Grass': tone('WornGrass', wear.GRASS), 'Pale': tone('WornPale', wear.PALE), 'Dark': tone('WornDark', wear.DARK),
+        'Sand': tone('WornSand', wear.SAND)}, float3), ue.MaterialProperty.MP_BASE_COLOR)
+    a.output(material, a.custom(material, 'TeeWearNormal', wear.normal_hlsl(), {
+        'N': (normal, ''), 'W': blend, 'GN': scan('TeeTurf', '_N', hexed=True), 'BN': scan('TeeBare', '_N'),
+        'G': (a.node(material, ue.MaterialExpressionVertexNormalWS, 'TurfGroundNormal'), ''),
+        'D': (a.node(material, ue.MaterialExpressionPixelDepth, 'TurfReliefDepth'), ''),
+        'Strength': (a.scalar(material, 'WornRelief', wear.RELIEF, 'Tee wear'), '')}, float3), ue.MaterialProperty.MP_NORMAL)
+    a.output(material, a.custom(material, 'TeeWearRoughness', wear.ROUGHNESS_HLSL,
+                                {'R': (roughness, ''), 'W': blend}, float1), ue.MaterialProperty.MP_ROUGHNESS)
+    # Nodes of the first, computed grain (2026-12-24), now unconnected.
+    field.drop_nodes(material, {'TeeWearSandUV', 'WornSandColor', 'WornSandNormal', 'Param.WornSandSizeM',
+                                'Param.WornSandRelief', 'Param.WornSandMean'})
+    return a.finish_material(material)
+
+
+def unmow(a, course, instance):
+    """The one fairway tone of a course without mowing passes; any other course's instance stays as it is."""
+    changed = False
+    for name, value in turf.mowing_overrides(course).items():
+        now = a.MAT.get_material_instance_vector_parameter_value(instance, name)
+        # Setting the tone it already has would leave the asset marked unsaved: a.save skips unchanged content.
+        if max(abs(x - y) for x, y in zip((now.r, now.g, now.b, now.a), value)) > 1e-6:
+            a.MAT.set_material_instance_vector_parameter_value(instance, name, ue.LinearColor(*value))
+            changed = True
+    if changed:
+        a.MAT.update_material_instance(instance)
+        a.save(instance)
+    return instance
+
+
+def worn_tee(a, course, settings, texture):
+    """The worn tee's instance: the shared fairway turf's settings on the course's worn material. Its instance keeps the
+    name every tee has, so the map and the tee's preset need no change."""
+    shared = s.required(turf.SHARED + turf.GROUND['tee'][1])
+    instance = a.material_instance(f'{turf.FOLDER}/Materials', turf.ground_name(course, 'tee'), worn_material(a, course))
+    for kind in ('scalar', 'vector', 'texture'):
+        get = getattr(a.MAT, f'get_material_instance_{kind}_parameter_value')
+        put = getattr(a.MAT, f'set_material_instance_{kind}_parameter_value')
+        for name in getattr(a.MAT, f'get_{kind}_parameter_names')(shared):
+            put(instance, name, get(shared, name))
+    for name in ('override_phys_material', 'phys_material'):
+        instance.set_editor_property(name, shared.get_editor_property(name))
+    values = {'WornGrass': (*wear.GRASS, 1), 'WornPale': (*wear.PALE, 1), 'WornDark': (*wear.DARK, 1), 'WornSand': (*wear.SAND, 1),
+              'WornBoxM': turf.worn_tee_box(course, turf.built_layout(course)), 'TeeBoxM': turf.WHOLE_TEE_BOX,
+              'WornRelief': wear.RELIEF}
+    return shading.configure_field(instance, {**settings, **values}, texture)
+
+
+def apply_look(course):
+    """The worn tee and the unmown fairways, on the field and instances the course already has."""
+    if course not in turf.TEE_WEAR | turf.UNMOWN:
+        raise RuntimeError(f'{course} keeps the shared look (course_turf.TEE_WEAR, course_turf.UNMOWN)')
+    mown = [turf.ground_name(course, surface) for surface in turf.GROUND] + [turf.blade_name(course, f) for f in turf.BLADES]
+    area = open_area(course)
+    content = PROJECT / 'Plugins' / course / 'Content'
+    folder = backups.new_folder(PROJECT / 'Saved/TurfAssetBackups', 'before-course-look')
+    for name in (*mown, turf.worn_material_name(course)):
+        file = content / turf.FOLDER / 'Materials' / f'{name}.uasset'
+        if file.is_file():
+            shutil.copy2(file, folder / file.name)
+    backups.finish(folder, log=ue.log)
+    info = json.loads((turf.turf_folder(course) / f'{turf.field_name(course)}.json').read_text(encoding='utf-8'))
+    texture = s.required(f'{turf.mount(course)}/{turf.FOLDER}/Textures/{turf.field_name(course)}')
+    with s.course_helpers(turf.mount(course), content, OWNER) as a:
+        if course in turf.TEE_WEAR:
+            instance = worn_tee(a, course, shading.field_settings(area, info), texture)
+            for material in (instance.get_editor_property('parent'), s.required(turf.SHARED + 'M_CutTurfSurface')):
+                stats = a.MAT.get_statistics(material)
+                ue.log(f'OPEN_GOLF_WORN_TEE_STATS {material.get_name()} pixel={stats.num_pixel_shader_instructions} '
+                       f'samplers={stats.num_samplers} textures={stats.num_pixel_texture_samples}')
+        for name in mown:
+            unmow(a, course, s.required(f'{turf.mount(course)}/{turf.FOLDER}/Materials/{name}'))
+    ue.log(f'OPEN_GOLF_COURSE_LOOK_COMPLETE {course} {len(mown)} instances backup={folder}')
 
 
 def blade_instance(a, course, family, settings, texture):
@@ -168,13 +309,17 @@ def apply(course, area=None, verify_outlines=True):
     with s.course_helpers(turf.mount(course), PROJECT / 'Plugins' / course / 'Content', OWNER) as a:
         texture = import_field(a, course, folder)
         for surface in turf.GROUND:
-            material = ground_instance(a, course, surface, settings, texture)
+            if surface == 'tee' and course in turf.TEE_WEAR:
+                material = worn_tee(a, course, settings, texture)
+            else:
+                material = ground_instance(a, course, surface, settings, texture)
+            unmow(a, course, material)
             if surface == 'rough':
                 # The course's own shore (training_shore.py): never Training's field, which its parent holds.
                 shore.configure_course(material, area.definition, course)
             made += [material.get_path_name(), a.save(surface_preset(course, surface, material)).get_path_name()]
         for family in turf.BLADES:
-            made.append(blade_instance(a, course, family, settings, texture).get_path_name())
+            made.append(unmow(a, course, blade_instance(a, course, family, settings, texture)).get_path_name())
     ue.log(f'OPEN_GOLF_COURSE_TURF_APPLIED {course} {len(made) + 1} assets: {texture.get_path_name()} ' + ' '.join(made))
     return made
 
@@ -299,6 +444,7 @@ if __name__ == '__main__':
     action.add_argument('--blades', action='store_true')
     action.add_argument('--bake-blades', action='store_true')
     action.add_argument('--remove-blades', action='store_true')
+    action.add_argument('--look', action='store_true')
     args = parser.parse_args()
     if args.preview_hole:
         preview(args.course, args.preview_hole)
@@ -310,5 +456,7 @@ if __name__ == '__main__':
         blades(args.course)
     elif args.remove_blades:
         remove_blades(args.course)
+    elif args.look:
+        apply_look(args.course)
     else:
         apply(args.course)

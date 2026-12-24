@@ -20,6 +20,12 @@ and the holes beside it as scenery. The base game cooks it; it is not a course a
   one metre in fifteen from the shore, to at most 40 m.
 - **Ocean materials.** `Content/Water` holds the game's own copies of the Campestre course's ocean materials, so the
   base game never needs that download.
+- **Hitting area.** `Content/Turf/Textures/T_TrainingRange_Tee*` are made by `PrepareTeeScans.py` in the `OpenGolfSavanna`
+  plugin from the 2K JPG maps of [Grass004 by ambientCG](https://ambientcg.com/view?id=Grass004) (archive SHA-256
+  `d7d3f08e8bb1e59aed0c3dbb85ea0b46d5308481f89b6a3fd62c0ec9e862245b`),
+  [Withered Grass by Poly Haven](https://polyhaven.com/a/withered_grass) and
+  [Farm Soil by Poly Haven](https://polyhaven.com/a/farm_soil). All three are CC0 1.0 Universal (the full text is in that
+  plugin's `LICENSES/CC0-1.0.txt`). They are pinned in its `FetchAmbientCG.py` and `FetchPolyHaven.py`.
 
 The ocean, its waves and its shore foam are drawn by Unreal Engine's Water plugin. The map uses the project's own
 surface materials, ball, cup, flag and golf bag, which keep the project's licence, and the shared materials,
